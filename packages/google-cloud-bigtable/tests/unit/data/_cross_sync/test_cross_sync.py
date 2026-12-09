@@ -15,24 +15,17 @@ import asyncio
 import concurrent.futures
 import functools
 import queue
-import sys
 import threading
 import time
 import typing
+from unittest import mock
+from unittest.mock import AsyncMock  # type: ignore
 
 import pytest
 import pytest_asyncio
 
 from google import api_core
 from google.cloud.bigtable.data._cross_sync.cross_sync import CrossSync, T
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # type: ignore
-except ImportError:  # pragma: NO COVER
-    import mock  # type: ignore
-    from mock import AsyncMock  # type: ignore
 
 
 class TestCrossSync:
@@ -457,6 +450,45 @@ class TestCrossSync:
             cs_sync.create_task(lambda: None)
         assert "sync_executor is required" in str(e.value)
 
+    def test_create_daemon_task(self, cs_sync):
+        """
+        create_daemon_task should run on a daemon thread and return a Future
+        """
+        result = cs_sync.create_daemon_task(
+            lambda x, y: (x + y, threading.current_thread().daemon),
+            2,
+            y=3,
+            task_name="test-daemon",
+        )
+        assert isinstance(result, cs_sync.Task)
+        assert result.result(timeout=5) == (5, True)
+
+    def test_create_daemon_task_exception(self, cs_sync):
+        """
+        create_daemon_task should propagate exceptions onto the returned Future
+        """
+
+        def fail():
+            raise ValueError("boom")
+
+        result = cs_sync.create_daemon_task(fail)
+        with pytest.raises(ValueError, match="boom"):
+            result.result(timeout=5)
+
+    @pytest.mark.asyncio
+    async def test_create_daemon_task_async(self, cs_async):
+        """
+        Async create_daemon_task should create an asyncio.Task
+        """
+
+        async def coro_fn(x, y):
+            return x + y
+
+        result = cs_async.create_daemon_task(coro_fn, 2, y=3, task_name="async-daemon")
+        assert isinstance(result, asyncio.Task)
+        assert result.get_name() == "async-daemon"
+        assert await result == 5
+
     @pytest.mark.asyncio
     async def test_create_task_async(self, cs_async):
         """
@@ -485,9 +517,6 @@ class TestCrossSync:
             create_task.assert_called_once_with(coro_fn.return_value)
             coro_fn.assert_called_once_with(*args, **kwargs)
 
-    @pytest.mark.skipif(
-        sys.version_info < (3, 8), reason="Task names require python 3.8"
-    )
     @pytest.mark.asyncio
     async def test_create_task_async_with_name(self, cs_async):
         """

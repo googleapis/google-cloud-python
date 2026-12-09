@@ -34,6 +34,7 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.cloud.dataplex_v1._compat import transcode_request
 from google.cloud.dataplex_v1.types import data_products
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -59,8 +60,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class DataProductServiceRestInterceptor:
@@ -139,6 +139,14 @@ class DataProductServiceRestInterceptor:
                 return request, metadata
 
             def post_list_data_products(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_request_data_product_access(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_request_data_product_access(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -549,6 +557,58 @@ class DataProductServiceRestInterceptor:
         `post_list_data_products` interceptor. The (possibly modified) response returned by
         `post_list_data_products` will be passed to
         `post_list_data_products_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_request_data_product_access(
+        self,
+        request: data_products.RequestDataProductAccessRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        data_products.RequestDataProductAccessRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for request_data_product_access
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the DataProductService server.
+        """
+        return request, metadata
+
+    def post_request_data_product_access(
+        self, response: data_products.RequestDataProductAccessResponse
+    ) -> data_products.RequestDataProductAccessResponse:
+        """Post-rpc interceptor for request_data_product_access
+
+        DEPRECATED. Please use the `post_request_data_product_access_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the DataProductService server but before
+        it is returned to user code. This `post_request_data_product_access` interceptor runs
+        before the `post_request_data_product_access_with_metadata` interceptor.
+        """
+        return response
+
+    def post_request_data_product_access_with_metadata(
+        self,
+        response: data_products.RequestDataProductAccessResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        data_products.RequestDataProductAccessResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for request_data_product_access
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the DataProductService server but before it is returned to user code.
+
+        We recommend only using this `post_request_data_product_access_with_metadata`
+        interceptor in new development instead of the `post_request_data_product_access` interceptor.
+        When both interceptors are used, this `post_request_data_product_access_with_metadata` interceptor runs after the
+        `post_request_data_product_access` interceptor. The (possibly modified) response returned by
+        `post_request_data_product_access` will be passed to
+        `post_request_data_product_access_with_metadata`.
         """
         return response, metadata
 
@@ -1093,21 +1153,18 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseCreateDataAsset._get_http_options()
-
             request, metadata = self._interceptor.pre_create_data_asset(
                 request, metadata
             )
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseCreateDataAsset._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDataProductServiceRestTransport._BaseCreateDataAsset._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseCreateDataAsset._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseCreateDataAsset,
+                    "_BaseCreateDataAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1246,21 +1303,18 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseCreateDataProduct._get_http_options()
-
             request, metadata = self._interceptor.pre_create_data_product(
                 request, metadata
             )
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseCreateDataProduct._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDataProductServiceRestTransport._BaseCreateDataProduct._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseCreateDataProduct._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseCreateDataProduct,
+                    "_BaseCreateDataProduct__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1398,17 +1452,18 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseDeleteDataAsset._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_data_asset(
                 request, metadata
             )
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseDeleteDataAsset._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseDeleteDataAsset._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseDeleteDataAsset,
+                    "_BaseDeleteDataAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1545,17 +1600,18 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseDeleteDataProduct._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_data_product(
                 request, metadata
             )
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseDeleteDataProduct._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseDeleteDataProduct._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseDeleteDataProduct,
+                    "_BaseDeleteDataProduct__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1692,15 +1748,16 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseGetDataAsset._get_http_options()
-
             request, metadata = self._interceptor.pre_get_data_asset(request, metadata)
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseGetDataAsset._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseGetDataAsset._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseGetDataAsset,
+                    "_BaseGetDataAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1841,17 +1898,18 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseGetDataProduct._get_http_options()
-
             request, metadata = self._interceptor.pre_get_data_product(
                 request, metadata
             )
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseGetDataProduct._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseGetDataProduct._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseGetDataProduct,
+                    "_BaseGetDataProduct__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1989,17 +2047,18 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseListDataAssets._get_http_options()
-
             request, metadata = self._interceptor.pre_list_data_assets(
                 request, metadata
             )
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseListDataAssets._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseListDataAssets._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseListDataAssets,
+                    "_BaseListDataAssets__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2139,17 +2198,18 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseListDataProducts._get_http_options()
-
             request, metadata = self._interceptor.pre_list_data_products(
                 request, metadata
             )
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseListDataProducts._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseListDataProducts._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseListDataProducts,
+                    "_BaseListDataProducts__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2230,6 +2290,162 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
                 )
             return resp
 
+    class _RequestDataProductAccess(
+        _BaseDataProductServiceRestTransport._BaseRequestDataProductAccess,
+        DataProductServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash("DataProductServiceRestTransport.RequestDataProductAccess")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: data_products.RequestDataProductAccessRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> data_products.RequestDataProductAccessResponse:
+            r"""Call the request data product
+            access method over HTTP.
+
+                Args:
+                    request (~.data_products.RequestDataProductAccessRequest):
+                        The request object. Message for requesting access to a
+                    Data Product.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.data_products.RequestDataProductAccessResponse:
+                        Response message for requesting
+                    access to a Data Product.
+
+            """
+
+            http_options = _BaseDataProductServiceRestTransport._BaseRequestDataProductAccess._get_http_options()
+            request, metadata = self._interceptor.pre_request_data_product_access(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseRequestDataProductAccess,
+                    "_BaseRequestDataProductAccess__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataplex_v1.DataProductServiceClient.RequestDataProductAccess",
+                    extra={
+                        "serviceName": "google.cloud.dataplex.v1.DataProductService",
+                        "rpcName": "RequestDataProductAccess",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                DataProductServiceRestTransport._RequestDataProductAccess._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    body,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = data_products.RequestDataProductAccessResponse()
+            pb_resp = data_products.RequestDataProductAccessResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_request_data_product_access(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_request_data_product_access_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        data_products.RequestDataProductAccessResponse.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataplex_v1.DataProductServiceClient.request_data_product_access",
+                    extra={
+                        "serviceName": "google.cloud.dataplex.v1.DataProductService",
+                        "rpcName": "RequestDataProductAccess",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _UpdateDataAsset(
         _BaseDataProductServiceRestTransport._BaseUpdateDataAsset,
         DataProductServiceRestStub,
@@ -2291,21 +2507,18 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseUpdateDataAsset._get_http_options()
-
             request, metadata = self._interceptor.pre_update_data_asset(
                 request, metadata
             )
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseUpdateDataAsset._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDataProductServiceRestTransport._BaseUpdateDataAsset._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseUpdateDataAsset._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseUpdateDataAsset,
+                    "_BaseUpdateDataAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2444,21 +2657,18 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseUpdateDataProduct._get_http_options()
-
             request, metadata = self._interceptor.pre_update_data_product(
                 request, metadata
             )
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseUpdateDataProduct._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDataProductServiceRestTransport._BaseUpdateDataProduct._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseUpdateDataProduct._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseUpdateDataProduct,
+                    "_BaseUpdateDataProduct__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2605,6 +2815,19 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
         return self._ListDataProducts(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def request_data_product_access(
+        self,
+    ) -> Callable[
+        [data_products.RequestDataProductAccessRequest],
+        data_products.RequestDataProductAccessResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._RequestDataProductAccess(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
     def update_data_asset(
         self,
     ) -> Callable[[data_products.UpdateDataAssetRequest], operations_pb2.Operation]:
@@ -2679,15 +2902,16 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseGetLocation._get_http_options()
-
             request, metadata = self._interceptor.pre_get_location(request, metadata)
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseGetLocation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseGetLocation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseGetLocation,
+                    "_BaseGetLocation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2818,15 +3042,16 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseListLocations._get_http_options()
-
             request, metadata = self._interceptor.pre_list_locations(request, metadata)
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseListLocations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseListLocations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseListLocations,
+                    "_BaseListLocations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2957,15 +3182,16 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseGetIamPolicy._get_http_options()
-
             request, metadata = self._interceptor.pre_get_iam_policy(request, metadata)
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseGetIamPolicy._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseGetIamPolicy._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseGetIamPolicy,
+                    "_BaseGetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3097,19 +3323,16 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseSetIamPolicy._get_http_options()
-
             request, metadata = self._interceptor.pre_set_iam_policy(request, metadata)
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseSetIamPolicy._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDataProductServiceRestTransport._BaseSetIamPolicy._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseSetIamPolicy._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseSetIamPolicy,
+                    "_BaseSetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3242,21 +3465,18 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseTestIamPermissions._get_http_options()
-
             request, metadata = self._interceptor.pre_test_iam_permissions(
                 request, metadata
             )
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseTestIamPermissions._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDataProductServiceRestTransport._BaseTestIamPermissions._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseTestIamPermissions._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseTestIamPermissions,
+                    "_BaseTestIamPermissions__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3388,21 +3608,18 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseCancelOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_cancel_operation(
                 request, metadata
             )
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseCancelOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseDataProductServiceRestTransport._BaseCancelOperation._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseCancelOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseCancelOperation,
+                    "_BaseCancelOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3506,17 +3723,18 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseDeleteOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_operation(
                 request, metadata
             )
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseDeleteOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseDeleteOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseDeleteOperation,
+                    "_BaseDeleteOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3622,15 +3840,16 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseGetOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_get_operation(request, metadata)
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseGetOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseGetOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseGetOperation,
+                    "_BaseGetOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3761,15 +3980,16 @@ class DataProductServiceRestTransport(_BaseDataProductServiceRestTransport):
             """
 
             http_options = _BaseDataProductServiceRestTransport._BaseListOperations._get_http_options()
-
             request, metadata = self._interceptor.pre_list_operations(request, metadata)
-            transcoded_request = _BaseDataProductServiceRestTransport._BaseListOperations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseDataProductServiceRestTransport._BaseListOperations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseDataProductServiceRestTransport._BaseListOperations,
+                    "_BaseListOperations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(

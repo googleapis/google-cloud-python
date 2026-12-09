@@ -4,6 +4,35 @@
 
 [1]: https://pypi.org/project/google-cloud-gsuiteaddons/#history
 
+## [0.5.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-gsuiteaddons-v0.5.3...google-cloud-gsuiteaddons-v0.5.4) (2026-12-07)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
+## [0.5.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-gsuiteaddons-v0.5.2...google-cloud-gsuiteaddons-v0.5.3) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
+## [0.5.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-gsuiteaddons-v0.5.1...google-cloud-gsuiteaddons-v0.5.2) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [0.5.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-gsuiteaddons-v0.5.0...google-cloud-gsuiteaddons-v0.5.1) (2026-06-22)
+
+
+### Features
+
+* regenerate google-cloud-[e-i] packages ([#17079](https://github.com/googleapis/google-cloud-python/issues/17079)) ([5239b18](https://github.com/googleapis/google-cloud-python/commit/5239b1814f216676bf02dea08726313ad355439d))
+
 ## [0.5.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-gsuiteaddons-v0.4.0...google-cloud-gsuiteaddons-v0.5.0) (2026-03-26)
 
 

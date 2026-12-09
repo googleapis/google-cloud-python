@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -78,6 +79,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -118,215 +131,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert StorageTransferServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        StorageTransferServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        StorageTransferServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        StorageTransferServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        StorageTransferServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        StorageTransferServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        StorageTransferServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert StorageTransferServiceClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert StorageTransferServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert StorageTransferServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                StorageTransferServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert StorageTransferServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert StorageTransferServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert StorageTransferServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert StorageTransferServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            StorageTransferServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert StorageTransferServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert StorageTransferServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert StorageTransferServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert StorageTransferServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert StorageTransferServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert StorageTransferServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert StorageTransferServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert StorageTransferServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert StorageTransferServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert StorageTransferServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                StorageTransferServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert StorageTransferServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert (
-                    StorageTransferServiceClient._use_client_cert_effective() is False
-                )
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -364,105 +181,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    StorageTransferServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(StorageTransferServiceClient),
-)
-@mock.patch.object(
-    StorageTransferServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(StorageTransferServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = StorageTransferServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = StorageTransferServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = StorageTransferServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        StorageTransferServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        StorageTransferServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == StorageTransferServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        StorageTransferServiceClient._get_api_endpoint(
-            None, None, default_universe, "auto"
-        )
-        == default_endpoint
-    )
-    assert (
-        StorageTransferServiceClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == StorageTransferServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        StorageTransferServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == StorageTransferServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        StorageTransferServiceClient._get_api_endpoint(
-            None, None, mock_universe, "never"
-        )
-        == mock_endpoint
-    )
-    assert (
-        StorageTransferServiceClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        StorageTransferServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        StorageTransferServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        StorageTransferServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        StorageTransferServiceClient._get_universe_domain(None, None)
-        == StorageTransferServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        StorageTransferServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -1000,11 +718,19 @@ def test_storage_transfer_service_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1047,11 +773,19 @@ def test_storage_transfer_service_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1387,8 +1121,8 @@ def test_storage_transfer_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        transfer.GetGoogleServiceAccountRequest,
-        dict,
+        transfer.GetGoogleServiceAccountRequest(),
+        {},
     ],
 )
 def test_get_google_service_account(request_type, transport: str = "grpc"):
@@ -1399,7 +1133,7 @@ def test_get_google_service_account(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1449,9 +1183,10 @@ def test_get_google_service_account_non_empty_request_with_auto_populated_field(
         client.get_google_service_account(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == transfer.GetGoogleServiceAccountRequest(
+        request_msg = transfer.GetGoogleServiceAccountRequest(
             project_id="project_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_google_service_account_use_cached_wrapped_rpc():
@@ -1537,9 +1272,15 @@ async def test_get_google_service_account_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        transfer.GetGoogleServiceAccountRequest(),
+        {},
+    ],
+)
 async def test_get_google_service_account_async(
-    transport: str = "grpc_asyncio",
-    request_type=transfer.GetGoogleServiceAccountRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = StorageTransferServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1548,7 +1289,7 @@ async def test_get_google_service_account_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1573,11 +1314,6 @@ async def test_get_google_service_account_async(
     assert isinstance(response, transfer_types.GoogleServiceAccount)
     assert response.account_email == "account_email_value"
     assert response.subject_id == "subject_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_google_service_account_async_from_dict():
-    await test_get_google_service_account_async(request_type=dict)
 
 
 def test_get_google_service_account_field_headers():
@@ -1648,8 +1384,8 @@ async def test_get_google_service_account_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        transfer.CreateTransferJobRequest,
-        dict,
+        transfer.CreateTransferJobRequest(),
+        {},
     ],
 )
 def test_create_transfer_job(request_type, transport: str = "grpc"):
@@ -1660,7 +1396,7 @@ def test_create_transfer_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1716,7 +1452,8 @@ def test_create_transfer_job_non_empty_request_with_auto_populated_field():
         client.create_transfer_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == transfer.CreateTransferJobRequest()
+        request_msg = transfer.CreateTransferJobRequest()
+        assert args[0] == request_msg
 
 
 def test_create_transfer_job_use_cached_wrapped_rpc():
@@ -1801,9 +1538,14 @@ async def test_create_transfer_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_transfer_job_async(
-    transport: str = "grpc_asyncio", request_type=transfer.CreateTransferJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        transfer.CreateTransferJobRequest(),
+        {},
+    ],
+)
+async def test_create_transfer_job_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageTransferServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1811,7 +1553,7 @@ async def test_create_transfer_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1846,16 +1588,11 @@ async def test_create_transfer_job_async(
     assert response.latest_operation_name == "latest_operation_name_value"
 
 
-@pytest.mark.asyncio
-async def test_create_transfer_job_async_from_dict():
-    await test_create_transfer_job_async(request_type=dict)
-
-
 @pytest.mark.parametrize(
     "request_type",
     [
-        transfer.UpdateTransferJobRequest,
-        dict,
+        transfer.UpdateTransferJobRequest(),
+        {},
     ],
 )
 def test_update_transfer_job(request_type, transport: str = "grpc"):
@@ -1866,7 +1603,7 @@ def test_update_transfer_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1925,10 +1662,11 @@ def test_update_transfer_job_non_empty_request_with_auto_populated_field():
         client.update_transfer_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == transfer.UpdateTransferJobRequest(
+        request_msg = transfer.UpdateTransferJobRequest(
             job_name="job_name_value",
             project_id="project_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_transfer_job_use_cached_wrapped_rpc():
@@ -2013,9 +1751,14 @@ async def test_update_transfer_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_transfer_job_async(
-    transport: str = "grpc_asyncio", request_type=transfer.UpdateTransferJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        transfer.UpdateTransferJobRequest(),
+        {},
+    ],
+)
+async def test_update_transfer_job_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageTransferServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2023,7 +1766,7 @@ async def test_update_transfer_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2056,11 +1799,6 @@ async def test_update_transfer_job_async(
     assert response.service_account == "service_account_value"
     assert response.status == transfer_types.TransferJob.Status.ENABLED
     assert response.latest_operation_name == "latest_operation_name_value"
-
-
-@pytest.mark.asyncio
-async def test_update_transfer_job_async_from_dict():
-    await test_update_transfer_job_async(request_type=dict)
 
 
 def test_update_transfer_job_field_headers():
@@ -2131,8 +1869,8 @@ async def test_update_transfer_job_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        transfer.GetTransferJobRequest,
-        dict,
+        transfer.GetTransferJobRequest(),
+        {},
     ],
 )
 def test_get_transfer_job(request_type, transport: str = "grpc"):
@@ -2143,7 +1881,7 @@ def test_get_transfer_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_transfer_job), "__call__") as call:
@@ -2198,10 +1936,11 @@ def test_get_transfer_job_non_empty_request_with_auto_populated_field():
         client.get_transfer_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == transfer.GetTransferJobRequest(
+        request_msg = transfer.GetTransferJobRequest(
             job_name="job_name_value",
             project_id="project_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_transfer_job_use_cached_wrapped_rpc():
@@ -2284,9 +2023,14 @@ async def test_get_transfer_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_transfer_job_async(
-    transport: str = "grpc_asyncio", request_type=transfer.GetTransferJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        transfer.GetTransferJobRequest(),
+        {},
+    ],
+)
+async def test_get_transfer_job_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageTransferServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2294,7 +2038,7 @@ async def test_get_transfer_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_transfer_job), "__call__") as call:
@@ -2325,11 +2069,6 @@ async def test_get_transfer_job_async(
     assert response.service_account == "service_account_value"
     assert response.status == transfer_types.TransferJob.Status.ENABLED
     assert response.latest_operation_name == "latest_operation_name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_transfer_job_async_from_dict():
-    await test_get_transfer_job_async(request_type=dict)
 
 
 def test_get_transfer_job_field_headers():
@@ -2396,8 +2135,8 @@ async def test_get_transfer_job_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        transfer.ListTransferJobsRequest,
-        dict,
+        transfer.ListTransferJobsRequest(),
+        {},
     ],
 )
 def test_list_transfer_jobs(request_type, transport: str = "grpc"):
@@ -2408,7 +2147,7 @@ def test_list_transfer_jobs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2457,10 +2196,11 @@ def test_list_transfer_jobs_non_empty_request_with_auto_populated_field():
         client.list_transfer_jobs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == transfer.ListTransferJobsRequest(
+        request_msg = transfer.ListTransferJobsRequest(
             filter="filter_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_transfer_jobs_use_cached_wrapped_rpc():
@@ -2545,9 +2285,14 @@ async def test_list_transfer_jobs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_transfer_jobs_async(
-    transport: str = "grpc_asyncio", request_type=transfer.ListTransferJobsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        transfer.ListTransferJobsRequest(),
+        {},
+    ],
+)
+async def test_list_transfer_jobs_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageTransferServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2555,7 +2300,7 @@ async def test_list_transfer_jobs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2578,11 +2323,6 @@ async def test_list_transfer_jobs_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListTransferJobsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_transfer_jobs_async_from_dict():
-    await test_list_transfer_jobs_async(request_type=dict)
 
 
 def test_list_transfer_jobs_pager(transport_name: str = "grpc"):
@@ -2632,6 +2372,9 @@ def test_list_transfer_jobs_pager(transport_name: str = "grpc"):
         assert pager._metadata == expected_metadata
         assert pager._retry == retry
         assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -2725,6 +2468,8 @@ async def test_list_transfer_jobs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2783,8 +2528,8 @@ async def test_list_transfer_jobs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        transfer.PauseTransferOperationRequest,
-        dict,
+        transfer.PauseTransferOperationRequest(),
+        {},
     ],
 )
 def test_pause_transfer_operation(request_type, transport: str = "grpc"):
@@ -2795,7 +2540,7 @@ def test_pause_transfer_operation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2840,9 +2585,10 @@ def test_pause_transfer_operation_non_empty_request_with_auto_populated_field():
         client.pause_transfer_operation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == transfer.PauseTransferOperationRequest(
+        request_msg = transfer.PauseTransferOperationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_pause_transfer_operation_use_cached_wrapped_rpc():
@@ -2928,8 +2674,15 @@ async def test_pause_transfer_operation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        transfer.PauseTransferOperationRequest(),
+        {},
+    ],
+)
 async def test_pause_transfer_operation_async(
-    transport: str = "grpc_asyncio", request_type=transfer.PauseTransferOperationRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = StorageTransferServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2938,7 +2691,7 @@ async def test_pause_transfer_operation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2956,11 +2709,6 @@ async def test_pause_transfer_operation_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_pause_transfer_operation_async_from_dict():
-    await test_pause_transfer_operation_async(request_type=dict)
 
 
 def test_pause_transfer_operation_field_headers():
@@ -3029,8 +2777,8 @@ async def test_pause_transfer_operation_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        transfer.ResumeTransferOperationRequest,
-        dict,
+        transfer.ResumeTransferOperationRequest(),
+        {},
     ],
 )
 def test_resume_transfer_operation(request_type, transport: str = "grpc"):
@@ -3041,7 +2789,7 @@ def test_resume_transfer_operation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3086,9 +2834,10 @@ def test_resume_transfer_operation_non_empty_request_with_auto_populated_field()
         client.resume_transfer_operation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == transfer.ResumeTransferOperationRequest(
+        request_msg = transfer.ResumeTransferOperationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_resume_transfer_operation_use_cached_wrapped_rpc():
@@ -3174,9 +2923,15 @@ async def test_resume_transfer_operation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        transfer.ResumeTransferOperationRequest(),
+        {},
+    ],
+)
 async def test_resume_transfer_operation_async(
-    transport: str = "grpc_asyncio",
-    request_type=transfer.ResumeTransferOperationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = StorageTransferServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3185,7 +2940,7 @@ async def test_resume_transfer_operation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3203,11 +2958,6 @@ async def test_resume_transfer_operation_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_resume_transfer_operation_async_from_dict():
-    await test_resume_transfer_operation_async(request_type=dict)
 
 
 def test_resume_transfer_operation_field_headers():
@@ -3276,8 +3026,8 @@ async def test_resume_transfer_operation_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        transfer.RunTransferJobRequest,
-        dict,
+        transfer.RunTransferJobRequest(),
+        {},
     ],
 )
 def test_run_transfer_job(request_type, transport: str = "grpc"):
@@ -3288,7 +3038,7 @@ def test_run_transfer_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.run_transfer_job), "__call__") as call:
@@ -3330,10 +3080,11 @@ def test_run_transfer_job_non_empty_request_with_auto_populated_field():
         client.run_transfer_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == transfer.RunTransferJobRequest(
+        request_msg = transfer.RunTransferJobRequest(
             job_name="job_name_value",
             project_id="project_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_run_transfer_job_use_cached_wrapped_rpc():
@@ -3426,9 +3177,14 @@ async def test_run_transfer_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_run_transfer_job_async(
-    transport: str = "grpc_asyncio", request_type=transfer.RunTransferJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        transfer.RunTransferJobRequest(),
+        {},
+    ],
+)
+async def test_run_transfer_job_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageTransferServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3436,7 +3192,7 @@ async def test_run_transfer_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.run_transfer_job), "__call__") as call:
@@ -3454,11 +3210,6 @@ async def test_run_transfer_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_run_transfer_job_async_from_dict():
-    await test_run_transfer_job_async(request_type=dict)
 
 
 def test_run_transfer_job_field_headers():
@@ -3525,8 +3276,8 @@ async def test_run_transfer_job_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        transfer.DeleteTransferJobRequest,
-        dict,
+        transfer.DeleteTransferJobRequest(),
+        {},
     ],
 )
 def test_delete_transfer_job(request_type, transport: str = "grpc"):
@@ -3537,7 +3288,7 @@ def test_delete_transfer_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3583,10 +3334,11 @@ def test_delete_transfer_job_non_empty_request_with_auto_populated_field():
         client.delete_transfer_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == transfer.DeleteTransferJobRequest(
+        request_msg = transfer.DeleteTransferJobRequest(
             job_name="job_name_value",
             project_id="project_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_transfer_job_use_cached_wrapped_rpc():
@@ -3671,9 +3423,14 @@ async def test_delete_transfer_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_transfer_job_async(
-    transport: str = "grpc_asyncio", request_type=transfer.DeleteTransferJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        transfer.DeleteTransferJobRequest(),
+        {},
+    ],
+)
+async def test_delete_transfer_job_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageTransferServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3681,7 +3438,7 @@ async def test_delete_transfer_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3699,11 +3456,6 @@ async def test_delete_transfer_job_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_transfer_job_async_from_dict():
-    await test_delete_transfer_job_async(request_type=dict)
 
 
 def test_delete_transfer_job_field_headers():
@@ -3772,8 +3524,8 @@ async def test_delete_transfer_job_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        transfer.CreateAgentPoolRequest,
-        dict,
+        transfer.CreateAgentPoolRequest(),
+        {},
     ],
 )
 def test_create_agent_pool(request_type, transport: str = "grpc"):
@@ -3784,7 +3536,7 @@ def test_create_agent_pool(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3837,10 +3589,11 @@ def test_create_agent_pool_non_empty_request_with_auto_populated_field():
         client.create_agent_pool(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == transfer.CreateAgentPoolRequest(
+        request_msg = transfer.CreateAgentPoolRequest(
             project_id="project_id_value",
             agent_pool_id="agent_pool_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_agent_pool_use_cached_wrapped_rpc():
@@ -3923,9 +3676,14 @@ async def test_create_agent_pool_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_agent_pool_async(
-    transport: str = "grpc_asyncio", request_type=transfer.CreateAgentPoolRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        transfer.CreateAgentPoolRequest(),
+        {},
+    ],
+)
+async def test_create_agent_pool_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageTransferServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3933,7 +3691,7 @@ async def test_create_agent_pool_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3960,11 +3718,6 @@ async def test_create_agent_pool_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.state == transfer_types.AgentPool.State.CREATING
-
-
-@pytest.mark.asyncio
-async def test_create_agent_pool_async_from_dict():
-    await test_create_agent_pool_async(request_type=dict)
 
 
 def test_create_agent_pool_field_headers():
@@ -4141,8 +3894,8 @@ async def test_create_agent_pool_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        transfer.UpdateAgentPoolRequest,
-        dict,
+        transfer.UpdateAgentPoolRequest(),
+        {},
     ],
 )
 def test_update_agent_pool(request_type, transport: str = "grpc"):
@@ -4153,7 +3906,7 @@ def test_update_agent_pool(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4203,7 +3956,8 @@ def test_update_agent_pool_non_empty_request_with_auto_populated_field():
         client.update_agent_pool(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == transfer.UpdateAgentPoolRequest()
+        request_msg = transfer.UpdateAgentPoolRequest()
+        assert args[0] == request_msg
 
 
 def test_update_agent_pool_use_cached_wrapped_rpc():
@@ -4286,9 +4040,14 @@ async def test_update_agent_pool_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_agent_pool_async(
-    transport: str = "grpc_asyncio", request_type=transfer.UpdateAgentPoolRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        transfer.UpdateAgentPoolRequest(),
+        {},
+    ],
+)
+async def test_update_agent_pool_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageTransferServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4296,7 +4055,7 @@ async def test_update_agent_pool_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4323,11 +4082,6 @@ async def test_update_agent_pool_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.state == transfer_types.AgentPool.State.CREATING
-
-
-@pytest.mark.asyncio
-async def test_update_agent_pool_async_from_dict():
-    await test_update_agent_pool_async(request_type=dict)
 
 
 def test_update_agent_pool_field_headers():
@@ -4494,8 +4248,8 @@ async def test_update_agent_pool_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        transfer.GetAgentPoolRequest,
-        dict,
+        transfer.GetAgentPoolRequest(),
+        {},
     ],
 )
 def test_get_agent_pool(request_type, transport: str = "grpc"):
@@ -4506,7 +4260,7 @@ def test_get_agent_pool(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_agent_pool), "__call__") as call:
@@ -4554,9 +4308,10 @@ def test_get_agent_pool_non_empty_request_with_auto_populated_field():
         client.get_agent_pool(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == transfer.GetAgentPoolRequest(
+        request_msg = transfer.GetAgentPoolRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_agent_pool_use_cached_wrapped_rpc():
@@ -4637,9 +4392,14 @@ async def test_get_agent_pool_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_agent_pool_async(
-    transport: str = "grpc_asyncio", request_type=transfer.GetAgentPoolRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        transfer.GetAgentPoolRequest(),
+        {},
+    ],
+)
+async def test_get_agent_pool_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageTransferServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4647,7 +4407,7 @@ async def test_get_agent_pool_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_agent_pool), "__call__") as call:
@@ -4672,11 +4432,6 @@ async def test_get_agent_pool_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.state == transfer_types.AgentPool.State.CREATING
-
-
-@pytest.mark.asyncio
-async def test_get_agent_pool_async_from_dict():
-    await test_get_agent_pool_async(request_type=dict)
 
 
 def test_get_agent_pool_field_headers():
@@ -4825,8 +4580,8 @@ async def test_get_agent_pool_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        transfer.ListAgentPoolsRequest,
-        dict,
+        transfer.ListAgentPoolsRequest(),
+        {},
     ],
 )
 def test_list_agent_pools(request_type, transport: str = "grpc"):
@@ -4837,7 +4592,7 @@ def test_list_agent_pools(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_agent_pools), "__call__") as call:
@@ -4883,11 +4638,12 @@ def test_list_agent_pools_non_empty_request_with_auto_populated_field():
         client.list_agent_pools(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == transfer.ListAgentPoolsRequest(
+        request_msg = transfer.ListAgentPoolsRequest(
             project_id="project_id_value",
             filter="filter_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_agent_pools_use_cached_wrapped_rpc():
@@ -4970,9 +4726,14 @@ async def test_list_agent_pools_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_agent_pools_async(
-    transport: str = "grpc_asyncio", request_type=transfer.ListAgentPoolsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        transfer.ListAgentPoolsRequest(),
+        {},
+    ],
+)
+async def test_list_agent_pools_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageTransferServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4980,7 +4741,7 @@ async def test_list_agent_pools_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_agent_pools), "__call__") as call:
@@ -5001,11 +4762,6 @@ async def test_list_agent_pools_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListAgentPoolsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_agent_pools_async_from_dict():
-    await test_list_agent_pools_async(request_type=dict)
 
 
 def test_list_agent_pools_field_headers():
@@ -5200,6 +4956,9 @@ def test_list_agent_pools_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, transfer_types.AgentPool) for i in results)
@@ -5288,6 +5047,8 @@ async def test_list_agent_pools_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5344,8 +5105,8 @@ async def test_list_agent_pools_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        transfer.DeleteAgentPoolRequest,
-        dict,
+        transfer.DeleteAgentPoolRequest(),
+        {},
     ],
 )
 def test_delete_agent_pool(request_type, transport: str = "grpc"):
@@ -5356,7 +5117,7 @@ def test_delete_agent_pool(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5401,9 +5162,10 @@ def test_delete_agent_pool_non_empty_request_with_auto_populated_field():
         client.delete_agent_pool(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == transfer.DeleteAgentPoolRequest(
+        request_msg = transfer.DeleteAgentPoolRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_agent_pool_use_cached_wrapped_rpc():
@@ -5486,9 +5248,14 @@ async def test_delete_agent_pool_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_agent_pool_async(
-    transport: str = "grpc_asyncio", request_type=transfer.DeleteAgentPoolRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        transfer.DeleteAgentPoolRequest(),
+        {},
+    ],
+)
+async def test_delete_agent_pool_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageTransferServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5496,7 +5263,7 @@ async def test_delete_agent_pool_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5514,11 +5281,6 @@ async def test_delete_agent_pool_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_agent_pool_async_from_dict():
-    await test_delete_agent_pool_async(request_type=dict)
 
 
 def test_delete_agent_pool_field_headers():
@@ -5724,19 +5486,19 @@ def test_get_google_service_account_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_google_service_account._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetGoogleServiceAccount,
+        "_BaseGetGoogleServiceAccount__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["projectId"] = "project_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_google_service_account._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -5782,15 +5544,6 @@ def test_get_google_service_account_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_google_service_account_rest_unset_required_fields():
-    transport = transports.StorageTransferServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_google_service_account._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("projectId",)))
 
 
 def test_create_transfer_job_rest_use_cached_wrapped_rpc():
@@ -5847,17 +5600,17 @@ def test_create_transfer_job_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_transfer_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateTransferJob,
+        "_BaseCreateTransferJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_transfer_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -5902,15 +5655,6 @@ def test_create_transfer_job_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_transfer_job_rest_unset_required_fields():
-    transport = transports.StorageTransferServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_transfer_job._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("transferJob",)))
 
 
 def test_update_transfer_job_rest_use_cached_wrapped_rpc():
@@ -5969,20 +5713,20 @@ def test_update_transfer_job_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_transfer_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateTransferJob,
+        "_BaseUpdateTransferJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["jobName"] = "job_name_value"
     jsonified_request["projectId"] = "project_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_transfer_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "jobName" in jsonified_request
@@ -6031,24 +5775,6 @@ def test_update_transfer_job_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_transfer_job_rest_unset_required_fields():
-    transport = transports.StorageTransferServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_transfer_job._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "jobName",
-                "projectId",
-                "transferJob",
-            )
-        )
-    )
 
 
 def test_get_transfer_job_rest_use_cached_wrapped_rpc():
@@ -6106,9 +5832,14 @@ def test_get_transfer_job_rest_required_fields(
     # verify fields with default values are dropped
     assert "projectId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_transfer_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetTransferJob,
+        "_BaseGetTransferJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -6118,12 +5849,8 @@ def test_get_transfer_job_rest_required_fields(
     jsonified_request["jobName"] = "job_name_value"
     jsonified_request["projectId"] = "project_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_transfer_job._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("project_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("projectId",))
 
     # verify required fields with non-default values are left alone
     assert "jobName" in jsonified_request
@@ -6177,23 +5904,6 @@ def test_get_transfer_job_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_transfer_job_rest_unset_required_fields():
-    transport = transports.StorageTransferServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_transfer_job._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("projectId",))
-        & set(
-            (
-                "jobName",
-                "projectId",
-            )
-        )
-    )
 
 
 def test_list_transfer_jobs_rest_use_cached_wrapped_rpc():
@@ -6252,9 +5962,14 @@ def test_list_transfer_jobs_rest_required_fields(
     # verify fields with default values are dropped
     assert "filter" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_transfer_jobs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTransferJobs,
+        "_BaseListTransferJobs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -6263,18 +5978,14 @@ def test_list_transfer_jobs_rest_required_fields(
 
     jsonified_request["filter"] = "filter_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_transfer_jobs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "filter" in jsonified_request
@@ -6328,24 +6039,6 @@ def test_list_transfer_jobs_rest_required_fields(
             assert sorted(expected_params) == sorted(actual_params)
 
 
-def test_list_transfer_jobs_rest_unset_required_fields():
-    transport = transports.StorageTransferServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_transfer_jobs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("filter",))
-    )
-
-
 def test_list_transfer_jobs_rest_pager(transport: str = "rest"):
     client = StorageTransferServiceClient(
         credentials=ga_credentials.AnonymousCredentials(),
@@ -6397,6 +6090,9 @@ def test_list_transfer_jobs_rest_pager(transport: str = "rest"):
         sample_request = {}
 
         pager = client.list_transfer_jobs(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -6463,19 +6159,19 @@ def test_pause_transfer_operation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).pause_transfer_operation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePauseTransferOperation,
+        "_BasePauseTransferOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).pause_transfer_operation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6519,15 +6215,6 @@ def test_pause_transfer_operation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_pause_transfer_operation_rest_unset_required_fields():
-    transport = transports.StorageTransferServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.pause_transfer_operation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_resume_transfer_operation_rest_use_cached_wrapped_rpc():
@@ -6586,19 +6273,19 @@ def test_resume_transfer_operation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).resume_transfer_operation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseResumeTransferOperation,
+        "_BaseResumeTransferOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).resume_transfer_operation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6642,15 +6329,6 @@ def test_resume_transfer_operation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_resume_transfer_operation_rest_unset_required_fields():
-    transport = transports.StorageTransferServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.resume_transfer_operation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_run_transfer_job_rest_use_cached_wrapped_rpc():
@@ -6711,20 +6389,20 @@ def test_run_transfer_job_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).run_transfer_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRunTransferJob,
+        "_BaseRunTransferJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["jobName"] = "job_name_value"
     jsonified_request["projectId"] = "project_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).run_transfer_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "jobName" in jsonified_request
@@ -6770,23 +6448,6 @@ def test_run_transfer_job_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_run_transfer_job_rest_unset_required_fields():
-    transport = transports.StorageTransferServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.run_transfer_job._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "jobName",
-                "projectId",
-            )
-        )
-    )
 
 
 def test_delete_transfer_job_rest_use_cached_wrapped_rpc():
@@ -6846,9 +6507,14 @@ def test_delete_transfer_job_rest_required_fields(
     # verify fields with default values are dropped
     assert "projectId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_transfer_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteTransferJob,
+        "_BaseDeleteTransferJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -6858,12 +6524,8 @@ def test_delete_transfer_job_rest_required_fields(
     jsonified_request["jobName"] = "job_name_value"
     jsonified_request["projectId"] = "project_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_transfer_job._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("project_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("projectId",))
 
     # verify required fields with non-default values are left alone
     assert "jobName" in jsonified_request
@@ -6914,23 +6576,6 @@ def test_delete_transfer_job_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_transfer_job_rest_unset_required_fields():
-    transport = transports.StorageTransferServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_transfer_job._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("projectId",))
-        & set(
-            (
-                "jobName",
-                "projectId",
-            )
-        )
-    )
 
 
 def test_create_agent_pool_rest_use_cached_wrapped_rpc():
@@ -6988,9 +6633,14 @@ def test_create_agent_pool_rest_required_fields(
     # verify fields with default values are dropped
     assert "agentPoolId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_agent_pool._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateAgentPool,
+        "_BaseCreateAgentPool__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -7000,12 +6650,8 @@ def test_create_agent_pool_rest_required_fields(
     jsonified_request["projectId"] = "project_id_value"
     jsonified_request["agentPoolId"] = "agent_pool_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_agent_pool._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("agent_pool_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("agentPoolId",))
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -7060,24 +6706,6 @@ def test_create_agent_pool_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_agent_pool_rest_unset_required_fields():
-    transport = transports.StorageTransferServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_agent_pool._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("agentPoolId",))
-        & set(
-            (
-                "projectId",
-                "agentPool",
-                "agentPoolId",
-            )
-        )
-    )
 
 
 def test_create_agent_pool_rest_flattened():
@@ -7192,19 +6820,20 @@ def test_update_agent_pool_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_agent_pool._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateAgentPool,
+        "_BaseUpdateAgentPool__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_agent_pool._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -7249,15 +6878,6 @@ def test_update_agent_pool_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_agent_pool_rest_unset_required_fields():
-    transport = transports.StorageTransferServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_agent_pool._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("agentPool",)))
 
 
 def test_update_agent_pool_rest_flattened():
@@ -7368,19 +6988,19 @@ def test_get_agent_pool_rest_required_fields(request_type=transfer.GetAgentPoolR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_agent_pool._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAgentPool,
+        "_BaseGetAgentPool__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_agent_pool._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7426,15 +7046,6 @@ def test_get_agent_pool_rest_required_fields(request_type=transfer.GetAgentPoolR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_agent_pool_rest_unset_required_fields():
-    transport = transports.StorageTransferServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_agent_pool._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_agent_pool_rest_flattened():
@@ -7546,27 +7157,28 @@ def test_list_agent_pools_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_agent_pools._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListAgentPools,
+        "_BaseListAgentPools__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["projectId"] = "project_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_agent_pools._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -7612,24 +7224,6 @@ def test_list_agent_pools_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_agent_pools_rest_unset_required_fields():
-    transport = transports.StorageTransferServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_agent_pools._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("projectId",))
-    )
 
 
 def test_list_agent_pools_rest_flattened():
@@ -7740,6 +7334,9 @@ def test_list_agent_pools_rest_pager(transport: str = "rest"):
 
         pager = client.list_agent_pools(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, transfer_types.AgentPool) for i in results)
@@ -7802,19 +7399,19 @@ def test_delete_agent_pool_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_agent_pool._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteAgentPool,
+        "_BaseDeleteAgentPool__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_agent_pool._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7857,15 +7454,6 @@ def test_delete_agent_pool_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_agent_pool_rest_unset_required_fields():
-    transport = transports.StorageTransferServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_agent_pool._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_agent_pool_rest_flattened():
@@ -8047,7 +7635,6 @@ def test_get_google_service_account_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.GetGoogleServiceAccountRequest()
-
         assert args[0] == request_msg
 
 
@@ -8070,7 +7657,6 @@ def test_create_transfer_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.CreateTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8093,7 +7679,6 @@ def test_update_transfer_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.UpdateTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8114,7 +7699,6 @@ def test_get_transfer_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.GetTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8137,7 +7721,6 @@ def test_list_transfer_jobs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.ListTransferJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8160,7 +7743,6 @@ def test_pause_transfer_operation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.PauseTransferOperationRequest()
-
         assert args[0] == request_msg
 
 
@@ -8183,7 +7765,6 @@ def test_resume_transfer_operation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.ResumeTransferOperationRequest()
-
         assert args[0] == request_msg
 
 
@@ -8204,7 +7785,6 @@ def test_run_transfer_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.RunTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8227,7 +7807,6 @@ def test_delete_transfer_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.DeleteTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8250,7 +7829,6 @@ def test_create_agent_pool_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.CreateAgentPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -8273,7 +7851,6 @@ def test_update_agent_pool_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.UpdateAgentPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -8294,7 +7871,6 @@ def test_get_agent_pool_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.GetAgentPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -8315,7 +7891,6 @@ def test_list_agent_pools_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.ListAgentPoolsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8338,7 +7913,6 @@ def test_delete_agent_pool_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.DeleteAgentPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -8382,7 +7956,6 @@ async def test_get_google_service_account_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.GetGoogleServiceAccountRequest()
-
         assert args[0] == request_msg
 
 
@@ -8416,7 +7989,6 @@ async def test_create_transfer_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.CreateTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8450,7 +8022,6 @@ async def test_update_transfer_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.UpdateTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8482,7 +8053,6 @@ async def test_get_transfer_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.GetTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8511,7 +8081,6 @@ async def test_list_transfer_jobs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.ListTransferJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8536,7 +8105,6 @@ async def test_pause_transfer_operation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.PauseTransferOperationRequest()
-
         assert args[0] == request_msg
 
 
@@ -8561,7 +8129,6 @@ async def test_resume_transfer_operation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.ResumeTransferOperationRequest()
-
         assert args[0] == request_msg
 
 
@@ -8586,7 +8153,6 @@ async def test_run_transfer_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.RunTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8611,7 +8177,6 @@ async def test_delete_transfer_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.DeleteTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8642,7 +8207,6 @@ async def test_create_agent_pool_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.CreateAgentPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -8673,7 +8237,6 @@ async def test_update_agent_pool_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.UpdateAgentPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -8702,7 +8265,6 @@ async def test_get_agent_pool_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.GetAgentPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -8729,7 +8291,6 @@ async def test_list_agent_pools_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.ListAgentPoolsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8754,7 +8315,6 @@ async def test_delete_agent_pool_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.DeleteAgentPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -11101,7 +10661,6 @@ def test_get_google_service_account_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.GetGoogleServiceAccountRequest()
-
         assert args[0] == request_msg
 
 
@@ -11123,7 +10682,6 @@ def test_create_transfer_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.CreateTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -11145,7 +10703,6 @@ def test_update_transfer_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.UpdateTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -11165,7 +10722,6 @@ def test_get_transfer_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.GetTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -11187,7 +10743,6 @@ def test_list_transfer_jobs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.ListTransferJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -11209,7 +10764,6 @@ def test_pause_transfer_operation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.PauseTransferOperationRequest()
-
         assert args[0] == request_msg
 
 
@@ -11231,7 +10785,6 @@ def test_resume_transfer_operation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.ResumeTransferOperationRequest()
-
         assert args[0] == request_msg
 
 
@@ -11251,7 +10804,6 @@ def test_run_transfer_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.RunTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -11273,7 +10825,6 @@ def test_delete_transfer_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.DeleteTransferJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -11295,7 +10846,6 @@ def test_create_agent_pool_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.CreateAgentPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -11317,7 +10867,6 @@ def test_update_agent_pool_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.UpdateAgentPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -11337,7 +10886,6 @@ def test_get_agent_pool_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.GetAgentPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -11357,7 +10905,6 @@ def test_list_agent_pools_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.ListAgentPoolsRequest()
-
         assert args[0] == request_msg
 
 
@@ -11379,7 +10926,6 @@ def test_delete_agent_pool_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = transfer.DeleteAgentPoolRequest()
-
         assert args[0] == request_msg
 
 

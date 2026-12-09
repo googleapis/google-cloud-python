@@ -26,21 +26,26 @@ service account.
 """
 
 import base64
+import collections.abc
 import copy
-from datetime import datetime
 import http.client as http_client
 import json
 import logging
-from typing import Optional, TYPE_CHECKING
+import re
+import urllib.parse
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Optional, Tuple
 
-
-from google.auth import _exponential_backoff
-from google.auth import _helpers
-from google.auth import credentials
-from google.auth import exceptions
-from google.auth import iam
-from google.auth import jwt
-from google.auth import metrics
+from google.auth import (
+    _exponential_backoff,
+    _helpers,
+    _regional_access_boundary_utils,
+    credentials,
+    exceptions,
+    iam,
+    jwt,
+    metrics,
+)
 from google.oauth2 import _client
 
 if TYPE_CHECKING:  # pragma: NO COVER
@@ -60,6 +65,72 @@ _SOURCE_CREDENTIAL_SERVICE_ACCOUNT_TYPE = "service_account"
 _SOURCE_CREDENTIAL_EXTERNAL_ACCOUNT_AUTHORIZED_USER_TYPE = (
     "external_account_authorized_user"
 )
+
+_DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?"
+_IAM_HOST_PATTERN = re.compile(
+    rf"^(?:{_DNS_LABEL}[.-])?iamcredentials"
+    rf"(?:-{_DNS_LABEL}\.p|\.p|\.{_DNS_LABEL}\.rep(?:\.mtls)?|\.mtls)?"
+    rf"\.({_DNS_LABEL}(?:\.{_DNS_LABEL})+)$"
+)
+
+
+def _extract_universe_from_iam_host(hostname: str) -> Optional[str]:
+    """Extracts the universe domain from a Google IAM Credentials hostname.
+
+    Recognizes standard global, regional (``<region>-iamcredentials.<u_d>`` or
+    ``<region>.iamcredentials.<u_d>``), REP
+    (``iamcredentials.<region>.rep[.mtls].<u_d>``), PSC
+    (``iamcredentials[-<ep>].p.<u_d>``), and mTLS
+    (``iamcredentials.mtls.<u_d>``) hostnames. Returns ``None`` for custom
+    proxy hostnames.
+    """
+    match = _IAM_HOST_PATTERN.fullmatch(hostname.lower())
+    if not match:
+        return None
+    universe = match.group(1)
+    if universe.endswith(f".{credentials.DEFAULT_UNIVERSE_DOMAIN}"):
+        return credentials.DEFAULT_UNIVERSE_DOMAIN
+    return universe
+
+
+def _parse_impersonation_url(impersonation_url: Any) -> Tuple[str, str]:
+    """Validates an impersonation URL and extracts ``(target_principal, hostname)``.
+
+    Raises:
+        google.auth.exceptions.InvalidValue: If ``impersonation_url`` is not a
+            valid HTTPS ``:generateAccessToken`` URL with a non-empty target
+            principal.
+    """
+    error_msg = f"Cannot extract target principal from {impersonation_url}"
+    if (
+        not isinstance(impersonation_url, str)
+        or "#" in impersonation_url
+        or "\\" in impersonation_url
+        or any(ch.isspace() or ord(ch) < 0x20 for ch in impersonation_url)
+    ):
+        raise exceptions.InvalidValue(error_msg)
+    try:
+        parsed = urllib.parse.urlsplit(impersonation_url)
+        hostname = (parsed.hostname or "").removesuffix(".")
+        _ = parsed.port
+    except ValueError as exc:
+        raise exceptions.InvalidValue(error_msg) from exc
+
+    start_index = parsed.path.rfind("/")
+    if (
+        parsed.scheme != "https"
+        or not hostname
+        or "@" in parsed.netloc
+        or not parsed.path.endswith(":generateAccessToken")
+        or start_index == -1
+    ):
+        raise exceptions.InvalidValue(error_msg)
+
+    target_principal = parsed.path[start_index + 1 : -len(":generateAccessToken")]
+    if not target_principal:
+        raise exceptions.InvalidValue(error_msg)
+
+    return target_principal, hostname
 
 
 def _make_iam_token_request(
@@ -89,9 +160,9 @@ def _make_iam_token_request(
             `iamcredentials.googleapis.com` is not enabled or the
             `Service Account Token Creator` is not assigned
     """
-    iam_endpoint = iam_endpoint_override or iam._IAM_ENDPOINT.replace(
-        credentials.DEFAULT_UNIVERSE_DOMAIN, universe_domain
-    ).format(principal)
+    iam_endpoint = iam._build_iam_endpoint(
+        principal, universe_domain, iam_endpoint_override, "generateAccessToken"
+    )
 
     body = json.dumps(body).encode("utf-8")
 
@@ -210,6 +281,7 @@ class Credentials(
         quota_project_id=None,
         iam_endpoint_override=None,
         trust_boundary=None,
+        universe_domain=None,
     ):
         """
         Args:
@@ -234,16 +306,30 @@ class Credentials(
             quota_project_id (Optional[str]): The project ID used for quota and billing.
                 This project may be different from the project used to
                 create the credentials.
-            iam_endpoint_override (Optional[str]): The full IAM endpoint override
-                with the target_principal embedded. This is useful when supporting
-                impersonation with regional endpoints.
+            iam_endpoint_override (Optional[str]): Optional IAM endpoint override
+                URL (either a full ``:generateAccessToken`` URL with
+                ``target_principal`` embedded, or a base origin / path prefix).
+                Used for token refresh, ``sign_bytes``, and
+                ``IDTokenCredentials.refresh`` (useful for regional endpoints
+                and proxies).
             subject (Optional[str]): sub field of a JWT. This field should only be set
                 if you wish to impersonate as a user. This feature is useful when
                 using domain wide delegation.
             trust_boundary (Mapping[str,str]): A credential trust boundary.
+            universe_domain (Optional[str]): The universe domain value. If
+                provided, it must match ``source_credentials.universe_domain``.
+
+        Raises:
+            InvalidValue: If ``universe_domain`` is invalid or does not match
+                ``source_credentials.universe_domain``.
         """
 
         super(Credentials, self).__init__()
+
+        # Validate early to fail fast before cloning/scoping source_credentials
+        # or triggering a metadata lookup on uncached compute_engine.Credentials.
+        if universe_domain is not None:
+            _helpers.validate_universe_domain(universe_domain)
 
         self._source_credentials = copy.copy(source_credentials)
         # Service account source credentials must have the _IAM_SCOPE
@@ -261,7 +347,17 @@ class Credentials(
             ):
                 self._source_credentials._create_self_signed_jwt(None)
 
-        self._universe_domain = source_credentials.universe_domain
+        source_universe = getattr(self._source_credentials, "universe_domain", None)
+        if source_universe is None:
+            source_universe = credentials.DEFAULT_UNIVERSE_DOMAIN
+        if universe_domain is not None:
+            _helpers.compare_universe_domains(universe_domain, source_universe)
+            self._universe_domain = source_universe
+        else:
+            _helpers.validate_universe_domain(source_universe)
+            self._universe_domain = credentials._get_explicit_universe_domain(
+                self._source_credentials
+            )
         self._target_principal = target_principal
         self._target_scopes = target_scopes
         self._delegates = delegates
@@ -351,7 +447,8 @@ class Credentials(
         )
 
     def _build_regional_access_boundary_lookup_url(
-        self, request: "Optional[google.auth.transport.Request]" = None  # noqa: F821
+        self,
+        request: "Optional[google.auth.transport.Request]" = None,  # noqa: F821
     ):
         """Builds and returns the URL for the Regional Access Boundary lookup API.
 
@@ -361,23 +458,30 @@ class Credentials(
 
         Returns:
             Optional[str]: The URL for the Regional Access Boundary lookup endpoint, or None
-                 if the service account email is missing.
+                 if the service account email is missing. Returns None if the subject is populated.
         """
+        if self._subject:
+            # RAB does not apply to Workspace User Accounts via Domain-wide Delegation.
+            return None
+
         if not self.service_account_email:
             _LOGGER.error(
                 "Service account email is required to build the Regional Access Boundary lookup URL for impersonated credentials."
             )
             return None
-        return iam._SERVICE_ACCOUNT_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENDPOINT.format(
-            service_account_email=self.service_account_email
+        return _regional_access_boundary_utils.get_service_account_rab_endpoint(
+            self.service_account_email
         )
 
     def sign_bytes(self, message):
         from google.auth.transport.requests import AuthorizedSession
 
-        iam_sign_endpoint = iam._IAM_SIGN_ENDPOINT.replace(
-            credentials.DEFAULT_UNIVERSE_DOMAIN, self.universe_domain
-        ).format(self._target_principal)
+        iam_sign_endpoint = iam._build_iam_endpoint(
+            self._target_principal,
+            self.universe_domain,
+            self._iam_endpoint_override,
+            "signBlob",
+        )
 
         body = {
             "payload": base64.b64encode(message).decode("utf-8"),
@@ -387,6 +491,7 @@ class Credentials(
         headers = {"Content-Type": "application/json"}
 
         authed_session = AuthorizedSession(self._source_credentials)
+        authed_session.configure_mtls_channel()
 
         try:
             retries = _exponential_backoff.ExponentialBackoff()
@@ -442,6 +547,7 @@ class Credentials(
             quota_project_id=self._quota_project_id,
             iam_endpoint_override=self._iam_endpoint_override,
             trust_boundary=self._trust_boundary,
+            universe_domain=self._universe_domain,
         )
         cred._cred_file_path = self._cred_file_path
         self._copy_regional_access_boundary_manager(cred)
@@ -472,7 +578,7 @@ class Credentials(
         Refer https://cloud.google.com/docs/authentication/external/externally-sourced-credentials for more details.
 
         Args:
-            info (Mapping[str, str]): The impersonated service account credentials info in Google
+            info (Mapping[str, Any]): The impersonated service account credentials info in Google
                 format.
             scopes (Sequence[str]): Optional list of scopes to include in the
                 credentials.
@@ -483,17 +589,59 @@ class Credentials(
 
         Raises:
             InvalidType: If the info["source_credentials"] are not a supported impersonation type
-            InvalidValue: If the info["service_account_impersonation_url"] is not in the expected format.
+            InvalidValue: If ``info`` has an invalid or conflicting
+                ``universe_domain`` or ``service_account_impersonation_url``.
             ValueError: If the info is not in the expected format.
         """
 
         source_credentials_info = info.get("source_credentials")
+        if not isinstance(source_credentials_info, collections.abc.Mapping):
+            raise exceptions.InvalidValue(
+                "The 'source_credentials' field is required in the impersonated service account info."
+            )
+        impersonation_url = info.get("service_account_impersonation_url")
+        target_principal, url_host = _parse_impersonation_url(impersonation_url)
+        url_universe = _extract_universe_from_iam_host(url_host)
+
+        universe_domain = info.get("universe_domain")
+        source_universe_domain = source_credentials_info.get("universe_domain")
+        if source_universe_domain is not None:
+            _helpers.validate_universe_domain(source_universe_domain)
+        explicit_universe = (
+            universe_domain if universe_domain is not None else source_universe_domain
+        )
+        if explicit_universe is not None:
+            _helpers.validate_universe_domain(explicit_universe)
+            if url_universe is not None:
+                _helpers.compare_universe_domains(explicit_universe, url_universe)
+            elif (
+                explicit_universe.lower() != credentials.DEFAULT_UNIVERSE_DOMAIN
+                and _helpers.has_default_universe_host(f"https://{url_host}")
+            ):
+                raise exceptions.InvalidValue(
+                    f"Non-default universe domain ({explicit_universe}) cannot "
+                    f"use default-universe impersonation URL host ({url_host})."
+                )
+        elif (
+            url_universe is not None
+            and url_universe != credentials.DEFAULT_UNIVERSE_DOMAIN
+        ):
+            universe_domain = url_universe
+
+        if source_universe_domain is None and universe_domain is not None:
+            source_credentials_info = {
+                **source_credentials_info,
+                "universe_domain": universe_domain,
+            }
+
         source_credentials_type = source_credentials_info.get("type")
         if source_credentials_type == _SOURCE_CREDENTIAL_AUTHORIZED_USER_TYPE:
-            from google.oauth2 import credentials
+            from google.oauth2 import credentials as oauth2_credentials
 
-            source_credentials = credentials.Credentials.from_authorized_user_info(
-                source_credentials_info
+            source_credentials = (
+                oauth2_credentials.Credentials.from_authorized_user_info(
+                    source_credentials_info
+                )
             )
         elif source_credentials_type == _SOURCE_CREDENTIAL_SERVICE_ACCOUNT_TYPE:
             from google.oauth2 import service_account
@@ -517,18 +665,23 @@ class Credentials(
                 )
             )
 
-        impersonation_url = info.get("service_account_impersonation_url")
-        start_index = impersonation_url.rfind("/")
-        end_index = impersonation_url.find(":generateAccessToken")
-        if start_index == -1 or end_index == -1 or start_index > end_index:
-            raise exceptions.InvalidValue(
-                "Cannot extract target principal from {}".format(impersonation_url)
-            )
-        target_principal = impersonation_url[start_index + 1 : end_index]
         delegates = info.get("delegates")
         quota_project_id = info.get("quota_project_id")
         scopes = scopes or info.get("scopes")
         trust_boundary = info.get("trust_boundary")
+
+        # Leave iam_endpoint_override unset for the exact standard default URL
+        # so mTLS endpoint selection via iam._IAM_ENDPOINT stays intact; keep
+        # the override for regional, custom-universe, and proxy URLs.
+        default_impersonation_url = (
+            "https://iamcredentials.{}/v1/projects/-/serviceAccounts/{}"
+            ":generateAccessToken"
+        ).format(credentials.DEFAULT_UNIVERSE_DOMAIN, target_principal)
+        iam_endpoint_override = (
+            None
+            if impersonation_url == default_impersonation_url
+            else impersonation_url
+        )
 
         return cls(
             source_credentials,
@@ -536,7 +689,9 @@ class Credentials(
             scopes,
             delegates,
             quota_project_id=quota_project_id,
+            iam_endpoint_override=iam_endpoint_override,
             trust_boundary=trust_boundary,
+            universe_domain=universe_domain,
         )
 
 
@@ -563,7 +718,7 @@ class IDTokenCredentials(credentials.CredentialsWithQuotaProject):
 
         if not isinstance(target_credentials, Credentials):
             raise exceptions.GoogleAuthError(
-                "Provided Credential must be " "impersonated_credentials"
+                "Provided Credential must be impersonated_credentials"
             )
         self._target_credentials = target_credentials
         self._target_audience = target_audience
@@ -607,10 +762,12 @@ class IDTokenCredentials(credentials.CredentialsWithQuotaProject):
     def refresh(self, request):
         from google.auth.transport.requests import AuthorizedSession
 
-        iam_sign_endpoint = iam._IAM_IDTOKEN_ENDPOINT.replace(
-            credentials.DEFAULT_UNIVERSE_DOMAIN,
+        iam_sign_endpoint = iam._build_iam_endpoint(
+            self._target_credentials.signer_email,
             self._target_credentials.universe_domain,
-        ).format(self._target_credentials.signer_email)
+            self._target_credentials._iam_endpoint_override,
+            "generateIdToken",
+        )
 
         body = {
             "audience": self._target_audience,
@@ -626,6 +783,7 @@ class IDTokenCredentials(credentials.CredentialsWithQuotaProject):
         authed_session = AuthorizedSession(
             self._target_credentials._source_credentials, auth_request=request
         )
+        authed_session.configure_mtls_channel()
 
         try:
             response = authed_session.post(

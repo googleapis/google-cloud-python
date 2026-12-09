@@ -21,15 +21,18 @@ Compute Engine using the Compute Engine metadata server.
 
 import datetime
 import logging
-from typing import Optional, TYPE_CHECKING
+import urllib.parse
+from typing import TYPE_CHECKING, Optional
 
-
-from google.auth import _helpers
-from google.auth import credentials
-from google.auth import exceptions
-from google.auth import iam
-from google.auth import jwt
-from google.auth import metrics
+from google.auth import (
+    _helpers,
+    _regional_access_boundary_utils,
+    credentials,
+    exceptions,
+    iam,
+    jwt,
+    metrics,
+)
 from google.auth.compute_engine import _metadata
 from google.oauth2 import _client
 
@@ -99,6 +102,7 @@ class Credentials(
             self._universe_domain_cached = True
 
         self._trust_boundary = trust_boundary
+        self._rab_disabled = False
 
     def _retrieve_info(self, request):
         """Retrieve information about the service account.
@@ -151,8 +155,29 @@ class Credentials(
             new_exc = exceptions.RefreshError(caught_exc)
             raise new_exc from caught_exc
 
+    def _is_regional_access_boundary_lookup_required(self):
+        """Checks if a Regional Access Boundary lookup is required.
+
+        Returns:
+            bool: True if a Regional Access Boundary lookup is required, False otherwise.
+        """
+        if not super()._is_regional_access_boundary_lookup_required():
+            return False
+
+        if getattr(self, "_rab_disabled", False):
+            return False
+
+        # If the field is 'default', the actual value hasn't been fetched from the metadata
+        # server yet. Allow it to proceed so the actual value can be retrieved and checked
+        # during the URL construction.
+        if self.service_account_email == "default":
+            return True
+
+        return _metadata._is_service_account_email(self.service_account_email)
+
     def _build_regional_access_boundary_lookup_url(
-        self, request: "Optional[google.auth.transport.Request]" = None  # noqa: F821
+        self,
+        request: "Optional[google.auth.transport.Request]" = None,  # noqa: F821
     ):
         """Builds and returns the URL for the regional access boundary lookup API for GCE.
 
@@ -196,8 +221,16 @@ class Credentials(
                 )
                 return None
 
-        return iam._SERVICE_ACCOUNT_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENDPOINT.format(
-            service_account_email=self.service_account_email
+        if not _metadata._is_service_account_email(self.service_account_email):
+            _LOGGER.debug(
+                "Service account email '%s' is not a valid email. Skipping Regional Access Boundary lookup.",
+                self.service_account_email,
+            )
+            self._rab_disabled = True
+            return None
+
+        return _regional_access_boundary_utils.get_service_account_rab_endpoint(
+            self.service_account_email
         )
 
     @property
@@ -215,21 +248,19 @@ class Credentials(
 
     @property
     def universe_domain(self):
-        if self._universe_domain_cached:
-            return self._universe_domain
+        if not self._universe_domain_cached:
+            try:
+                from google.auth.transport import requests as google_auth_requests
 
-        try:
-            from google.auth.transport import requests as google_auth_requests
+                request = google_auth_requests.Request()
+            except ImportError:
+                from google.auth.transport import _http_client
 
-            request = google_auth_requests.Request()
-        except ImportError:
-            from google.auth.transport import _http_client
+                request = _http_client.Request()
 
-            request = _http_client.Request()
-
-        self._universe_domain = _metadata.get_universe_domain(request)
-        self._universe_domain_cached = True
-        return self._universe_domain
+            self._universe_domain = _metadata._get_explicit_universe_domain(request)
+            self._universe_domain_cached = True
+        return self._universe_domain or credentials.DEFAULT_UNIVERSE_DOMAIN
 
     @_helpers.copy_docstring(credentials.Credentials)
     def get_cred_info(self):
@@ -280,6 +311,45 @@ _DEFAULT_TOKEN_LIFETIME_SECS = 3600  # 1 hour in seconds
 _DEFAULT_TOKEN_URI = "https://www.googleapis.com/oauth2/v4/token"
 
 
+def _validate_non_default_token_uri(token_uri, universe_domain):
+    """Raises RefreshError if ``token_uri`` is invalid or targets googleapis.com."""
+    error_msg = (
+        "Cannot use invalid or default-universe token URI for non-default "
+        f"universe domain ({universe_domain}). Set "
+        "use_metadata_identity_endpoint=True or configure a "
+        "universe-specific token_uri."
+    )
+    if (
+        not isinstance(token_uri, str)
+        or "#" in token_uri
+        or "\\" in token_uri
+        or not token_uri.isprintable()
+        or any(ch.isspace() for ch in token_uri)
+    ):
+        raise exceptions.RefreshError(error_msg)
+    try:
+        parsed = urllib.parse.urlsplit(token_uri)
+        # urlsplit() validates the port lazily when .port is accessed.
+        _ = parsed.port
+    except ValueError as exc:
+        raise exceptions.RefreshError(error_msg) from exc
+    hostname = (parsed.hostname or "").removesuffix(".")
+    if (
+        parsed.scheme != "https"
+        or not token_uri[len(parsed.scheme) :].startswith("://")
+        or not hostname
+        or hostname.startswith(".")
+        or hostname.endswith(".")
+        or ".." in hostname
+        or not hostname.isascii()
+        or "%" in hostname
+        or "@" in parsed.netloc
+        or hostname == credentials.DEFAULT_UNIVERSE_DOMAIN
+        or hostname.endswith("." + credentials.DEFAULT_UNIVERSE_DOMAIN)
+    ):
+        raise exceptions.RefreshError(error_msg)
+
+
 class IDTokenCredentials(
     credentials.CredentialsWithQuotaProject,
     credentials.Signing,
@@ -308,6 +378,8 @@ class IDTokenCredentials(
         signer=None,
         use_metadata_identity_endpoint=False,
         quota_project_id=None,
+        bind_id_token=None,
+        universe_domain=None,
     ):
         """
         Args:
@@ -332,18 +404,52 @@ class IDTokenCredentials(
                 otherwise ValueError will be raised.
             quota_project_id (Optional[str]): The project ID used for quota and
                 billing.
+            bind_id_token (Optional[bool]): Controls whether to request a
+                certificate-bound ID token. Can only be set when
+                ``use_metadata_identity_endpoint`` is ``True``.
+                If ``True``, requests a bound token whenever a valid Agent
+                Identity certificate is available and token binding is not
+                disabled via ``GOOGLE_API_ENABLE_RUNTIME_BOUND_TOKEN``, falling
+                back to an unbound token otherwise (or raising
+                :class:`~google.auth.exceptions.RefreshError` if a configured
+                certificate is not found after retries). If ``False``, always
+                requests an unbound token. If ``None`` (default), token binding
+                is determined automatically by the library. Set ``True`` or
+                ``False`` explicitly if your application requires a specific
+                behavior.
+            universe_domain (Optional[str]): The universe domain. If not
+                provided or None, the credential resolves it lazily from the
+                metadata server (in metadata mode) or from the underlying
+                :class:`~google.auth.iam.Signer` credentials (in default IAM
+                signing mode). When a custom non-IAM ``signer`` is provided
+                without ``universe_domain``, it defaults to ``googleapis.com``.
 
         Raises:
             ValueError:
                 If ``use_metadata_identity_endpoint`` is set to True, and one of
                 ``token_uri``, ``additional_claims``, ``service_account_email``,
-                 ``signer`` arguments is set.
+                ``signer`` arguments is set, or if
+                ``use_metadata_identity_endpoint`` is False and
+                ``bind_id_token`` is not None.
+            google.auth.exceptions.InvalidValue:
+                If ``universe_domain`` is invalid or conflicts with the
+                ``universe_domain`` of a provided
+                :class:`~google.auth.iam.Signer` (for an uncached
+                :class:`Credentials` signer, mismatch validation is deferred to
+                :meth:`refresh`, which raises
+                :class:`~google.auth.exceptions.RefreshError`).
         """
         super(IDTokenCredentials, self).__init__()
 
         self._quota_project_id = quota_project_id
         self._use_metadata_identity_endpoint = use_metadata_identity_endpoint
         self._target_audience = target_audience
+        self._bind_id_token = bind_id_token
+        self._universe_domain_cached = False
+        if universe_domain is not None:
+            _helpers.validate_universe_domain(universe_domain)
+            self._universe_domain = universe_domain
+            self._universe_domain_cached = True
 
         if use_metadata_identity_endpoint:
             if token_uri or additional_claims or service_account_email or signer:
@@ -355,8 +461,28 @@ class IDTokenCredentials(
             self._token_uri = None
             self._additional_claims = None
             self._signer = None
+        elif bind_id_token is not None:
+            raise ValueError(
+                "If use_metadata_identity_endpoint is False, bind_id_token "
+                "must not be set"
+            )
 
-        if service_account_email is None:
+        if (
+            not use_metadata_identity_endpoint
+            and universe_domain is not None
+            and isinstance(signer, iam.Signer)
+            and not (
+                isinstance(signer._credentials, Credentials)
+                and not getattr(signer._credentials, "_universe_domain_cached", False)
+            )
+        ):
+            signer_universe = (
+                credentials._get_explicit_universe_domain(signer._credentials)
+                or credentials.DEFAULT_UNIVERSE_DOMAIN
+            )
+            _helpers.compare_universe_domains(universe_domain, signer_universe)
+
+        if service_account_email is None and request is not None:
             sa_info = _metadata.get_service_account_info(request)
             self._service_account_email = sa_info["email"]
         else:
@@ -366,7 +492,7 @@ class IDTokenCredentials(
             if signer is None:
                 signer = iam.Signer(
                     request=request,
-                    credentials=Credentials(),
+                    credentials=Credentials(universe_domain=universe_domain),
                     service_account_email=self._service_account_email,
                 )
             self._signer = signer
@@ -376,6 +502,38 @@ class IDTokenCredentials(
                 self._additional_claims = additional_claims
             else:
                 self._additional_claims = {}
+
+    def _make_copy(self):
+        # since the signer is already instantiated,
+        # the request is not needed
+        if self._use_metadata_identity_endpoint:
+            cred = self.__class__(
+                None,
+                target_audience=self._target_audience,
+                use_metadata_identity_endpoint=True,
+                quota_project_id=self._quota_project_id,
+            )
+            cred._service_account_email = self._service_account_email
+            cred._bind_id_token = getattr(self, "_bind_id_token", None)
+            if getattr(self, "_universe_domain_cached", False):
+                cred._universe_domain = self._universe_domain
+                cred._universe_domain_cached = True
+            return cred
+        else:
+            cred = self.__class__(
+                None,
+                service_account_email=self._service_account_email,
+                token_uri=self._token_uri,
+                target_audience=self._target_audience,
+                additional_claims=self._additional_claims.copy(),
+                signer=self.signer,
+                use_metadata_identity_endpoint=False,
+                quota_project_id=self._quota_project_id,
+            )
+            if getattr(self, "_universe_domain_cached", False):
+                cred._universe_domain = self._universe_domain
+                cred._universe_domain_cached = True
+            return cred
 
     def with_target_audience(self, target_audience):
         """Create a copy of these credentials with the specified target
@@ -387,69 +545,25 @@ class IDTokenCredentials(
             google.auth.service_account.IDTokenCredentials: A new credentials
                 instance.
         """
-        # since the signer is already instantiated,
-        # the request is not needed
-        if self._use_metadata_identity_endpoint:
-            return self.__class__(
-                None,
-                target_audience=target_audience,
-                use_metadata_identity_endpoint=True,
-                quota_project_id=self._quota_project_id,
-            )
-        else:
-            return self.__class__(
-                None,
-                service_account_email=self._service_account_email,
-                token_uri=self._token_uri,
-                target_audience=target_audience,
-                additional_claims=self._additional_claims.copy(),
-                signer=self.signer,
-                use_metadata_identity_endpoint=False,
-                quota_project_id=self._quota_project_id,
-            )
+        cred = self._make_copy()
+        cred._target_audience = target_audience
+        return cred
 
     @_helpers.copy_docstring(credentials.CredentialsWithQuotaProject)
     def with_quota_project(self, quota_project_id):
-        # since the signer is already instantiated,
-        # the request is not needed
-        if self._use_metadata_identity_endpoint:
-            return self.__class__(
-                None,
-                target_audience=self._target_audience,
-                use_metadata_identity_endpoint=True,
-                quota_project_id=quota_project_id,
-            )
-        else:
-            return self.__class__(
-                None,
-                service_account_email=self._service_account_email,
-                token_uri=self._token_uri,
-                target_audience=self._target_audience,
-                additional_claims=self._additional_claims.copy(),
-                signer=self.signer,
-                use_metadata_identity_endpoint=False,
-                quota_project_id=quota_project_id,
-            )
+        cred = self._make_copy()
+        cred._quota_project_id = quota_project_id
+        return cred
 
     @_helpers.copy_docstring(credentials.CredentialsWithTokenUri)
     def with_token_uri(self, token_uri):
-        # since the signer is already instantiated,
-        # the request is not needed
         if self._use_metadata_identity_endpoint:
             raise ValueError(
-                "If use_metadata_identity_endpoint is set, token_uri" " must not be set"
+                "If use_metadata_identity_endpoint is set, token_uri must not be set"
             )
-        else:
-            return self.__class__(
-                None,
-                service_account_email=self._service_account_email,
-                token_uri=token_uri,
-                target_audience=self._target_audience,
-                additional_claims=self._additional_claims.copy(),
-                signer=self.signer,
-                use_metadata_identity_endpoint=False,
-                quota_project_id=self.quota_project_id,
-            )
+        cred = self._make_copy()
+        cred._token_uri = token_uri
+        return cred
 
     def _make_authorization_grant_assertion(self):
         """Create the OAuth 2.0 assertion.
@@ -498,11 +612,19 @@ class IDTokenCredentials(
         try:
             path = "instance/service-accounts/default/identity"
             params = {"audience": self._target_audience, "format": "full"}
-            metrics_header = {
-                metrics.API_CLIENT_HEADER: metrics.token_request_id_token_mds()
-            }
+            bind_token = getattr(self, "_bind_id_token", None) is not False
+            method, body, headers = _metadata._build_token_request_options(
+                metrics.token_request_id_token_mds(),
+                bind_token=bind_token,
+            )
+
             id_token = _metadata.get(
-                request, path, params=params, headers=metrics_header
+                request,
+                path,
+                params=params,
+                headers=headers,
+                method=method,
+                body=body,
             )
         except exceptions.TransportError as caught_exc:
             new_exc = exceptions.RefreshError(caught_exc)
@@ -526,6 +648,23 @@ class IDTokenCredentials(
         if self._use_metadata_identity_endpoint:
             self.token, self.expiry = self._call_metadata_identity_endpoint(request)
         else:
+            try:
+                universe_domain = self.universe_domain
+                if isinstance(self._signer, iam.Signer):
+                    signer_universe = (
+                        credentials._get_explicit_universe_domain(
+                            self._signer._credentials
+                        )
+                        or credentials.DEFAULT_UNIVERSE_DOMAIN
+                    )
+                    _helpers.compare_universe_domains(universe_domain, signer_universe)
+            except (exceptions.TransportError, exceptions.InvalidValue) as caught_exc:
+                new_exc = exceptions.RefreshError(caught_exc)
+                raise new_exc from caught_exc
+
+            if universe_domain.lower() != credentials.DEFAULT_UNIVERSE_DOMAIN:
+                _validate_non_default_token_uri(self._token_uri, universe_domain)
+
             assertion = self._make_authorization_grant_assertion()
             access_token, expiry, _ = _client.id_token_jwt_grant(
                 request, self._token_uri, assertion
@@ -565,3 +704,35 @@ class IDTokenCredentials(
     @property
     def signer_email(self):
         return self._service_account_email
+
+    @property
+    def universe_domain(self):
+        if getattr(self, "_universe_domain_cached", False):
+            return (
+                getattr(self, "_universe_domain", None)
+                or credentials.DEFAULT_UNIVERSE_DOMAIN
+            )
+
+        if not self._use_metadata_identity_endpoint:
+            if isinstance(self._signer, iam.Signer):
+                self._universe_domain = credentials._get_explicit_universe_domain(
+                    self._signer._credentials
+                )
+                self._universe_domain_cached = True
+            return (
+                getattr(self, "_universe_domain", None)
+                or credentials.DEFAULT_UNIVERSE_DOMAIN
+            )
+
+        try:
+            from google.auth.transport import requests as google_auth_requests
+
+            request = google_auth_requests.Request()
+        except ImportError:
+            from google.auth.transport import _http_client
+
+            request = _http_client.Request()
+
+        self._universe_domain = _metadata.get_universe_domain(request)
+        self._universe_domain_cached = True
+        return self._universe_domain

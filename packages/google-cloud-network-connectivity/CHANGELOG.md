@@ -4,6 +4,42 @@
 
 [1]: https://pypi.org/project/google-cloud-network-connectivity/#history
 
+## [2.20.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-network-connectivity-v2.19.0...google-cloud-network-connectivity-v2.20.0) (2026-12-07)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
+## [2.19.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-network-connectivity-v2.18.0...google-cloud-network-connectivity-v2.19.0) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
+## [2.18.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-network-connectivity-v2.17.0...google-cloud-network-connectivity-v2.18.0) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [2.17.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-network-connectivity-v2.16.0...google-cloud-network-connectivity-v2.17.0) (2026-08-06)
+
+
+### Features
+
+* update googleapis and regenerate ([#17893](https://github.com/googleapis/google-cloud-python/issues/17893)) ([e70ab6f](https://github.com/googleapis/google-cloud-python/commit/e70ab6fd45edfec5ca0c865e01876f0ea4f09cae))
+
+## [2.16.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-network-connectivity-v2.15.0...google-cloud-network-connectivity-v2.16.0) (2026-06-22)
+
+
+### Features
+
+* regenerate google-cloud-[k-n] packages ([#17074](https://github.com/googleapis/google-cloud-python/issues/17074)) ([ec54f78](https://github.com/googleapis/google-cloud-python/commit/ec54f78e37bb3b48e0794d544784b99fa13d6f85))
+
 ## [2.15.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-network-connectivity-v2.14.0...google-cloud-network-connectivity-v2.15.0) (2026-03-26)
 
 

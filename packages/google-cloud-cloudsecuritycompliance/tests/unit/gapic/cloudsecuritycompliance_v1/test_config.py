@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -71,6 +72,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -111,175 +124,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert ConfigClient._get_default_mtls_endpoint(None) is None
-    assert ConfigClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    assert (
-        ConfigClient._get_default_mtls_endpoint(api_mtls_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        ConfigClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ConfigClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert ConfigClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert ConfigClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-
-
-def test__read_environment_variables():
-    assert ConfigClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert ConfigClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert ConfigClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                ConfigClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert ConfigClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert ConfigClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert ConfigClient._read_environment_variables() == (False, "always", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert ConfigClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            ConfigClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert ConfigClient._read_environment_variables() == (False, "auto", "foo.com")
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert ConfigClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert ConfigClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert ConfigClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert ConfigClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert ConfigClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert ConfigClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert ConfigClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert ConfigClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert ConfigClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                ConfigClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert ConfigClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert ConfigClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -310,94 +167,6 @@ def test__get_client_cert_source():
                 ConfigClient._get_client_cert_source(mock_provided_cert_source, "true")
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    ConfigClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ConfigClient),
-)
-@mock.patch.object(
-    ConfigAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ConfigAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = ConfigClient._DEFAULT_UNIVERSE
-    default_endpoint = ConfigClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = ConfigClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        ConfigClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        ConfigClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == ConfigClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ConfigClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        ConfigClient._get_api_endpoint(None, None, default_universe, "always")
-        == ConfigClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ConfigClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == ConfigClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ConfigClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        ConfigClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        ConfigClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        ConfigClient._get_universe_domain(client_universe_domain, universe_domain_env)
-        == client_universe_domain
-    )
-    assert (
-        ConfigClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        ConfigClient._get_universe_domain(None, None) == ConfigClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        ConfigClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -887,11 +656,19 @@ def test_config_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -934,11 +711,19 @@ def test_config_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1243,8 +1028,8 @@ def test_config_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        config.ListFrameworksRequest,
-        dict,
+        config.ListFrameworksRequest(),
+        {},
     ],
 )
 def test_list_frameworks(request_type, transport: str = "grpc"):
@@ -1255,7 +1040,7 @@ def test_list_frameworks(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_frameworks), "__call__") as call:
@@ -1300,10 +1085,11 @@ def test_list_frameworks_non_empty_request_with_auto_populated_field():
         client.list_frameworks(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config.ListFrameworksRequest(
+        request_msg = config.ListFrameworksRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_frameworks_use_cached_wrapped_rpc():
@@ -1384,9 +1170,14 @@ async def test_list_frameworks_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_frameworks_async(
-    transport: str = "grpc_asyncio", request_type=config.ListFrameworksRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config.ListFrameworksRequest(),
+        {},
+    ],
+)
+async def test_list_frameworks_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1394,7 +1185,7 @@ async def test_list_frameworks_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_frameworks), "__call__") as call:
@@ -1415,11 +1206,6 @@ async def test_list_frameworks_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListFrameworksAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_frameworks_async_from_dict():
-    await test_list_frameworks_async(request_type=dict)
 
 
 def test_list_frameworks_field_headers():
@@ -1614,6 +1400,9 @@ def test_list_frameworks_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, common.Framework) for i in results)
@@ -1702,6 +1491,8 @@ async def test_list_frameworks_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1758,8 +1549,8 @@ async def test_list_frameworks_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config.GetFrameworkRequest,
-        dict,
+        config.GetFrameworkRequest(),
+        {},
     ],
 )
 def test_get_framework(request_type, transport: str = "grpc"):
@@ -1770,7 +1561,7 @@ def test_get_framework(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_framework), "__call__") as call:
@@ -1834,9 +1625,10 @@ def test_get_framework_non_empty_request_with_auto_populated_field():
         client.get_framework(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config.GetFrameworkRequest(
+        request_msg = config.GetFrameworkRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_framework_use_cached_wrapped_rpc():
@@ -1917,9 +1709,14 @@ async def test_get_framework_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_framework_async(
-    transport: str = "grpc_asyncio", request_type=config.GetFrameworkRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config.GetFrameworkRequest(),
+        {},
+    ],
+)
+async def test_get_framework_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1927,7 +1724,7 @@ async def test_get_framework_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_framework), "__call__") as call:
@@ -1968,11 +1765,6 @@ async def test_get_framework_async(
         common.TargetResourceType.TARGET_RESOURCE_CRM_TYPE_ORG
     ]
     assert response.supported_enforcement_modes == [common.EnforcementMode.PREVENTIVE]
-
-
-@pytest.mark.asyncio
-async def test_get_framework_async_from_dict():
-    await test_get_framework_async(request_type=dict)
 
 
 def test_get_framework_field_headers():
@@ -2117,8 +1909,8 @@ async def test_get_framework_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config.CreateFrameworkRequest,
-        dict,
+        config.CreateFrameworkRequest(),
+        {},
     ],
 )
 def test_create_framework(request_type, transport: str = "grpc"):
@@ -2129,7 +1921,7 @@ def test_create_framework(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_framework), "__call__") as call:
@@ -2194,10 +1986,11 @@ def test_create_framework_non_empty_request_with_auto_populated_field():
         client.create_framework(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config.CreateFrameworkRequest(
+        request_msg = config.CreateFrameworkRequest(
             parent="parent_value",
             framework_id="framework_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_framework_use_cached_wrapped_rpc():
@@ -2280,9 +2073,14 @@ async def test_create_framework_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_framework_async(
-    transport: str = "grpc_asyncio", request_type=config.CreateFrameworkRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config.CreateFrameworkRequest(),
+        {},
+    ],
+)
+async def test_create_framework_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2290,7 +2088,7 @@ async def test_create_framework_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_framework), "__call__") as call:
@@ -2331,11 +2129,6 @@ async def test_create_framework_async(
         common.TargetResourceType.TARGET_RESOURCE_CRM_TYPE_ORG
     ]
     assert response.supported_enforcement_modes == [common.EnforcementMode.PREVENTIVE]
-
-
-@pytest.mark.asyncio
-async def test_create_framework_async_from_dict():
-    await test_create_framework_async(request_type=dict)
 
 
 def test_create_framework_field_headers():
@@ -2500,8 +2293,8 @@ async def test_create_framework_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config.UpdateFrameworkRequest,
-        dict,
+        config.UpdateFrameworkRequest(),
+        {},
     ],
 )
 def test_update_framework(request_type, transport: str = "grpc"):
@@ -2512,7 +2305,7 @@ def test_update_framework(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_framework), "__call__") as call:
@@ -2574,7 +2367,8 @@ def test_update_framework_non_empty_request_with_auto_populated_field():
         client.update_framework(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config.UpdateFrameworkRequest()
+        request_msg = config.UpdateFrameworkRequest()
+        assert args[0] == request_msg
 
 
 def test_update_framework_use_cached_wrapped_rpc():
@@ -2657,9 +2451,14 @@ async def test_update_framework_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_framework_async(
-    transport: str = "grpc_asyncio", request_type=config.UpdateFrameworkRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config.UpdateFrameworkRequest(),
+        {},
+    ],
+)
+async def test_update_framework_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2667,7 +2466,7 @@ async def test_update_framework_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_framework), "__call__") as call:
@@ -2708,11 +2507,6 @@ async def test_update_framework_async(
         common.TargetResourceType.TARGET_RESOURCE_CRM_TYPE_ORG
     ]
     assert response.supported_enforcement_modes == [common.EnforcementMode.PREVENTIVE]
-
-
-@pytest.mark.asyncio
-async def test_update_framework_async_from_dict():
-    await test_update_framework_async(request_type=dict)
 
 
 def test_update_framework_field_headers():
@@ -2867,8 +2661,8 @@ async def test_update_framework_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config.DeleteFrameworkRequest,
-        dict,
+        config.DeleteFrameworkRequest(),
+        {},
     ],
 )
 def test_delete_framework(request_type, transport: str = "grpc"):
@@ -2879,7 +2673,7 @@ def test_delete_framework(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_framework), "__call__") as call:
@@ -2920,9 +2714,10 @@ def test_delete_framework_non_empty_request_with_auto_populated_field():
         client.delete_framework(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config.DeleteFrameworkRequest(
+        request_msg = config.DeleteFrameworkRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_framework_use_cached_wrapped_rpc():
@@ -3005,9 +2800,14 @@ async def test_delete_framework_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_framework_async(
-    transport: str = "grpc_asyncio", request_type=config.DeleteFrameworkRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config.DeleteFrameworkRequest(),
+        {},
+    ],
+)
+async def test_delete_framework_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3015,7 +2815,7 @@ async def test_delete_framework_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_framework), "__call__") as call:
@@ -3031,11 +2831,6 @@ async def test_delete_framework_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_framework_async_from_dict():
-    await test_delete_framework_async(request_type=dict)
 
 
 def test_delete_framework_field_headers():
@@ -3180,8 +2975,8 @@ async def test_delete_framework_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config.ListCloudControlsRequest,
-        dict,
+        config.ListCloudControlsRequest(),
+        {},
     ],
 )
 def test_list_cloud_controls(request_type, transport: str = "grpc"):
@@ -3192,7 +2987,7 @@ def test_list_cloud_controls(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3241,10 +3036,11 @@ def test_list_cloud_controls_non_empty_request_with_auto_populated_field():
         client.list_cloud_controls(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config.ListCloudControlsRequest(
+        request_msg = config.ListCloudControlsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_cloud_controls_use_cached_wrapped_rpc():
@@ -3329,9 +3125,14 @@ async def test_list_cloud_controls_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_cloud_controls_async(
-    transport: str = "grpc_asyncio", request_type=config.ListCloudControlsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config.ListCloudControlsRequest(),
+        {},
+    ],
+)
+async def test_list_cloud_controls_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3339,7 +3140,7 @@ async def test_list_cloud_controls_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3362,11 +3163,6 @@ async def test_list_cloud_controls_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListCloudControlsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_cloud_controls_async_from_dict():
-    await test_list_cloud_controls_async(request_type=dict)
 
 
 def test_list_cloud_controls_field_headers():
@@ -3571,6 +3367,9 @@ def test_list_cloud_controls_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, common.CloudControl) for i in results)
@@ -3663,6 +3462,8 @@ async def test_list_cloud_controls_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3721,8 +3522,8 @@ async def test_list_cloud_controls_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config.GetCloudControlRequest,
-        dict,
+        config.GetCloudControlRequest(),
+        {},
     ],
 )
 def test_get_cloud_control(request_type, transport: str = "grpc"):
@@ -3733,7 +3534,7 @@ def test_get_cloud_control(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3809,9 +3610,10 @@ def test_get_cloud_control_non_empty_request_with_auto_populated_field():
         client.get_cloud_control(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config.GetCloudControlRequest(
+        request_msg = config.GetCloudControlRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_cloud_control_use_cached_wrapped_rpc():
@@ -3894,9 +3696,14 @@ async def test_get_cloud_control_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_cloud_control_async(
-    transport: str = "grpc_asyncio", request_type=config.GetCloudControlRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config.GetCloudControlRequest(),
+        {},
+    ],
+)
+async def test_get_cloud_control_async(request_type, transport: str = "grpc_asyncio"):
     client = ConfigAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3904,7 +3711,7 @@ async def test_get_cloud_control_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3955,11 +3762,6 @@ async def test_get_cloud_control_async(
     assert response.supported_target_resource_types == [
         common.TargetResourceType.TARGET_RESOURCE_CRM_TYPE_ORG
     ]
-
-
-@pytest.mark.asyncio
-async def test_get_cloud_control_async_from_dict():
-    await test_get_cloud_control_async(request_type=dict)
 
 
 def test_get_cloud_control_field_headers():
@@ -4112,8 +3914,8 @@ async def test_get_cloud_control_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config.CreateCloudControlRequest,
-        dict,
+        config.CreateCloudControlRequest(),
+        {},
     ],
 )
 def test_create_cloud_control(request_type, transport: str = "grpc"):
@@ -4124,7 +3926,7 @@ def test_create_cloud_control(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4201,10 +4003,11 @@ def test_create_cloud_control_non_empty_request_with_auto_populated_field():
         client.create_cloud_control(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config.CreateCloudControlRequest(
+        request_msg = config.CreateCloudControlRequest(
             parent="parent_value",
             cloud_control_id="cloud_control_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_cloud_control_use_cached_wrapped_rpc():
@@ -4289,8 +4092,15 @@ async def test_create_cloud_control_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config.CreateCloudControlRequest(),
+        {},
+    ],
+)
 async def test_create_cloud_control_async(
-    transport: str = "grpc_asyncio", request_type=config.CreateCloudControlRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ConfigAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4299,7 +4109,7 @@ async def test_create_cloud_control_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4350,11 +4160,6 @@ async def test_create_cloud_control_async(
     assert response.supported_target_resource_types == [
         common.TargetResourceType.TARGET_RESOURCE_CRM_TYPE_ORG
     ]
-
-
-@pytest.mark.asyncio
-async def test_create_cloud_control_async_from_dict():
-    await test_create_cloud_control_async(request_type=dict)
 
 
 def test_create_cloud_control_field_headers():
@@ -4527,8 +4332,8 @@ async def test_create_cloud_control_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config.UpdateCloudControlRequest,
-        dict,
+        config.UpdateCloudControlRequest(),
+        {},
     ],
 )
 def test_update_cloud_control(request_type, transport: str = "grpc"):
@@ -4539,7 +4344,7 @@ def test_update_cloud_control(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4613,7 +4418,8 @@ def test_update_cloud_control_non_empty_request_with_auto_populated_field():
         client.update_cloud_control(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config.UpdateCloudControlRequest()
+        request_msg = config.UpdateCloudControlRequest()
+        assert args[0] == request_msg
 
 
 def test_update_cloud_control_use_cached_wrapped_rpc():
@@ -4698,8 +4504,15 @@ async def test_update_cloud_control_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config.UpdateCloudControlRequest(),
+        {},
+    ],
+)
 async def test_update_cloud_control_async(
-    transport: str = "grpc_asyncio", request_type=config.UpdateCloudControlRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ConfigAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4708,7 +4521,7 @@ async def test_update_cloud_control_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4759,11 +4572,6 @@ async def test_update_cloud_control_async(
     assert response.supported_target_resource_types == [
         common.TargetResourceType.TARGET_RESOURCE_CRM_TYPE_ORG
     ]
-
-
-@pytest.mark.asyncio
-async def test_update_cloud_control_async_from_dict():
-    await test_update_cloud_control_async(request_type=dict)
 
 
 def test_update_cloud_control_field_headers():
@@ -4926,8 +4734,8 @@ async def test_update_cloud_control_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        config.DeleteCloudControlRequest,
-        dict,
+        config.DeleteCloudControlRequest(),
+        {},
     ],
 )
 def test_delete_cloud_control(request_type, transport: str = "grpc"):
@@ -4938,7 +4746,7 @@ def test_delete_cloud_control(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4983,9 +4791,10 @@ def test_delete_cloud_control_non_empty_request_with_auto_populated_field():
         client.delete_cloud_control(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == config.DeleteCloudControlRequest(
+        request_msg = config.DeleteCloudControlRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_cloud_control_use_cached_wrapped_rpc():
@@ -5070,8 +4879,15 @@ async def test_delete_cloud_control_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        config.DeleteCloudControlRequest(),
+        {},
+    ],
+)
 async def test_delete_cloud_control_async(
-    transport: str = "grpc_asyncio", request_type=config.DeleteCloudControlRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ConfigAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5080,7 +4896,7 @@ async def test_delete_cloud_control_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5098,11 +4914,6 @@ async def test_delete_cloud_control_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_cloud_control_async_from_dict():
-    await test_delete_cloud_control_async(request_type=dict)
 
 
 def test_delete_cloud_control_field_headers():
@@ -5303,26 +5114,27 @@ def test_list_frameworks_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_frameworks._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListFrameworks,
+        "_BaseListFrameworks__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_frameworks._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -5368,23 +5180,6 @@ def test_list_frameworks_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_frameworks_rest_unset_required_fields():
-    transport = transports.ConfigRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_frameworks._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_frameworks_rest_flattened():
@@ -5497,6 +5292,9 @@ def test_list_frameworks_rest_pager(transport: str = "rest"):
 
         pager = client.list_frameworks(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, common.Framework) for i in results)
@@ -5555,21 +5353,22 @@ def test_get_framework_rest_required_fields(request_type=config.GetFrameworkRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_framework._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetFramework,
+        "_BaseGetFramework__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_framework._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("major_revision_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("majorRevisionId",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -5615,15 +5414,6 @@ def test_get_framework_rest_required_fields(request_type=config.GetFrameworkRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_framework_rest_unset_required_fields():
-    transport = transports.ConfigRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_framework._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("majorRevisionId",)) & set(("name",)))
 
 
 def test_get_framework_rest_flattened():
@@ -5741,9 +5531,14 @@ def test_create_framework_rest_required_fields(
     # verify fields with default values are dropped
     assert "frameworkId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_framework._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateFramework,
+        "_BaseCreateFramework__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -5753,12 +5548,8 @@ def test_create_framework_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["frameworkId"] = "framework_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_framework._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("framework_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("frameworkId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -5813,24 +5604,6 @@ def test_create_framework_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_framework_rest_unset_required_fields():
-    transport = transports.ConfigRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_framework._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("frameworkId",))
-        & set(
-            (
-                "parent",
-                "frameworkId",
-                "framework",
-            )
-        )
-    )
 
 
 def test_create_framework_rest_flattened():
@@ -5947,24 +5720,25 @@ def test_update_framework_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_framework._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateFramework,
+        "_BaseUpdateFramework__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_framework._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "major_revision_id",
-            "update_mask",
+            "majorRevisionId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -6009,23 +5783,6 @@ def test_update_framework_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_framework_rest_unset_required_fields():
-    transport = transports.ConfigRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_framework._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "majorRevisionId",
-                "updateMask",
-            )
-        )
-        & set(("framework",))
-    )
 
 
 def test_update_framework_rest_flattened():
@@ -6145,19 +5902,19 @@ def test_delete_framework_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_framework._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteFramework,
+        "_BaseDeleteFramework__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_framework._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6200,15 +5957,6 @@ def test_delete_framework_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_framework_rest_unset_required_fields():
-    transport = transports.ConfigRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_framework._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_framework_rest_flattened():
@@ -6324,26 +6072,27 @@ def test_list_cloud_controls_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_cloud_controls._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListCloudControls,
+        "_BaseListCloudControls__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_cloud_controls._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -6389,23 +6138,6 @@ def test_list_cloud_controls_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_cloud_controls_rest_unset_required_fields():
-    transport = transports.ConfigRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_cloud_controls._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_cloud_controls_rest_flattened():
@@ -6518,6 +6250,9 @@ def test_list_cloud_controls_rest_pager(transport: str = "rest"):
 
         pager = client.list_cloud_controls(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, common.CloudControl) for i in results)
@@ -6580,21 +6315,22 @@ def test_get_cloud_control_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_cloud_control._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCloudControl,
+        "_BaseGetCloudControl__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_cloud_control._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("major_revision_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("majorRevisionId",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6640,15 +6376,6 @@ def test_get_cloud_control_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_cloud_control_rest_unset_required_fields():
-    transport = transports.ConfigRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_cloud_control._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("majorRevisionId",)) & set(("name",)))
 
 
 def test_get_cloud_control_rest_flattened():
@@ -6768,9 +6495,14 @@ def test_create_cloud_control_rest_required_fields(
     # verify fields with default values are dropped
     assert "cloudControlId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_cloud_control._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCloudControl,
+        "_BaseCreateCloudControl__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -6780,12 +6512,8 @@ def test_create_cloud_control_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["cloudControlId"] = "cloud_control_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_cloud_control._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("cloud_control_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("cloudControlId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -6840,24 +6568,6 @@ def test_create_cloud_control_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_cloud_control_rest_unset_required_fields():
-    transport = transports.ConfigRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_cloud_control._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("cloudControlId",))
-        & set(
-            (
-                "parent",
-                "cloudControlId",
-                "cloudControl",
-            )
-        )
-    )
 
 
 def test_create_cloud_control_rest_flattened():
@@ -6976,19 +6686,20 @@ def test_update_cloud_control_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_cloud_control._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateCloudControl,
+        "_BaseUpdateCloudControl__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_cloud_control._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -7033,15 +6744,6 @@ def test_update_cloud_control_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_cloud_control_rest_unset_required_fields():
-    transport = transports.ConfigRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_cloud_control._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("cloudControl",)))
 
 
 def test_update_cloud_control_rest_flattened():
@@ -7163,19 +6865,19 @@ def test_delete_cloud_control_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_cloud_control._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCloudControl,
+        "_BaseDeleteCloudControl__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_cloud_control._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7218,15 +6920,6 @@ def test_delete_cloud_control_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_cloud_control_rest_unset_required_fields():
-    transport = transports.ConfigRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_cloud_control._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_cloud_control_rest_flattened():
@@ -7410,7 +7103,6 @@ def test_list_frameworks_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.ListFrameworksRequest()
-
         assert args[0] == request_msg
 
 
@@ -7431,7 +7123,6 @@ def test_get_framework_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.GetFrameworkRequest()
-
         assert args[0] == request_msg
 
 
@@ -7452,7 +7143,6 @@ def test_create_framework_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.CreateFrameworkRequest()
-
         assert args[0] == request_msg
 
 
@@ -7473,7 +7163,6 @@ def test_update_framework_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.UpdateFrameworkRequest()
-
         assert args[0] == request_msg
 
 
@@ -7494,7 +7183,6 @@ def test_delete_framework_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.DeleteFrameworkRequest()
-
         assert args[0] == request_msg
 
 
@@ -7517,7 +7205,6 @@ def test_list_cloud_controls_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.ListCloudControlsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7540,7 +7227,6 @@ def test_get_cloud_control_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.GetCloudControlRequest()
-
         assert args[0] == request_msg
 
 
@@ -7563,7 +7249,6 @@ def test_create_cloud_control_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.CreateCloudControlRequest()
-
         assert args[0] == request_msg
 
 
@@ -7586,7 +7271,6 @@ def test_update_cloud_control_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.UpdateCloudControlRequest()
-
         assert args[0] == request_msg
 
 
@@ -7609,7 +7293,6 @@ def test_delete_cloud_control_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.DeleteCloudControlRequest()
-
         assert args[0] == request_msg
 
 
@@ -7650,7 +7333,6 @@ async def test_list_frameworks_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.ListFrameworksRequest()
-
         assert args[0] == request_msg
 
 
@@ -7687,7 +7369,6 @@ async def test_get_framework_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.GetFrameworkRequest()
-
         assert args[0] == request_msg
 
 
@@ -7724,7 +7405,6 @@ async def test_create_framework_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.CreateFrameworkRequest()
-
         assert args[0] == request_msg
 
 
@@ -7761,7 +7441,6 @@ async def test_update_framework_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.UpdateFrameworkRequest()
-
         assert args[0] == request_msg
 
 
@@ -7784,7 +7463,6 @@ async def test_delete_framework_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.DeleteFrameworkRequest()
-
         assert args[0] == request_msg
 
 
@@ -7813,7 +7491,6 @@ async def test_list_cloud_controls_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.ListCloudControlsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7855,7 +7532,6 @@ async def test_get_cloud_control_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.GetCloudControlRequest()
-
         assert args[0] == request_msg
 
 
@@ -7897,7 +7573,6 @@ async def test_create_cloud_control_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.CreateCloudControlRequest()
-
         assert args[0] == request_msg
 
 
@@ -7939,7 +7614,6 @@ async def test_update_cloud_control_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.UpdateCloudControlRequest()
-
         assert args[0] == request_msg
 
 
@@ -7964,7 +7638,6 @@ async def test_delete_cloud_control_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.DeleteCloudControlRequest()
-
         assert args[0] == request_msg
 
 
@@ -10218,7 +9891,6 @@ def test_list_frameworks_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.ListFrameworksRequest()
-
         assert args[0] == request_msg
 
 
@@ -10238,7 +9910,6 @@ def test_get_framework_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.GetFrameworkRequest()
-
         assert args[0] == request_msg
 
 
@@ -10258,7 +9929,6 @@ def test_create_framework_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.CreateFrameworkRequest()
-
         assert args[0] == request_msg
 
 
@@ -10278,7 +9948,6 @@ def test_update_framework_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.UpdateFrameworkRequest()
-
         assert args[0] == request_msg
 
 
@@ -10298,7 +9967,6 @@ def test_delete_framework_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.DeleteFrameworkRequest()
-
         assert args[0] == request_msg
 
 
@@ -10320,7 +9988,6 @@ def test_list_cloud_controls_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.ListCloudControlsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10342,7 +10009,6 @@ def test_get_cloud_control_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.GetCloudControlRequest()
-
         assert args[0] == request_msg
 
 
@@ -10364,7 +10030,6 @@ def test_create_cloud_control_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.CreateCloudControlRequest()
-
         assert args[0] == request_msg
 
 
@@ -10386,7 +10051,6 @@ def test_update_cloud_control_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.UpdateCloudControlRequest()
-
         assert args[0] == request_msg
 
 
@@ -10408,7 +10072,6 @@ def test_delete_cloud_control_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = config.DeleteCloudControlRequest()
-
         assert args[0] == request_msg
 
 

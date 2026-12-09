@@ -34,6 +34,7 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.cloud.workstations_v1beta._compat import transcode_request
 from google.cloud.workstations_v1beta.types import workstations
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -59,8 +60,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class WorkstationsRestInterceptor:
@@ -195,6 +195,14 @@ class WorkstationsRestInterceptor:
                 return request, metadata
 
             def post_list_workstations(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_push_credentials(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_push_credentials(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -993,6 +1001,54 @@ class WorkstationsRestInterceptor:
         """
         return response, metadata
 
+    def pre_push_credentials(
+        self,
+        request: workstations.PushCredentialsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        workstations.PushCredentialsRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for push_credentials
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the Workstations server.
+        """
+        return request, metadata
+
+    def post_push_credentials(
+        self, response: operations_pb2.Operation
+    ) -> operations_pb2.Operation:
+        """Post-rpc interceptor for push_credentials
+
+        DEPRECATED. Please use the `post_push_credentials_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the Workstations server but before
+        it is returned to user code. This `post_push_credentials` interceptor runs
+        before the `post_push_credentials_with_metadata` interceptor.
+        """
+        return response
+
+    def post_push_credentials_with_metadata(
+        self,
+        response: operations_pb2.Operation,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[operations_pb2.Operation, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for push_credentials
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the Workstations server but before it is returned to user code.
+
+        We recommend only using this `post_push_credentials_with_metadata`
+        interceptor in new development instead of the `post_push_credentials` interceptor.
+        When both interceptors are used, this `post_push_credentials_with_metadata` interceptor runs after the
+        `post_push_credentials` interceptor. The (possibly modified) response returned by
+        `post_push_credentials` will be passed to
+        `post_push_credentials_with_metadata`.
+        """
+        return response, metadata
+
     def pre_start_workstation(
         self,
         request: workstations.StartWorkstationRequest,
@@ -1611,21 +1667,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseCreateWorkstation._get_http_options()
-
             request, metadata = self._interceptor.pre_create_workstation(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseCreateWorkstation._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseWorkstationsRestTransport._BaseCreateWorkstation._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseCreateWorkstation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseCreateWorkstation,
+                    "_BaseCreateWorkstation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1765,21 +1818,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseCreateWorkstationCluster._get_http_options()
-
             request, metadata = self._interceptor.pre_create_workstation_cluster(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseCreateWorkstationCluster._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseWorkstationsRestTransport._BaseCreateWorkstationCluster._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseCreateWorkstationCluster._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseCreateWorkstationCluster,
+                    "_BaseCreateWorkstationCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1920,21 +1970,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseCreateWorkstationConfig._get_http_options()
-
             request, metadata = self._interceptor.pre_create_workstation_config(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseCreateWorkstationConfig._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseWorkstationsRestTransport._BaseCreateWorkstationConfig._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseCreateWorkstationConfig._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseCreateWorkstationConfig,
+                    "_BaseCreateWorkstationConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2071,17 +2118,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseDeleteWorkstation._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_workstation(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseDeleteWorkstation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseDeleteWorkstation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseDeleteWorkstation,
+                    "_BaseDeleteWorkstation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2219,17 +2267,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseDeleteWorkstationCluster._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_workstation_cluster(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseDeleteWorkstationCluster._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseDeleteWorkstationCluster._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseDeleteWorkstationCluster,
+                    "_BaseDeleteWorkstationCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2368,17 +2417,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseDeleteWorkstationConfig._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_workstation_config(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseDeleteWorkstationConfig._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseDeleteWorkstationConfig._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseDeleteWorkstationConfig,
+                    "_BaseDeleteWorkstationConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2514,21 +2564,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseGenerateAccessToken._get_http_options()
-
             request, metadata = self._interceptor.pre_generate_access_token(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseGenerateAccessToken._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseWorkstationsRestTransport._BaseGenerateAccessToken._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseGenerateAccessToken._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseGenerateAccessToken,
+                    "_BaseGenerateAccessToken__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2670,15 +2717,16 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             http_options = (
                 _BaseWorkstationsRestTransport._BaseGetWorkstation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_workstation(request, metadata)
-            transcoded_request = _BaseWorkstationsRestTransport._BaseGetWorkstation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseGetWorkstation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseGetWorkstation,
+                    "_BaseGetWorkstation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2818,17 +2866,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseGetWorkstationCluster._get_http_options()
-
             request, metadata = self._interceptor.pre_get_workstation_cluster(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseGetWorkstationCluster._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseGetWorkstationCluster._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseGetWorkstationCluster,
+                    "_BaseGetWorkstationCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2976,17 +3025,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseGetWorkstationConfig._get_http_options()
-
             request, metadata = self._interceptor.pre_get_workstation_config(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseGetWorkstationConfig._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseGetWorkstationConfig._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseGetWorkstationConfig,
+                    "_BaseGetWorkstationConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3125,17 +3175,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseListUsableWorkstationConfigs._get_http_options()
-
             request, metadata = self._interceptor.pre_list_usable_workstation_configs(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseListUsableWorkstationConfigs._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseListUsableWorkstationConfigs._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseListUsableWorkstationConfigs,
+                    "_BaseListUsableWorkstationConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3280,17 +3331,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseListUsableWorkstations._get_http_options()
-
             request, metadata = self._interceptor.pre_list_usable_workstations(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseListUsableWorkstations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseListUsableWorkstations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseListUsableWorkstations,
+                    "_BaseListUsableWorkstations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3430,17 +3482,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseListWorkstationClusters._get_http_options()
-
             request, metadata = self._interceptor.pre_list_workstation_clusters(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseListWorkstationClusters._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseListWorkstationClusters._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseListWorkstationClusters,
+                    "_BaseListWorkstationClusters__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3579,17 +3632,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseListWorkstationConfigs._get_http_options()
-
             request, metadata = self._interceptor.pre_list_workstation_configs(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseListWorkstationConfigs._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseListWorkstationConfigs._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseListWorkstationConfigs,
+                    "_BaseListWorkstationConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3729,17 +3783,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             http_options = (
                 _BaseWorkstationsRestTransport._BaseListWorkstations._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_workstations(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseListWorkstations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseListWorkstations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseListWorkstations,
+                    "_BaseListWorkstations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3820,6 +3875,156 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
                 )
             return resp
 
+    class _PushCredentials(
+        _BaseWorkstationsRestTransport._BasePushCredentials, WorkstationsRestStub
+    ):
+        def __hash__(self):
+            return hash("WorkstationsRestTransport.PushCredentials")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: workstations.PushCredentialsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> operations_pb2.Operation:
+            r"""Call the push credentials method over HTTP.
+
+            Args:
+                request (~.workstations.PushCredentialsRequest):
+                    The request object. Request message for PushCredentials.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.operations_pb2.Operation:
+                    This resource represents a
+                long-running operation that is the
+                result of a network API call.
+
+            """
+
+            http_options = (
+                _BaseWorkstationsRestTransport._BasePushCredentials._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_push_credentials(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BasePushCredentials,
+                    "_BasePushCredentials__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.workstations_v1beta.WorkstationsClient.PushCredentials",
+                    extra={
+                        "serviceName": "google.cloud.workstations.v1beta.Workstations",
+                        "rpcName": "PushCredentials",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = WorkstationsRestTransport._PushCredentials._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = operations_pb2.Operation()
+            json_format.Parse(response.content, resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_push_credentials(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_push_credentials_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = json_format.MessageToJson(resp)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.workstations_v1beta.WorkstationsClient.push_credentials",
+                    extra={
+                        "serviceName": "google.cloud.workstations.v1beta.Workstations",
+                        "rpcName": "PushCredentials",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _StartWorkstation(
         _BaseWorkstationsRestTransport._BaseStartWorkstation, WorkstationsRestStub
     ):
@@ -3881,21 +4086,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             http_options = (
                 _BaseWorkstationsRestTransport._BaseStartWorkstation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_start_workstation(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseStartWorkstation._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseWorkstationsRestTransport._BaseStartWorkstation._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseStartWorkstation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseStartWorkstation,
+                    "_BaseStartWorkstation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4034,21 +4236,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             http_options = (
                 _BaseWorkstationsRestTransport._BaseStopWorkstation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_stop_workstation(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseStopWorkstation._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseWorkstationsRestTransport._BaseStopWorkstation._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseStopWorkstation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseStopWorkstation,
+                    "_BaseStopWorkstation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4186,21 +4385,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseUpdateWorkstation._get_http_options()
-
             request, metadata = self._interceptor.pre_update_workstation(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseUpdateWorkstation._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseWorkstationsRestTransport._BaseUpdateWorkstation._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseUpdateWorkstation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseUpdateWorkstation,
+                    "_BaseUpdateWorkstation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4340,21 +4536,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseUpdateWorkstationCluster._get_http_options()
-
             request, metadata = self._interceptor.pre_update_workstation_cluster(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseUpdateWorkstationCluster._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseWorkstationsRestTransport._BaseUpdateWorkstationCluster._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseUpdateWorkstationCluster._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseUpdateWorkstationCluster,
+                    "_BaseUpdateWorkstationCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4495,21 +4688,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseUpdateWorkstationConfig._get_http_options()
-
             request, metadata = self._interceptor.pre_update_workstation_config(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseUpdateWorkstationConfig._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseWorkstationsRestTransport._BaseUpdateWorkstationConfig._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseUpdateWorkstationConfig._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseUpdateWorkstationConfig,
+                    "_BaseUpdateWorkstationConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4753,6 +4943,14 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
         return self._ListWorkstations(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def push_credentials(
+        self,
+    ) -> Callable[[workstations.PushCredentialsRequest], operations_pb2.Operation]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._PushCredentials(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def start_workstation(
         self,
     ) -> Callable[[workstations.StartWorkstationRequest], operations_pb2.Operation]:
@@ -4860,17 +5058,16 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             http_options = (
                 _BaseWorkstationsRestTransport._BaseGetIamPolicy._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_iam_policy(request, metadata)
-            transcoded_request = _BaseWorkstationsRestTransport._BaseGetIamPolicy._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseWorkstationsRestTransport._BaseGetIamPolicy._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseGetIamPolicy,
+                    "_BaseGetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5003,23 +5200,16 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             http_options = (
                 _BaseWorkstationsRestTransport._BaseSetIamPolicy._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_set_iam_policy(request, metadata)
-            transcoded_request = _BaseWorkstationsRestTransport._BaseSetIamPolicy._get_transcoded_request(
-                http_options, request
-            )
-
-            body = (
-                _BaseWorkstationsRestTransport._BaseSetIamPolicy._get_request_body_json(
-                    transcoded_request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseWorkstationsRestTransport._BaseSetIamPolicy._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseSetIamPolicy,
+                    "_BaseSetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5151,21 +5341,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             """
 
             http_options = _BaseWorkstationsRestTransport._BaseTestIamPermissions._get_http_options()
-
             request, metadata = self._interceptor.pre_test_iam_permissions(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseTestIamPermissions._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseWorkstationsRestTransport._BaseTestIamPermissions._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseTestIamPermissions._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseTestIamPermissions,
+                    "_BaseTestIamPermissions__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5296,21 +5483,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             http_options = (
                 _BaseWorkstationsRestTransport._BaseCancelOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_cancel_operation(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseCancelOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseWorkstationsRestTransport._BaseCancelOperation._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseCancelOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseCancelOperation,
+                    "_BaseCancelOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5415,17 +5599,18 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             http_options = (
                 _BaseWorkstationsRestTransport._BaseDeleteOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_operation(
                 request, metadata
             )
-            transcoded_request = _BaseWorkstationsRestTransport._BaseDeleteOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseDeleteOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseDeleteOperation,
+                    "_BaseDeleteOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5532,17 +5717,16 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             http_options = (
                 _BaseWorkstationsRestTransport._BaseGetOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_operation(request, metadata)
-            transcoded_request = _BaseWorkstationsRestTransport._BaseGetOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseWorkstationsRestTransport._BaseGetOperation._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseGetOperation,
+                    "_BaseGetOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5674,15 +5858,16 @@ class WorkstationsRestTransport(_BaseWorkstationsRestTransport):
             http_options = (
                 _BaseWorkstationsRestTransport._BaseListOperations._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_operations(request, metadata)
-            transcoded_request = _BaseWorkstationsRestTransport._BaseListOperations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseWorkstationsRestTransport._BaseListOperations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseWorkstationsRestTransport._BaseListOperations,
+                    "_BaseListOperations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(

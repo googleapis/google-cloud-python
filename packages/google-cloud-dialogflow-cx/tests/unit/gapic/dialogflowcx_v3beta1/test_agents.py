@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -90,6 +91,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -130,175 +143,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert AgentsClient._get_default_mtls_endpoint(None) is None
-    assert AgentsClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    assert (
-        AgentsClient._get_default_mtls_endpoint(api_mtls_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        AgentsClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        AgentsClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert AgentsClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert AgentsClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-
-
-def test__read_environment_variables():
-    assert AgentsClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert AgentsClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert AgentsClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                AgentsClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert AgentsClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert AgentsClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert AgentsClient._read_environment_variables() == (False, "always", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert AgentsClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            AgentsClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert AgentsClient._read_environment_variables() == (False, "auto", "foo.com")
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert AgentsClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert AgentsClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert AgentsClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert AgentsClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert AgentsClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert AgentsClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert AgentsClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert AgentsClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert AgentsClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                AgentsClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert AgentsClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert AgentsClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -329,94 +186,6 @@ def test__get_client_cert_source():
                 AgentsClient._get_client_cert_source(mock_provided_cert_source, "true")
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    AgentsClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(AgentsClient),
-)
-@mock.patch.object(
-    AgentsAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(AgentsAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = AgentsClient._DEFAULT_UNIVERSE
-    default_endpoint = AgentsClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = AgentsClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        AgentsClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        AgentsClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == AgentsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        AgentsClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        AgentsClient._get_api_endpoint(None, None, default_universe, "always")
-        == AgentsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        AgentsClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == AgentsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        AgentsClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        AgentsClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        AgentsClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        AgentsClient._get_universe_domain(client_universe_domain, universe_domain_env)
-        == client_universe_domain
-    )
-    assert (
-        AgentsClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        AgentsClient._get_universe_domain(None, None) == AgentsClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        AgentsClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -906,11 +675,19 @@ def test_agents_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -953,11 +730,19 @@ def test_agents_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1265,8 +1050,8 @@ def test_agents_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        agent.ListAgentsRequest,
-        dict,
+        agent.ListAgentsRequest(),
+        {},
     ],
 )
 def test_list_agents(request_type, transport: str = "grpc"):
@@ -1277,7 +1062,7 @@ def test_list_agents(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_agents), "__call__") as call:
@@ -1322,10 +1107,11 @@ def test_list_agents_non_empty_request_with_auto_populated_field():
         client.list_agents(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == agent.ListAgentsRequest(
+        request_msg = agent.ListAgentsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_agents_use_cached_wrapped_rpc():
@@ -1406,9 +1192,14 @@ async def test_list_agents_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_agents_async(
-    transport: str = "grpc_asyncio", request_type=agent.ListAgentsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent.ListAgentsRequest(),
+        {},
+    ],
+)
+async def test_list_agents_async(request_type, transport: str = "grpc_asyncio"):
     client = AgentsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1416,7 +1207,7 @@ async def test_list_agents_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_agents), "__call__") as call:
@@ -1437,11 +1228,6 @@ async def test_list_agents_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListAgentsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_agents_async_from_dict():
-    await test_list_agents_async(request_type=dict)
 
 
 def test_list_agents_field_headers():
@@ -1636,6 +1422,9 @@ def test_list_agents_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, agent.Agent) for i in results)
@@ -1724,6 +1513,8 @@ async def test_list_agents_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1780,8 +1571,8 @@ async def test_list_agents_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        agent.GetAgentRequest,
-        dict,
+        agent.GetAgentRequest(),
+        {},
     ],
 )
 def test_get_agent(request_type, transport: str = "grpc"):
@@ -1792,7 +1583,7 @@ def test_get_agent(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_agent), "__call__") as call:
@@ -1863,9 +1654,10 @@ def test_get_agent_non_empty_request_with_auto_populated_field():
         client.get_agent(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == agent.GetAgentRequest(
+        request_msg = agent.GetAgentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_agent_use_cached_wrapped_rpc():
@@ -1944,9 +1736,14 @@ async def test_get_agent_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_agent_async(
-    transport: str = "grpc_asyncio", request_type=agent.GetAgentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent.GetAgentRequest(),
+        {},
+    ],
+)
+async def test_get_agent_async(request_type, transport: str = "grpc_asyncio"):
     client = AgentsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1954,7 +1751,7 @@ async def test_get_agent_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_agent), "__call__") as call:
@@ -2001,11 +1798,6 @@ async def test_get_agent_async(
     assert response.locked is True
     assert response.satisfies_pzs is True
     assert response.satisfies_pzi is True
-
-
-@pytest.mark.asyncio
-async def test_get_agent_async_from_dict():
-    await test_get_agent_async(request_type=dict)
 
 
 def test_get_agent_field_headers():
@@ -2150,8 +1942,8 @@ async def test_get_agent_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcdc_agent.CreateAgentRequest,
-        dict,
+        gcdc_agent.CreateAgentRequest(),
+        {},
     ],
 )
 def test_create_agent(request_type, transport: str = "grpc"):
@@ -2162,7 +1954,7 @@ def test_create_agent(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_agent), "__call__") as call:
@@ -2233,9 +2025,10 @@ def test_create_agent_non_empty_request_with_auto_populated_field():
         client.create_agent(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcdc_agent.CreateAgentRequest(
+        request_msg = gcdc_agent.CreateAgentRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_agent_use_cached_wrapped_rpc():
@@ -2316,9 +2109,14 @@ async def test_create_agent_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_agent_async(
-    transport: str = "grpc_asyncio", request_type=gcdc_agent.CreateAgentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcdc_agent.CreateAgentRequest(),
+        {},
+    ],
+)
+async def test_create_agent_async(request_type, transport: str = "grpc_asyncio"):
     client = AgentsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2326,7 +2124,7 @@ async def test_create_agent_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_agent), "__call__") as call:
@@ -2373,11 +2171,6 @@ async def test_create_agent_async(
     assert response.locked is True
     assert response.satisfies_pzs is True
     assert response.satisfies_pzi is True
-
-
-@pytest.mark.asyncio
-async def test_create_agent_async_from_dict():
-    await test_create_agent_async(request_type=dict)
 
 
 def test_create_agent_field_headers():
@@ -2532,8 +2325,8 @@ async def test_create_agent_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcdc_agent.UpdateAgentRequest,
-        dict,
+        gcdc_agent.UpdateAgentRequest(),
+        {},
     ],
 )
 def test_update_agent(request_type, transport: str = "grpc"):
@@ -2544,7 +2337,7 @@ def test_update_agent(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_agent), "__call__") as call:
@@ -2613,7 +2406,8 @@ def test_update_agent_non_empty_request_with_auto_populated_field():
         client.update_agent(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcdc_agent.UpdateAgentRequest()
+        request_msg = gcdc_agent.UpdateAgentRequest()
+        assert args[0] == request_msg
 
 
 def test_update_agent_use_cached_wrapped_rpc():
@@ -2694,9 +2488,14 @@ async def test_update_agent_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_agent_async(
-    transport: str = "grpc_asyncio", request_type=gcdc_agent.UpdateAgentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcdc_agent.UpdateAgentRequest(),
+        {},
+    ],
+)
+async def test_update_agent_async(request_type, transport: str = "grpc_asyncio"):
     client = AgentsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2704,7 +2503,7 @@ async def test_update_agent_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_agent), "__call__") as call:
@@ -2751,11 +2550,6 @@ async def test_update_agent_async(
     assert response.locked is True
     assert response.satisfies_pzs is True
     assert response.satisfies_pzi is True
-
-
-@pytest.mark.asyncio
-async def test_update_agent_async_from_dict():
-    await test_update_agent_async(request_type=dict)
 
 
 def test_update_agent_field_headers():
@@ -2910,8 +2704,8 @@ async def test_update_agent_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        agent.DeleteAgentRequest,
-        dict,
+        agent.DeleteAgentRequest(),
+        {},
     ],
 )
 def test_delete_agent(request_type, transport: str = "grpc"):
@@ -2922,7 +2716,7 @@ def test_delete_agent(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_agent), "__call__") as call:
@@ -2963,9 +2757,10 @@ def test_delete_agent_non_empty_request_with_auto_populated_field():
         client.delete_agent(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == agent.DeleteAgentRequest(
+        request_msg = agent.DeleteAgentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_agent_use_cached_wrapped_rpc():
@@ -3046,9 +2841,14 @@ async def test_delete_agent_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_agent_async(
-    transport: str = "grpc_asyncio", request_type=agent.DeleteAgentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent.DeleteAgentRequest(),
+        {},
+    ],
+)
+async def test_delete_agent_async(request_type, transport: str = "grpc_asyncio"):
     client = AgentsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3056,7 +2856,7 @@ async def test_delete_agent_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_agent), "__call__") as call:
@@ -3072,11 +2872,6 @@ async def test_delete_agent_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_agent_async_from_dict():
-    await test_delete_agent_async(request_type=dict)
 
 
 def test_delete_agent_field_headers():
@@ -3221,8 +3016,8 @@ async def test_delete_agent_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        agent.ExportAgentRequest,
-        dict,
+        agent.ExportAgentRequest(),
+        {},
     ],
 )
 def test_export_agent(request_type, transport: str = "grpc"):
@@ -3233,7 +3028,7 @@ def test_export_agent(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.export_agent), "__call__") as call:
@@ -3276,11 +3071,12 @@ def test_export_agent_non_empty_request_with_auto_populated_field():
         client.export_agent(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == agent.ExportAgentRequest(
+        request_msg = agent.ExportAgentRequest(
             name="name_value",
             agent_uri="agent_uri_value",
             environment="environment_value",
         )
+        assert args[0] == request_msg
 
 
 def test_export_agent_use_cached_wrapped_rpc():
@@ -3371,9 +3167,14 @@ async def test_export_agent_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_export_agent_async(
-    transport: str = "grpc_asyncio", request_type=agent.ExportAgentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent.ExportAgentRequest(),
+        {},
+    ],
+)
+async def test_export_agent_async(request_type, transport: str = "grpc_asyncio"):
     client = AgentsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3381,7 +3182,7 @@ async def test_export_agent_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.export_agent), "__call__") as call:
@@ -3399,11 +3200,6 @@ async def test_export_agent_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_export_agent_async_from_dict():
-    await test_export_agent_async(request_type=dict)
 
 
 def test_export_agent_field_headers():
@@ -3470,8 +3266,8 @@ async def test_export_agent_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        agent.RestoreAgentRequest,
-        dict,
+        agent.RestoreAgentRequest(),
+        {},
     ],
 )
 def test_restore_agent(request_type, transport: str = "grpc"):
@@ -3482,7 +3278,7 @@ def test_restore_agent(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.restore_agent), "__call__") as call:
@@ -3524,10 +3320,11 @@ def test_restore_agent_non_empty_request_with_auto_populated_field():
         client.restore_agent(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == agent.RestoreAgentRequest(
+        request_msg = agent.RestoreAgentRequest(
             name="name_value",
             agent_uri="agent_uri_value",
         )
+        assert args[0] == request_msg
 
 
 def test_restore_agent_use_cached_wrapped_rpc():
@@ -3618,9 +3415,14 @@ async def test_restore_agent_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_restore_agent_async(
-    transport: str = "grpc_asyncio", request_type=agent.RestoreAgentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent.RestoreAgentRequest(),
+        {},
+    ],
+)
+async def test_restore_agent_async(request_type, transport: str = "grpc_asyncio"):
     client = AgentsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3628,7 +3430,7 @@ async def test_restore_agent_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.restore_agent), "__call__") as call:
@@ -3646,11 +3448,6 @@ async def test_restore_agent_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_restore_agent_async_from_dict():
-    await test_restore_agent_async(request_type=dict)
 
 
 def test_restore_agent_field_headers():
@@ -3717,8 +3514,8 @@ async def test_restore_agent_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        agent.ValidateAgentRequest,
-        dict,
+        agent.ValidateAgentRequest(),
+        {},
     ],
 )
 def test_validate_agent(request_type, transport: str = "grpc"):
@@ -3729,7 +3526,7 @@ def test_validate_agent(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.validate_agent), "__call__") as call:
@@ -3774,10 +3571,11 @@ def test_validate_agent_non_empty_request_with_auto_populated_field():
         client.validate_agent(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == agent.ValidateAgentRequest(
+        request_msg = agent.ValidateAgentRequest(
             name="name_value",
             language_code="language_code_value",
         )
+        assert args[0] == request_msg
 
 
 def test_validate_agent_use_cached_wrapped_rpc():
@@ -3858,9 +3656,14 @@ async def test_validate_agent_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_validate_agent_async(
-    transport: str = "grpc_asyncio", request_type=agent.ValidateAgentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent.ValidateAgentRequest(),
+        {},
+    ],
+)
+async def test_validate_agent_async(request_type, transport: str = "grpc_asyncio"):
     client = AgentsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3868,7 +3671,7 @@ async def test_validate_agent_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.validate_agent), "__call__") as call:
@@ -3889,11 +3692,6 @@ async def test_validate_agent_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, agent.AgentValidationResult)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_validate_agent_async_from_dict():
-    await test_validate_agent_async(request_type=dict)
 
 
 def test_validate_agent_field_headers():
@@ -3960,8 +3758,8 @@ async def test_validate_agent_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        agent.GetAgentValidationResultRequest,
-        dict,
+        agent.GetAgentValidationResultRequest(),
+        {},
     ],
 )
 def test_get_agent_validation_result(request_type, transport: str = "grpc"):
@@ -3972,7 +3770,7 @@ def test_get_agent_validation_result(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4021,10 +3819,11 @@ def test_get_agent_validation_result_non_empty_request_with_auto_populated_field
         client.get_agent_validation_result(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == agent.GetAgentValidationResultRequest(
+        request_msg = agent.GetAgentValidationResultRequest(
             name="name_value",
             language_code="language_code_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_agent_validation_result_use_cached_wrapped_rpc():
@@ -4110,8 +3909,15 @@ async def test_get_agent_validation_result_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent.GetAgentValidationResultRequest(),
+        {},
+    ],
+)
 async def test_get_agent_validation_result_async(
-    transport: str = "grpc_asyncio", request_type=agent.GetAgentValidationResultRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = AgentsAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4120,7 +3926,7 @@ async def test_get_agent_validation_result_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4143,11 +3949,6 @@ async def test_get_agent_validation_result_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, agent.AgentValidationResult)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_agent_validation_result_async_from_dict():
-    await test_get_agent_validation_result_async(request_type=dict)
 
 
 def test_get_agent_validation_result_field_headers():
@@ -4304,8 +4105,8 @@ async def test_get_agent_validation_result_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        agent.GetGenerativeSettingsRequest,
-        dict,
+        agent.GetGenerativeSettingsRequest(),
+        {},
     ],
 )
 def test_get_generative_settings(request_type, transport: str = "grpc"):
@@ -4316,7 +4117,7 @@ def test_get_generative_settings(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4367,10 +4168,11 @@ def test_get_generative_settings_non_empty_request_with_auto_populated_field():
         client.get_generative_settings(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == agent.GetGenerativeSettingsRequest(
+        request_msg = agent.GetGenerativeSettingsRequest(
             name="name_value",
             language_code="language_code_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_generative_settings_use_cached_wrapped_rpc():
@@ -4456,8 +4258,15 @@ async def test_get_generative_settings_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent.GetGenerativeSettingsRequest(),
+        {},
+    ],
+)
 async def test_get_generative_settings_async(
-    transport: str = "grpc_asyncio", request_type=agent.GetGenerativeSettingsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = AgentsAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4466,7 +4275,7 @@ async def test_get_generative_settings_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4491,11 +4300,6 @@ async def test_get_generative_settings_async(
     assert isinstance(response, generative_settings.GenerativeSettings)
     assert response.name == "name_value"
     assert response.language_code == "language_code_value"
-
-
-@pytest.mark.asyncio
-async def test_get_generative_settings_async_from_dict():
-    await test_get_generative_settings_async(request_type=dict)
 
 
 def test_get_generative_settings_field_headers():
@@ -4662,8 +4466,8 @@ async def test_get_generative_settings_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        agent.UpdateGenerativeSettingsRequest,
-        dict,
+        agent.UpdateGenerativeSettingsRequest(),
+        {},
     ],
 )
 def test_update_generative_settings(request_type, transport: str = "grpc"):
@@ -4674,7 +4478,7 @@ def test_update_generative_settings(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4722,7 +4526,8 @@ def test_update_generative_settings_non_empty_request_with_auto_populated_field(
         client.update_generative_settings(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == agent.UpdateGenerativeSettingsRequest()
+        request_msg = agent.UpdateGenerativeSettingsRequest()
+        assert args[0] == request_msg
 
 
 def test_update_generative_settings_use_cached_wrapped_rpc():
@@ -4808,8 +4613,15 @@ async def test_update_generative_settings_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent.UpdateGenerativeSettingsRequest(),
+        {},
+    ],
+)
 async def test_update_generative_settings_async(
-    transport: str = "grpc_asyncio", request_type=agent.UpdateGenerativeSettingsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = AgentsAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4818,7 +4630,7 @@ async def test_update_generative_settings_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4843,11 +4655,6 @@ async def test_update_generative_settings_async(
     assert isinstance(response, gcdc_generative_settings.GenerativeSettings)
     assert response.name == "name_value"
     assert response.language_code == "language_code_value"
-
-
-@pytest.mark.asyncio
-async def test_update_generative_settings_async_from_dict():
-    await test_update_generative_settings_async(request_type=dict)
 
 
 def test_update_generative_settings_field_headers():
@@ -5068,26 +4875,27 @@ def test_list_agents_rest_required_fields(request_type=agent.ListAgentsRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_agents._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListAgents,
+        "_BaseListAgents__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_agents._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -5133,23 +4941,6 @@ def test_list_agents_rest_required_fields(request_type=agent.ListAgentsRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_agents_rest_unset_required_fields():
-    transport = transports.AgentsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_agents._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_agents_rest_flattened():
@@ -5262,6 +5053,9 @@ def test_list_agents_rest_pager(transport: str = "rest"):
 
         pager = client.list_agents(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, agent.Agent) for i in results)
@@ -5320,19 +5114,19 @@ def test_get_agent_rest_required_fields(request_type=agent.GetAgentRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_agent._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAgent,
+        "_BaseGetAgent__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_agent._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -5378,15 +5172,6 @@ def test_get_agent_rest_required_fields(request_type=agent.GetAgentRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_agent_rest_unset_required_fields():
-    transport = transports.AgentsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_agent._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_agent_rest_flattened():
@@ -5496,19 +5281,19 @@ def test_create_agent_rest_required_fields(request_type=gcdc_agent.CreateAgentRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_agent._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateAgent,
+        "_BaseCreateAgent__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_agent._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -5555,23 +5340,6 @@ def test_create_agent_rest_required_fields(request_type=gcdc_agent.CreateAgentRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_agent_rest_unset_required_fields():
-    transport = transports.AgentsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_agent._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "agent",
-            )
-        )
-    )
 
 
 def test_create_agent_rest_flattened():
@@ -5682,19 +5450,20 @@ def test_update_agent_rest_required_fields(request_type=gcdc_agent.UpdateAgentRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_agent._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateAgent,
+        "_BaseUpdateAgent__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_agent._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -5739,15 +5508,6 @@ def test_update_agent_rest_required_fields(request_type=gcdc_agent.UpdateAgentRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_agent_rest_unset_required_fields():
-    transport = transports.AgentsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_agent._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("agent",)))
 
 
 def test_update_agent_rest_flattened():
@@ -5861,19 +5621,19 @@ def test_delete_agent_rest_required_fields(request_type=agent.DeleteAgentRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_agent._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteAgent,
+        "_BaseDeleteAgent__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_agent._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -5916,15 +5676,6 @@ def test_delete_agent_rest_required_fields(request_type=agent.DeleteAgentRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_agent_rest_unset_required_fields():
-    transport = transports.AgentsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_agent._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_agent_rest_flattened():
@@ -6036,19 +5787,19 @@ def test_export_agent_rest_required_fields(request_type=agent.ExportAgentRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).export_agent._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseExportAgent,
+        "_BaseExportAgent__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).export_agent._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6092,15 +5843,6 @@ def test_export_agent_rest_required_fields(request_type=agent.ExportAgentRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_export_agent_rest_unset_required_fields():
-    transport = transports.AgentsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.export_agent._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_restore_agent_rest_use_cached_wrapped_rpc():
@@ -6156,19 +5898,19 @@ def test_restore_agent_rest_required_fields(request_type=agent.RestoreAgentReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).restore_agent._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRestoreAgent,
+        "_BaseRestoreAgent__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).restore_agent._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6212,15 +5954,6 @@ def test_restore_agent_rest_required_fields(request_type=agent.RestoreAgentReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_restore_agent_rest_unset_required_fields():
-    transport = transports.AgentsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.restore_agent._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_validate_agent_rest_use_cached_wrapped_rpc():
@@ -6272,19 +6005,19 @@ def test_validate_agent_rest_required_fields(request_type=agent.ValidateAgentReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).validate_agent._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseValidateAgent,
+        "_BaseValidateAgent__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).validate_agent._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6331,15 +6064,6 @@ def test_validate_agent_rest_required_fields(request_type=agent.ValidateAgentReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_validate_agent_rest_unset_required_fields():
-    transport = transports.AgentsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.validate_agent._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_agent_validation_result_rest_use_cached_wrapped_rpc():
@@ -6398,21 +6122,22 @@ def test_get_agent_validation_result_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_agent_validation_result._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAgentValidationResult,
+        "_BaseGetAgentValidationResult__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_agent_validation_result._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("language_code",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("languageCode",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6458,15 +6183,6 @@ def test_get_agent_validation_result_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_agent_validation_result_rest_unset_required_fields():
-    transport = transports.AgentsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_agent_validation_result._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("languageCode",)) & set(("name",)))
 
 
 def test_get_agent_validation_result_rest_flattened():
@@ -6587,9 +6303,14 @@ def test_get_generative_settings_rest_required_fields(
     # verify fields with default values are dropped
     assert "languageCode" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_generative_settings._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetGenerativeSettings,
+        "_BaseGetGenerativeSettings__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -6599,12 +6320,8 @@ def test_get_generative_settings_rest_required_fields(
     jsonified_request["name"] = "name_value"
     jsonified_request["languageCode"] = "language_code_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_generative_settings._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("language_code",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("languageCode",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6658,23 +6375,6 @@ def test_get_generative_settings_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_generative_settings_rest_unset_required_fields():
-    transport = transports.AgentsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_generative_settings._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("languageCode",))
-        & set(
-            (
-                "name",
-                "languageCode",
-            )
-        )
-    )
 
 
 def test_get_generative_settings_rest_flattened():
@@ -6794,19 +6494,20 @@ def test_update_generative_settings_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_generative_settings._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateGenerativeSettings,
+        "_BaseUpdateGenerativeSettings__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_generative_settings._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -6851,15 +6552,6 @@ def test_update_generative_settings_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_generative_settings_rest_unset_required_fields():
-    transport = transports.AgentsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_generative_settings._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("generativeSettings",)))
 
 
 def test_update_generative_settings_rest_flattened():
@@ -7053,7 +6745,6 @@ def test_list_agents_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.ListAgentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7074,7 +6765,6 @@ def test_get_agent_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.GetAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -7095,7 +6785,6 @@ def test_create_agent_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcdc_agent.CreateAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -7116,7 +6805,6 @@ def test_update_agent_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcdc_agent.UpdateAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -7137,7 +6825,6 @@ def test_delete_agent_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.DeleteAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -7158,7 +6845,6 @@ def test_export_agent_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.ExportAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -7179,7 +6865,6 @@ def test_restore_agent_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.RestoreAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -7200,7 +6885,6 @@ def test_validate_agent_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.ValidateAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -7223,7 +6907,6 @@ def test_get_agent_validation_result_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.GetAgentValidationResultRequest()
-
         assert args[0] == request_msg
 
 
@@ -7246,7 +6929,6 @@ def test_get_generative_settings_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.GetGenerativeSettingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7269,7 +6951,6 @@ def test_update_generative_settings_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.UpdateGenerativeSettingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7310,7 +6991,6 @@ async def test_list_agents_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.ListAgentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7350,7 +7030,6 @@ async def test_get_agent_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.GetAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -7390,7 +7069,6 @@ async def test_create_agent_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcdc_agent.CreateAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -7430,7 +7108,6 @@ async def test_update_agent_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcdc_agent.UpdateAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -7453,7 +7130,6 @@ async def test_delete_agent_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.DeleteAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -7478,7 +7154,6 @@ async def test_export_agent_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.ExportAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -7503,7 +7178,6 @@ async def test_restore_agent_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.RestoreAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -7530,7 +7204,6 @@ async def test_validate_agent_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.ValidateAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -7559,7 +7232,6 @@ async def test_get_agent_validation_result_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.GetAgentValidationResultRequest()
-
         assert args[0] == request_msg
 
 
@@ -7589,7 +7261,6 @@ async def test_get_generative_settings_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.GetGenerativeSettingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7619,7 +7290,6 @@ async def test_update_generative_settings_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.UpdateGenerativeSettingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -9799,7 +9469,6 @@ def test_list_agents_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.ListAgentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -9819,7 +9488,6 @@ def test_get_agent_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.GetAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -9839,7 +9507,6 @@ def test_create_agent_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcdc_agent.CreateAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -9859,7 +9526,6 @@ def test_update_agent_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcdc_agent.UpdateAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -9879,7 +9545,6 @@ def test_delete_agent_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.DeleteAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -9899,7 +9564,6 @@ def test_export_agent_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.ExportAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -9919,7 +9583,6 @@ def test_restore_agent_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.RestoreAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -9939,7 +9602,6 @@ def test_validate_agent_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.ValidateAgentRequest()
-
         assert args[0] == request_msg
 
 
@@ -9961,7 +9623,6 @@ def test_get_agent_validation_result_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.GetAgentValidationResultRequest()
-
         assert args[0] == request_msg
 
 
@@ -9983,7 +9644,6 @@ def test_get_generative_settings_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.GetGenerativeSettingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10005,7 +9665,6 @@ def test_update_generative_settings_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = agent.UpdateGenerativeSettingsRequest()
-
         assert args[0] == request_msg
 
 

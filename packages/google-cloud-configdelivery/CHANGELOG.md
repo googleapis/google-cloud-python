@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-cloud-configdelivery/#history
 
+## [0.5.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-configdelivery-v0.5.0...google-cloud-configdelivery-v0.5.1) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [0.5.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-configdelivery-v0.4.0...google-cloud-configdelivery-v0.5.0) (2026-06-02)
+
+
+### Features
+
+* regenerate google-cloud-c packages (#17091) ([165839343695fc74d09fc7900d4c55ddcb31a4d8](https://github.com/googleapis/google-cloud-python/commit/165839343695fc74d09fc7900d4c55ddcb31a4d8))
+
 ## [0.4.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-configdelivery-v0.3.0...google-cloud-configdelivery-v0.4.0) (2026-03-26)
 
 

@@ -4,6 +4,56 @@
 
 [1]: https://pypi.org/project/google-cloud-logging/#history
 
+## [3.17.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-logging-v3.17.1...google-cloud-logging-v3.17.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **logging:** preserve Django request context in async code ([#18820](https://github.com/googleapis/google-cloud-python/issues/18820)) ([a623995](https://github.com/googleapis/google-cloud-python/commit/a623995aba0ed9c0ccf149efef0b23357f892699))
+
+## [3.17.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-logging-v3.17.0...google-cloud-logging-v3.17.1) (2026-11-22)
+
+
+### Bug Fixes
+
+* **logging:** honor universe_domain in HTTP transport ([#19173](https://github.com/googleapis/google-cloud-python/issues/19173)) ([1663b4b](https://github.com/googleapis/google-cloud-python/commit/1663b4bbf190e614e6db638ff147418542bb97ba))
+
+## [3.17.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-logging-v3.16.3...google-cloud-logging-v3.17.0) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [3.16.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-logging-v3.16.2...google-cloud-logging-v3.16.3) (2026-08-21)
+
+
+### Documentation
+
+* **handwritten:** centralize CONTRIBUTING.rst pointers ([#17642](https://github.com/googleapis/google-cloud-python/issues/17642)) ([23b9499](https://github.com/googleapis/google-cloud-python/commit/23b94994bd5251493b81d91657d1f79a5d3c4b97))
+
+## [3.16.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-logging-v3.16.1...google-cloud-logging-v3.16.2) (2026-08-06)
+
+
+### Bug Fixes
+
+* bump grpcio to 1.59.0; require Python 3.10+ ([#17351](https://github.com/googleapis/google-cloud-python/issues/17351)) ([a53487a](https://github.com/googleapis/google-cloud-python/commit/a53487a009c21912ea6c99fe3a5e0e52a26b31ef))
+* require Protobuf 6.33.5+ ([#17743](https://github.com/googleapis/google-cloud-python/issues/17743)) ([d267342](https://github.com/googleapis/google-cloud-python/commit/d26734293c23f06ccce048f7d9b0fa365e813410))
+
+## [3.16.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-logging-v3.16.0...google-cloud-logging-v3.16.1) (2026-07-07)
+
+
+### Documentation
+
+* **logging:** fix StructuredLogHandler docstring parameter name ([#17625](https://github.com/googleapis/google-cloud-python/issues/17625)) ([32862f0](https://github.com/googleapis/google-cloud-python/commit/32862f0a2c1c9570cc8e96f371c3188800c7d307)), closes [#17604](https://github.com/googleapis/google-cloud-python/issues/17604)
+
+## [3.16.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-logging-v3.15.0...google-cloud-logging-v3.16.0) (2026-06-02)
+
+
+### Features
+
+* drop support for Python 3.7, 3.8, and 3.9 runtimes (#17276) ([014e951b6a1a07cb25baf4286e433a0c28783314](https://github.com/googleapis/google-cloud-python/commit/014e951b6a1a07cb25baf4286e433a0c28783314))
+
 ## [3.15.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-logging-v3.14.0...google-cloud-logging-v3.15.0) (2026-03-26)
 
 

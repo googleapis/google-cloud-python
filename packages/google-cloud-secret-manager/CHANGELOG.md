@@ -4,6 +4,50 @@
 
 [1]: https://pypi.org/project/google-cloud-secret-manager/#history
 
+## [2.34.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-secret-manager-v2.33.0...google-cloud-secret-manager-v2.34.0) (2026-12-07)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+* update API sources and regenerate ([#18986](https://github.com/googleapis/google-cloud-python/issues/18986)) ([8c0f333](https://github.com/googleapis/google-cloud-python/commit/8c0f3331260667eb64c70db80a7ab5c52b8ccf36))
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
+## [2.33.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-secret-manager-v2.32.0...google-cloud-secret-manager-v2.33.0) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
+## [2.32.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-secret-manager-v2.31.0...google-cloud-secret-manager-v2.32.0) (2026-11-05)
+
+
+### Features
+
+* update API sources and regenerate ([#18986](https://github.com/googleapis/google-cloud-python/issues/18986)) ([8c0f333](https://github.com/googleapis/google-cloud-python/commit/8c0f3331260667eb64c70db80a7ab5c52b8ccf36))
+
+## [2.31.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-secret-manager-v2.30.0...google-cloud-secret-manager-v2.31.0) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [2.30.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-secret-manager-v2.29.0...google-cloud-secret-manager-v2.30.0) (2026-07-16)
+
+
+### Features
+
+* update googleapis and regenerate ([#17725](https://github.com/googleapis/google-cloud-python/issues/17725)) ([35e16da](https://github.com/googleapis/google-cloud-python/commit/35e16daf25480d66e9fc3443fe485ae2b0241ae3))
+
+## [2.29.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-secret-manager-v2.28.0...google-cloud-secret-manager-v2.29.0) (2026-06-02)
+
+
+### Features
+
+* regenerate google-cloud-s packages (#17086) ([40b522a8473dec7ade45113ddd44ccd960803c45](https://github.com/googleapis/google-cloud-python/commit/40b522a8473dec7ade45113ddd44ccd960803c45))
+
 ## [2.28.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-secret-manager-v2.27.0...google-cloud-secret-manager-v2.28.0) (2026-05-06)
 
 ## [2.27.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-secret-manager-v2.26.0...google-cloud-secret-manager-v2.27.0) (2026-03-26)

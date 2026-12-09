@@ -21,15 +21,23 @@ import google.protobuf.duration_pb2 as duration_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 import proto  # type: ignore
 
-from google.cloud.ces_v1beta.types import bigquery_export, common, fakes, golden_run
+from google.cloud.ces_v1beta.types import (
+    bigquery_export,
+    common,
+    evaluation_metrics_config,
+    fakes,
+    golden_run,
+)
 from google.cloud.ces_v1beta.types import schema as gcc_schema
 
 __protobuf__ = proto.module(
     package="google.cloud.ces.v1beta",
     manifest={
         "App",
+        "DashboardSettings",
         "TimeZoneSettings",
         "LanguageSettings",
+        "CustomVoiceSample",
         "AudioProcessingConfig",
         "AmbientSoundConfig",
         "BargeInConfig",
@@ -40,6 +48,7 @@ __protobuf__ = proto.module(
         "EvaluationMetricsThresholds",
         "EvaluationSettings",
         "ClientCertificateSettings",
+        "VpcScSettings",
         "ConversationLoggingSettings",
         "CloudLoggingSettings",
         "AudioRecordingConfig",
@@ -135,6 +144,8 @@ class App(proto.Message):
         client_certificate_settings (google.cloud.ces_v1beta.types.ClientCertificateSettings):
             Optional. The default client certificate
             settings for the app.
+        vpc_sc_settings (google.cloud.ces_v1beta.types.VpcScSettings):
+            Optional. VPC-SC settings for the app.
         locked (bool):
             Optional. Indicates whether the app is locked
             for changes. If the app is locked, modifications
@@ -147,6 +158,13 @@ class App(proto.Message):
         evaluation_settings (google.cloud.ces_v1beta.types.EvaluationSettings):
             Optional. The evaluation settings for the
             app.
+        validation_errors (MutableSequence[str]):
+            Output only. Misconfigurations or warnings in
+            the app.
+        dashboard_settings (google.cloud.ces_v1beta.types.DashboardSettings):
+            Optional. App-specific dashboard settings for
+            linking and configuring Contact Center Insights
+            dashboards.
     """
 
     class ToolExecutionMode(proto.Enum):
@@ -319,6 +337,11 @@ class App(proto.Message):
         number=25,
         message="ClientCertificateSettings",
     )
+    vpc_sc_settings: "VpcScSettings" = proto.Field(
+        proto.MESSAGE,
+        number=26,
+        message="VpcScSettings",
+    )
     locked: bool = proto.Field(
         proto.BOOL,
         number=29,
@@ -332,6 +355,36 @@ class App(proto.Message):
         proto.MESSAGE,
         number=33,
         message="EvaluationSettings",
+    )
+    validation_errors: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=39,
+    )
+    dashboard_settings: "DashboardSettings" = proto.Field(
+        proto.MESSAGE,
+        number=43,
+        message="DashboardSettings",
+    )
+
+
+class DashboardSettings(proto.Message):
+    r"""Settings for dashboards associated with the app, that show up
+    in the Monitoring view.
+
+    Attributes:
+        default_dashboard (str):
+            Optional. The resource name of the default Contact Center
+            Insights dashboard associated with the app. This is the
+            dashboard that will be displayed when users navigate to the
+            Monitoring view for the app.
+
+            Format:
+            ``projects/{project}/locations/{location}/dashboards/{dashboard}``
+    """
+
+    default_dashboard: str = proto.Field(
+        proto.STRING,
+        number=1,
     )
 
 
@@ -362,10 +415,9 @@ class LanguageSettings(proto.Message):
             Optional. List of languages codes supported by the app, in
             addition to the ``default_language_code``.
         enable_multilingual_support (bool):
-            Optional. Enables multilingual support. If
-            true, agents in the app will use pre-built
-            instructions to improve handling of multilingual
-            input.
+            Optional. Enables multilingual support. If ``true``, agents
+            in the app will use pre-built instructions to improve
+            handling of multilingual input.
         fallback_action (str):
             Optional. Deprecated: This feature is no longer supported.
             Use ``enable_multilingual_support`` instead to improve
@@ -403,6 +455,131 @@ class LanguageSettings(proto.Message):
     )
 
 
+class CustomVoiceSample(proto.Message):
+    r"""Configuration for a custom voice sample used for voice
+    cloning.
+
+    Attributes:
+        name (str):
+            Optional. The user-defined name for the
+            custom voice sample.
+        voice_sample_gcs_uri (str):
+            Optional. The Cloud Storage URI to the audio
+            sample for voice cloning. The audio sample
+            should be a mono-channel, 24kHz WAV file.
+        consent_audio_gcs_uri (str):
+            Optional. Consent audio for voice cloning.
+        voice_instruction (str):
+            Optional. Natural language instructions for
+            voice style, tone, pacing, or pronunciation.
+        preview_audio_content (bytes):
+            Output only. Synthesized preview audio for
+            custom voice, formatted as canonical WAV
+            (LINEAR16, 24kHz, 16-bit, mono).
+        preview_text (str):
+            Optional. Text for synthesizing preview audio
+            for custom voice.
+        warnings (MutableSequence[google.cloud.ces_v1beta.types.CustomVoiceSample.Warning]):
+            Output only. Warning messages encountered
+            during voice clone processing (e.g. low audio
+            level).
+        voice_instruction_mode (google.cloud.ces_v1beta.types.CustomVoiceSample.VoiceInstructionMode):
+            Optional. Instruction mode for the voice sample. If
+            unspecified, defaults to NO_INSTRUCTION.
+    """
+
+    class VoiceInstructionMode(proto.Enum):
+        r"""Instruction mode for the voice sample.
+
+        Values:
+            VOICE_INSTRUCTION_MODE_UNSPECIFIED (0):
+                Unspecified instruction mode. Defaults to NO_INSTRUCTION.
+            NO_INSTRUCTION (1):
+                No voice instruction will be used.
+            GENERATE_INSTRUCTION (2):
+                Voice instruction will be automatically
+                generated by AI from the audio sample.
+            CUSTOM_INSTRUCTION (3):
+                Custom voice instruction provided by the
+                user.
+        """
+
+        VOICE_INSTRUCTION_MODE_UNSPECIFIED = 0
+        NO_INSTRUCTION = 1
+        GENERATE_INSTRUCTION = 2
+        CUSTOM_INSTRUCTION = 3
+
+    class Warning(proto.Message):
+        r"""A warning message encountered during voice sample processing.
+
+        Attributes:
+            message (str):
+                Output only. A human-readable description of
+                the warning.
+            type_ (google.cloud.ces_v1beta.types.CustomVoiceSample.Warning.WarningType):
+                Output only. The type of the warning.
+        """
+
+        class WarningType(proto.Enum):
+            r"""Type of warning encountered during voice sample processing.
+
+            Values:
+                WARNING_TYPE_UNSPECIFIED (0):
+                    Unspecified warning type.
+                LOW_AUDIO_LEVEL (1):
+                    The audio level of the voice sample is too
+                    low (e.g. low RMS amplitude).
+            """
+
+            WARNING_TYPE_UNSPECIFIED = 0
+            LOW_AUDIO_LEVEL = 1
+
+        message: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        type_: "CustomVoiceSample.Warning.WarningType" = proto.Field(
+            proto.ENUM,
+            number=2,
+            enum="CustomVoiceSample.Warning.WarningType",
+        )
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    voice_sample_gcs_uri: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    consent_audio_gcs_uri: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    voice_instruction: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+    preview_audio_content: bytes = proto.Field(
+        proto.BYTES,
+        number=5,
+    )
+    preview_text: str = proto.Field(
+        proto.STRING,
+        number=6,
+    )
+    warnings: MutableSequence[Warning] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=7,
+        message=Warning,
+    )
+    voice_instruction_mode: VoiceInstructionMode = proto.Field(
+        proto.ENUM,
+        number=8,
+        enum=VoiceInstructionMode,
+    )
+
+
 class AudioProcessingConfig(proto.Message):
     r"""Configuration for how the input and output audio should be
     processed and delivered.
@@ -433,6 +610,9 @@ class AudioProcessingConfig(proto.Message):
             to be played with the synthesized agent
             response, to enhance the naturalness of the
             conversation.
+        custom_voice_samples (MutableSequence[google.cloud.ces_v1beta.types.CustomVoiceSample]):
+            Optional. Configures custom voice samples for
+            voice cloning.
     """
 
     synthesize_speech_configs: MutableMapping[str, "SynthesizeSpeechConfig"] = (
@@ -457,6 +637,11 @@ class AudioProcessingConfig(proto.Message):
         proto.MESSAGE,
         number=5,
         message="AmbientSoundConfig",
+    )
+    custom_voice_samples: MutableSequence["CustomVoiceSample"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=10,
+        message="CustomVoiceSample",
     )
 
 
@@ -568,13 +753,13 @@ class BargeInConfig(proto.Message):
 
     Attributes:
         disable_barge_in (bool):
-            Optional. Disables user barge-in while the agent is
-            speaking. If true, user input during agent response playback
-            will be ignored.
-
-            Deprecated: ``disable_barge_in`` is deprecated in favor of
+            Optional. Deprecated: ``disable_barge_in`` is deprecated in
+            favor of
             [``disable_barge_in_control``][google.cloud.ces.v1beta.ChannelProfile.disable_barge_in_control]
             in ChannelProfile.
+
+            Disables user barge-in while the agent is speaking. If true,
+            user input during agent response playback will be ignored.
         barge_in_awareness (bool):
             Optional. If enabled, the agent will adapt
             its next response based on the assumption that
@@ -607,20 +792,50 @@ class SynthesizeSpeechConfig(proto.Message):
             voices and
             languages <https://cloud.google.com/text-to-speech/docs/voices>`__
             from Cloud Text-to-Speech.
+        voice_sample_gcs_uri (str):
+            Optional. The Cloud Storage URI to the audio sample for
+            voice cloning. The audio sample should be a mono-channel,
+            24kHz WAV file.
+
+            Note: Please make sure the CES service agent
+            ``service-<PROJECT-NUMBER>@gcp-sa-ces.iam.gserviceaccount.com``
+            has ``storage.objects.get`` permission to the Cloud Storage
+            object.
         speaking_rate (float):
             Optional. The speaking rate/speed in the range [0.25, 2.0].
             1.0 is the normal native speed supported by the specific
             voice. 2.0 is twice as fast, and 0.5 is half as fast. Values
             outside of the range [0.25, 2.0] will return an error.
+        model (str):
+            Optional. The model used to synthesize audio.
+            Currently supported values:
+
+            - "gemini-3.1-flash-tts-preview"
+            If empty, Chirp3-HD is used.
+        instruction (str):
+            Optional. The instruction used to synthesize
+            speech when using a generative model.
     """
 
     voice: str = proto.Field(
         proto.STRING,
         number=1,
     )
+    voice_sample_gcs_uri: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
     speaking_rate: float = proto.Field(
         proto.DOUBLE,
         number=2,
+    )
+    model: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+    instruction: str = proto.Field(
+        proto.STRING,
+        number=5,
     )
 
 
@@ -651,13 +866,25 @@ class LoggingSettings(proto.Message):
             Optional. Configuration for how sensitive
             data should be redacted.
         audio_recording_config (google.cloud.ces_v1beta.types.AudioRecordingConfig):
-            Optional. Configuration for how audio
-            interactions should be recorded.
+            Optional. Configuration for how audio interactions should be
+            recorded. The audio is subject to redaction as configured in
+            [RedactionConfig][google.cloud.ces.v1beta.LoggingSettings.redaction_config].
+        unredacted_audio_recording_config (google.cloud.ces_v1beta.types.AudioRecordingConfig):
+            Optional. Configures an additional recording of unredacted
+            audio. This can be used to maintain a raw audio copy when
+            audio redaction is
+            [enabled][google.cloud.ces.v1beta.RedactionConfig.enable_redaction],
+            typically for auditing or monitoring purposes.
         bigquery_export_settings (google.cloud.ces_v1beta.types.BigQueryExportSettings):
-            Optional. Settings to describe the BigQuery
-            export behaviors for the app. The conversation
-            data will be exported to BigQuery tables if it
-            is enabled.
+            Optional. Configures the BigQuery export behaviors for the
+            app. The conversation data is subject to redaction as
+            configured in
+            [RedactionConfig][google.cloud.ces.v1beta.LoggingSettings.redaction_config].
+        unredacted_bigquery_export_settings (google.cloud.ces_v1beta.types.BigQueryExportSettings):
+            Optional. Configures the BigQuery export
+            behaviors for the app. The unredacted
+            conversation data will be exported to BigQuery
+            tables if it is enabled.
         cloud_logging_settings (google.cloud.ces_v1beta.types.CloudLoggingSettings):
             Optional. Settings to describe the Cloud
             Logging behaviors for the app.
@@ -673,6 +900,19 @@ class LoggingSettings(proto.Message):
             Optional. Settings to describe the
             conversation data collection behaviors for the
             LLM analysis pipeline for the app.
+        required_recording_consent (bool):
+            Optional. Whether the app has to say what may be recorded
+            before anything is kept.
+
+            When true, a session starts with recording off and stays off
+            until the client sends
+            [SessionInput.recording_control][google.cloud.ces.v1main.SessionInput.recording_control],
+            which then decides every turn from that point on. This
+            covers audio recording as well as conversation history,
+            BigQuery export and Cloud Logging.
+
+            When ``false``, the default, the settings above decide on
+            their own and the client does not have to send anything.
     """
 
     redaction_config: "RedactionConfig" = proto.Field(
@@ -685,10 +925,22 @@ class LoggingSettings(proto.Message):
         number=2,
         message="AudioRecordingConfig",
     )
+    unredacted_audio_recording_config: "AudioRecordingConfig" = proto.Field(
+        proto.MESSAGE,
+        number=8,
+        message="AudioRecordingConfig",
+    )
     bigquery_export_settings: bigquery_export.BigQueryExportSettings = proto.Field(
         proto.MESSAGE,
         number=3,
         message=bigquery_export.BigQueryExportSettings,
+    )
+    unredacted_bigquery_export_settings: bigquery_export.BigQueryExportSettings = (
+        proto.Field(
+            proto.MESSAGE,
+            number=9,
+            message=bigquery_export.BigQueryExportSettings,
+        )
     )
     cloud_logging_settings: "CloudLoggingSettings" = proto.Field(
         proto.MESSAGE,
@@ -709,6 +961,10 @@ class LoggingSettings(proto.Message):
         proto.MESSAGE,
         number=7,
         message="MetricAnalysisSettings",
+    )
+    required_recording_consent: bool = proto.Field(
+        proto.BOOL,
+        number=10,
     )
 
 
@@ -1041,6 +1297,15 @@ class EvaluationSettings(proto.Message):
         scenario_evaluation_tool_call_behaviour (google.cloud.ces_v1beta.types.EvaluationToolCallBehaviour):
             Optional. Configures the default tool call
             behaviour for scenario evaluations.
+        metrics_config (google.cloud.ces_v1beta.types.EvaluationMetricsConfig):
+            Optional. Configures the default metrics for
+            evaluations.
+        scenario_execution_mode (google.cloud.ces_v1beta.types.EvaluationSettings.ScenarioExecutionMode):
+            Optional. The execution mode for scenario evaluations. If
+            not provided, will default to QUALITY_OPTIMIZED.
+        evaluation_run_caching_settings (google.cloud.ces_v1beta.types.EvaluationRunCachingSettings):
+            Optional. The caching settings to use for the
+            evaluation run.
     """
 
     class ScenarioConversationInitiator(proto.Enum):
@@ -1059,6 +1324,22 @@ class EvaluationSettings(proto.Message):
         SCENARIO_CONVERSATION_INITIATOR_UNSPECIFIED = 0
         USER = 1
         AGENT = 2
+
+    class ScenarioExecutionMode(proto.Enum):
+        r"""The execution mode for scenario evaluations.
+
+        Values:
+            SCENARIO_EXECUTION_MODE_UNSPECIFIED (0):
+                Unspecified execution mode. Defaults to QUALITY_OPTIMIZED.
+            QUALITY_OPTIMIZED (1):
+                Quality optimized mode.
+            SPEED_OPTIMIZED (2):
+                Speed optimized mode.
+        """
+
+        SCENARIO_EXECUTION_MODE_UNSPECIFIED = 0
+        QUALITY_OPTIMIZED = 1
+        SPEED_OPTIMIZED = 2
 
     scenario_conversation_initiator: ScenarioConversationInitiator = proto.Field(
         proto.ENUM,
@@ -1083,6 +1364,21 @@ class EvaluationSettings(proto.Message):
             number=3,
             enum=fakes.EvaluationToolCallBehaviour,
         )
+    )
+    metrics_config: evaluation_metrics_config.EvaluationMetricsConfig = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message=evaluation_metrics_config.EvaluationMetricsConfig,
+    )
+    scenario_execution_mode: ScenarioExecutionMode = proto.Field(
+        proto.ENUM,
+        number=6,
+        enum=ScenarioExecutionMode,
+    )
+    evaluation_run_caching_settings: common.EvaluationRunCachingSettings = proto.Field(
+        proto.MESSAGE,
+        number=7,
+        message=common.EvaluationRunCachingSettings,
     )
 
 
@@ -1118,6 +1414,28 @@ class ClientCertificateSettings(proto.Message):
     passphrase: str = proto.Field(
         proto.STRING,
         number=3,
+    )
+
+
+class VpcScSettings(proto.Message):
+    r"""VPC-SC settings for the app.
+
+    Attributes:
+        allowed_origins (MutableSequence[str]):
+            Optional. The allowed HTTP(s) origins that
+            OpenAPI tools in the App are able to directly
+            call when VPC Service Controls are enabled.
+            These strings must match the origin exactly,
+            including the port if specified. For example,
+            "https://example.com" or
+            "https://example.com:443". This list does not
+            yet apply to Python tools that may make direct
+            HTTP calls.
+    """
+
+    allowed_origins: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=1,
     )
 
 
@@ -1212,10 +1530,9 @@ class RedactionConfig(proto.Message):
 
     Attributes:
         enable_redaction (bool):
-            Optional. If true, redaction will be applied
-            in various logging scenarios, including
-            conversation history, Cloud Logging and audio
-            recording.
+            Optional. If ``true``, redaction will be applied in various
+            logging scenarios, including conversation history, Cloud
+            Logging and audio recording.
         inspect_template (str):
             Optional. `DLP <https://cloud.google.com/dlp/docs>`__
             inspect template name to configure detection of sensitive

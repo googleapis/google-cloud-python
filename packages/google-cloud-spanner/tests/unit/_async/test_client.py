@@ -22,7 +22,7 @@ from google.auth.credentials import AnonymousCredentials
 
 from google.cloud.aio._cross_sync import CrossSync
 from google.cloud.spanner_v1 import DefaultTransactionOptions, DirectedReadOptions
-from tests._builders import build_scoped_credentials
+from tests._builders import build_scoped_credentials, hermetic_endpoint_env
 
 
 class IsolatedAsyncioTestCase(IsolatedAsyncioTestCase):
@@ -799,7 +799,9 @@ class TestClient(IsolatedAsyncioTestCase):
             info_logger.assert_not_called()
 
         # Also test when the environment variable is not set at all
-        with mock.patch.dict(os.environ, {}, clear=True):
+        with mock.patch.dict(
+            os.environ, {"SPANNER_DISABLE_BUILTIN_METRICS": "true"}, clear=True
+        ):
             with mock.patch.object(logger, "info") as info_logger:
                 client = self._make_one(project=self.PROJECT, credentials=creds)
                 self.assertIsNotNone(client)
@@ -888,3 +890,480 @@ class TestClient(IsolatedAsyncioTestCase):
         self.assertEqual(len(cm.output), 1)
         log_output = cm.output[0]
         self.assertIn(f"\n  Host: {experimental_host}", log_output)
+
+    @CrossSync.pytest
+    async def test_constructor_w_instance_type_omni(self):
+        from google.cloud.spanner_v1._async.client import InstanceType
+
+        creds = build_scoped_credentials()
+        client = self._make_one(
+            project=self.PROJECT,
+            credentials=creds,
+            client_options={"api_endpoint": "omni-host:15000"},
+            instance_type=InstanceType.OMNI,
+        )
+        self.assertEqual(client.project, "default")
+        self.assertEqual(client.instance_type, InstanceType.OMNI)
+        self.assertEqual(client._host, "omni-host:15000")
+        self.assertIsInstance(client._credentials, AnonymousCredentials)
+
+    @CrossSync.pytest
+    async def test_constructor_w_instance_type_omni_no_host_raises_value_error(self):
+        from google.cloud.spanner_v1._async.client import InstanceType
+
+        creds = build_scoped_credentials()
+        with self.assertRaises(ValueError) as ctx:
+            self._make_one(
+                project=self.PROJECT,
+                credentials=creds,
+                instance_type=InstanceType.OMNI,
+            )
+        self.assertIn(
+            "Host must be set for connecting to Spanner Omni instances",
+            str(ctx.exception),
+        )
+
+    @CrossSync.pytest
+    async def test_constructor_w_invalid_instance_type_raises_value_error(self):
+        creds = build_scoped_credentials()
+        with self.assertRaises(ValueError) as ctx:
+            self._make_one(
+                project=self.PROJECT,
+                credentials=creds,
+                instance_type="invalid-type",
+            )
+        self.assertIn(
+            "instance_type must be one of 'cloud' or 'omni'",
+            str(ctx.exception),
+        )
+
+    @CrossSync.pytest
+    async def test_constructor_w_omni_username_password(self):
+        from google.cloud.spanner_v1._async.client import InstanceType
+        from google.cloud.spanner_v1.omni.credentials import (
+            SpannerOmniCredentials,
+        )
+
+        client = self._make_one(
+            project=self.PROJECT,
+            client_options={"api_endpoint": "omni-host:15000"},
+            instance_type=InstanceType.OMNI,
+            username="test_user",
+            password="test_password",
+        )
+        self.assertEqual(client.project, "default")
+        self.assertEqual(client.instance_type, InstanceType.OMNI)
+        self.assertEqual(client._host, "omni-host:15000")
+        self.assertIsInstance(client._credentials, SpannerOmniCredentials)
+        self.assertEqual(client._credentials.username, "test_user")
+        self.assertEqual(client._credentials.target, "omni-host:15000")
+
+    @CrossSync.pytest
+    async def test_constructor_w_omni_partial_credentials_raises_value_error(self):
+        from google.cloud.spanner_v1._async.client import InstanceType
+
+        with self.assertRaises(ValueError) as ctx:
+            self._make_one(
+                project=self.PROJECT,
+                client_options={"api_endpoint": "omni-host:15000"},
+                instance_type=InstanceType.OMNI,
+                username="test_user",
+            )
+        self.assertIn(
+            "Both username and password must be specified for Omni authentication",
+            str(ctx.exception),
+        )
+
+        with self.assertRaises(ValueError) as ctx:
+            self._make_one(
+                project=self.PROJECT,
+                client_options={"api_endpoint": "omni-host:15000"},
+                instance_type=InstanceType.OMNI,
+                password="test_password",
+            )
+        self.assertIn(
+            "Both username and password must be specified for Omni authentication",
+            str(ctx.exception),
+        )
+
+    @CrossSync.pytest
+    async def test_constructor_w_username_password_on_cloud_raises_value_error(self):
+        creds = build_scoped_credentials()
+        with self.assertRaises(ValueError) as ctx:
+            self._make_one(
+                project=self.PROJECT,
+                credentials=creds,
+                username="test_user",
+                password="test_password",
+            )
+        self.assertIn(
+            "username and password can only be used when instance_type='omni'.",
+            str(ctx.exception),
+        )
+
+    @CrossSync.pytest
+    async def test_instance_admin_api_omni(self):
+        from google.cloud.spanner_v1._async.client import InstanceType
+
+        client = self._make_one(
+            project=self.PROJECT,
+            client_options={"api_endpoint": "omni-host:15000"},
+            instance_type=InstanceType.OMNI,
+            username="test_user",
+            password="test_password",
+            use_plain_text=True,
+        )
+
+        inst_module = "google.cloud.spanner_v1._async.client.InstanceAdminClient"
+        with mock.patch(inst_module) as instance_admin_client:
+            api = client.instance_admin_api
+            self.assertIs(api, instance_admin_client.return_value)
+            instance_admin_client.assert_called_once()
+            called_kw = instance_admin_client.call_args[1]
+            self.assertIn("transport", called_kw)
+
+    @CrossSync.pytest
+    async def test_database_admin_api_omni(self):
+        from google.cloud.spanner_v1._async.client import InstanceType
+
+        client = self._make_one(
+            project=self.PROJECT,
+            client_options={"api_endpoint": "omni-host:15000"},
+            instance_type=InstanceType.OMNI,
+            username="test_user",
+            password="test_password",
+            use_plain_text=True,
+        )
+
+        db_module = "google.cloud.spanner_v1._async.client.DatabaseAdminClient"
+        with mock.patch(db_module) as database_admin_client:
+            api = client.database_admin_api
+            self.assertIs(api, database_admin_client.return_value)
+            database_admin_client.assert_called_once()
+            called_kw = database_admin_client.call_args[1]
+            self.assertIn("transport", called_kw)
+
+    @CrossSync.pytest
+    async def test_constructor_w_omni_explicit_credentials_instance(self):
+        from google.cloud.spanner_v1._async.client import InstanceType
+        from google.cloud.spanner_v1.omni.credentials import SpannerOmniCredentials
+
+        creds = SpannerOmniCredentials("user", "pass", "omni-host:15000")
+        client = self._make_one(
+            project=self.PROJECT,
+            client_options={"api_endpoint": "omni-host:15000"},
+            instance_type=InstanceType.OMNI,
+            credentials=creds,
+        )
+        self.assertIs(client._credentials, creds)
+
+    def _make_credentials(self):
+        from google.auth import credentials as ga_credentials
+
+        class _TestCredentials(ga_credentials.Credentials):
+            def refresh(self, request):
+                self.token = "token"
+
+            def with_quota_project(self, quota_project_id):
+                return self
+
+        return _TestCredentials()
+
+    @CrossSync.pytest
+    async def test_copy_preserves_client_options_and_configuration_without_mutating_original(
+        self,
+    ):
+        from google.api_core.client_options import ClientOptions
+        from google.api_core.gapic_v1 import client_info as client_info_lib
+
+        from google.cloud.spanner_v1._async import client as MUT
+        from google.cloud.spanner_v1.types import RequestOptions
+
+        credentials = self._make_credentials()
+        custom_info = client_info_lib.ClientInfo(user_agent="custom-agent/1.0")
+        original_options = ClientOptions(
+            universe_domain="custom.example",
+            api_endpoint="spanner.custom.example:443",
+            quota_project_id="quota-proj",
+        )
+        original_observability_options = {"enable_extended_tracing": False}
+        original_directed_read_options = {
+            "include_replicas": {
+                "replica_selections": [{"location": "us-east1"}],
+                "auto_failover_disabled": True,
+            }
+        }
+        client_context = RequestOptions.ClientContext(secure_context={"key": "value"})
+
+        with (
+            mock.patch.dict(
+                os.environ,
+                {"SPANNER_DISABLE_BUILTIN_METRICS": "false"},
+                clear=False,
+            ),
+            mock.patch.object(MUT, "_initialize_metrics") as mock_initialize_metrics,
+        ):
+            os.environ.pop("GOOGLE_CLOUD_UNIVERSE_DOMAIN", None)
+            os.environ.pop("SPANNER_EMULATOR_HOST", None)
+            client = self._make_one(
+                project=self.PROJECT,
+                credentials=credentials,
+                client_info=custom_info,
+                client_options=original_options,
+                query_options={"optimizer_version": "4"},
+                route_to_leader_enabled=False,
+                directed_read_options=original_directed_read_options,
+                observability_options=original_observability_options,
+                default_transaction_options=self.DEFAULT_TRANSACTION_OPTIONS,
+                disable_builtin_metrics=True,
+                client_context=client_context,
+                use_plain_text=True,
+                ca_certificate="/tmp/ca.pem",
+                client_certificate="/tmp/cert.pem",
+                client_key="/tmp/key.pem",
+            )
+            client._instance_admin_api = mock.Mock()
+            client._database_admin_api = mock.Mock()
+            copied = client.copy()
+            mock_initialize_metrics.assert_not_called()
+
+        self.assertIsNot(copied, client)
+        self.assertIsNot(copied._client_options, original_options)
+        self.assertEqual(copied._client_options.universe_domain, "custom.example")
+        self.assertEqual(
+            copied._client_options.api_endpoint, "spanner.custom.example:443"
+        )
+        self.assertEqual(copied._client_options.quota_project_id, "quota-proj")
+        self.assertEqual(copied._host, "spanner.custom.example:443")
+        self.assertIs(copied._client_info, custom_info)
+        self.assertEqual(copied._query_options, client._query_options)
+        self.assertFalse(copied.route_to_leader_enabled)
+        self.assertEqual(copied.directed_read_options, original_directed_read_options)
+        self.assertIsNot(copied.directed_read_options, original_directed_read_options)
+        self.assertEqual(copied._observability_options, original_observability_options)
+        self.assertIsNot(copied._observability_options, original_observability_options)
+        self.assertEqual(
+            copied.default_transaction_options, self.DEFAULT_TRANSACTION_OPTIONS
+        )
+        self.assertTrue(copied._disable_builtin_metrics)
+        self.assertEqual(copied._client_context, client._client_context)
+        self.assertTrue(copied._use_plain_text)
+        self.assertEqual(copied._ca_certificate, "/tmp/ca.pem")
+        self.assertEqual(copied._client_certificate, "/tmp/cert.pem")
+        self.assertEqual(copied._client_key, "/tmp/key.pem")
+        self.assertIsNone(copied._instance_admin_api)
+        self.assertIsNone(copied._database_admin_api)
+
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GOOGLE_CLOUD_UNIVERSE_DOMAIN", None)
+            os.environ.pop("SPANNER_EMULATOR_HOST", None)
+            empty_options_client = self._make_one(
+                project=self.PROJECT, credentials=credentials, client_options={}
+            )
+            copied_empty = empty_options_client.copy()
+            self.assertIsNone(copied_empty._client_options)
+
+    @CrossSync.pytest
+    async def test_copy_clears_credential_options_without_mutating_original(self):
+        from google.api_core.client_options import ClientOptions
+
+        credentials = self._make_credentials()
+        with (
+            mock.patch.dict(os.environ, {}, clear=False),
+            mock.patch(
+                "google.auth.load_credentials_from_file",
+                return_value=(credentials, self.PROJECT),
+            ),
+        ):
+            os.environ.pop("GOOGLE_CLOUD_UNIVERSE_DOMAIN", None)
+            os.environ.pop("SPANNER_EMULATOR_HOST", None)
+            file_options = ClientOptions(
+                credentials_file="/tmp/fake-credentials.json",
+                api_endpoint="spanner.custom.example",
+            )
+            client_from_file = self._make_one(
+                project=self.PROJECT, client_options=file_options
+            )
+            copied_file = client_from_file.copy()
+            self.assertIsNone(copied_file._client_options.credentials_file)
+            self.assertEqual(
+                file_options.credentials_file, "/tmp/fake-credentials.json"
+            )
+            self.assertEqual(copied_file._host, "spanner.custom.example")
+
+        with (
+            mock.patch.dict(os.environ, {}, clear=False),
+            mock.patch("google.auth.default", return_value=(credentials, self.PROJECT)),
+        ):
+            os.environ.pop("GOOGLE_CLOUD_UNIVERSE_DOMAIN", None)
+            os.environ.pop("SPANNER_EMULATOR_HOST", None)
+            api_key_options = ClientOptions(
+                api_key="test-api-key",
+                api_endpoint="spanner.custom.example",
+            )
+            client_api_key = self._make_one(
+                project=self.PROJECT, client_options=api_key_options
+            )
+            copied_api_key = client_api_key.copy()
+            self.assertIsNone(copied_api_key._client_options.api_key)
+            self.assertEqual(api_key_options.api_key, "test-api-key")
+
+    @CrossSync.pytest
+    async def test_copy_preserves_omni_configuration(self):
+        import warnings
+
+        from google.api_core.client_options import ClientOptions
+
+        from google.cloud.spanner_v1._async.client import InstanceType
+        from google.cloud.spanner_v1.omni.credentials import (
+            SpannerOmniCredentials,
+        )
+
+        standard_omni_client = self._make_one(
+            project=self.PROJECT,
+            instance_type=InstanceType.OMNI,
+            client_options={"api_endpoint": "omni.host:15000"},
+            username="omni_user",
+            password="omni_password",
+            ca_certificate="/tmp/omni-ca.pem",
+            client_certificate="/tmp/omni-cert.pem",
+            client_key="/tmp/omni-key.pem",
+        )
+        copied_standard_omni = standard_omni_client.copy()
+        self.assertEqual(copied_standard_omni.instance_type, InstanceType.OMNI)
+        self.assertEqual(copied_standard_omni._host, "omni.host:15000")
+        self.assertEqual(
+            copied_standard_omni._client_options.api_endpoint, "omni.host:15000"
+        )
+        self.assertIsInstance(copied_standard_omni._credentials, SpannerOmniCredentials)
+        self.assertIs(
+            copied_standard_omni._credentials, standard_omni_client._credentials
+        )
+        self.assertEqual(copied_standard_omni._ca_certificate, "/tmp/omni-ca.pem")
+        self.assertEqual(copied_standard_omni._client_certificate, "/tmp/omni-cert.pem")
+        self.assertEqual(copied_standard_omni._client_key, "/tmp/omni-key.pem")
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            omni_client = self._make_one(
+                project=self.PROJECT,
+                experimental_host="omni.host:15000",
+                use_plain_text=True,
+            )
+        copied_omni = omni_client.copy()
+        self.assertEqual(copied_omni.instance_type, InstanceType.OMNI)
+        self.assertEqual(copied_omni._host, "omni.host:15000")
+        self.assertEqual(copied_omni._client_options.api_endpoint, "omni.host:15000")
+        self.assertTrue(copied_omni._use_plain_text)
+
+        original_omni_options = ClientOptions()
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            omni_client_options = self._make_one(
+                project=self.PROJECT,
+                experimental_host="omni.host:15000",
+                client_options=original_omni_options,
+                use_plain_text=True,
+            )
+        copied_omni_options = omni_client_options.copy()
+        self.assertEqual(copied_omni_options.instance_type, InstanceType.OMNI)
+        self.assertEqual(copied_omni_options._host, "omni.host:15000")
+        self.assertEqual(
+            copied_omni_options._client_options.api_endpoint, "omni.host:15000"
+        )
+        self.assertIsNone(original_omni_options.api_endpoint)
+
+        conflicting_omni_options = ClientOptions(api_endpoint="other.host:443")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", DeprecationWarning)
+            conflicting_omni_client = self._make_one(
+                project=self.PROJECT,
+                experimental_host="omni.host:15000",
+                client_options=conflicting_omni_options,
+                use_plain_text=True,
+            )
+        copied_conflicting_omni = conflicting_omni_client.copy()
+        self.assertEqual(copied_conflicting_omni._host, "omni.host:15000")
+        self.assertEqual(
+            copied_conflicting_omni._client_options.api_endpoint,
+            "omni.host:15000",
+        )
+        self.assertEqual(conflicting_omni_options.api_endpoint, "other.host:443")
+
+    @CrossSync.pytest
+    async def test_copy_preserves_anonymous_credentials_client(self):
+        anonymous_client = self._make_one(
+            project=self.PROJECT,
+            credentials=AnonymousCredentials(),
+            client_options={"api_endpoint": "localhost:9010"},
+        )
+        copied_anonymous = anonymous_client.copy()
+        self.assertEqual(copied_anonymous._emulator_host, "localhost:9010")
+        self.assertEqual(copied_anonymous._host, "localhost:9010")
+
+    def _assert_gapic_universe(self, api, expected_universe):
+        self.assertEqual(api.api_endpoint, f"spanner.{expected_universe}")
+        self.assertEqual(api.universe_domain, expected_universe)
+
+    @CrossSync.pytest
+    async def test_copy_preserves_universe_domain_for_gapic_endpoints(self):
+        from google.api_core.client_options import ClientOptions
+
+        cases = [
+            (
+                "dict_universe_domain",
+                {"universe_domain": "custom.example"},
+                {},
+                "custom.example",
+            ),
+            (
+                "client_options_object",
+                ClientOptions(universe_domain="custom.example"),
+                {},
+                "custom.example",
+            ),
+            (
+                "default_unset",
+                None,
+                {},
+                "googleapis.com",
+            ),
+            (
+                "env_only",
+                None,
+                {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "custom.example"},
+                "custom.example",
+            ),
+            (
+                "explicit_overrides_env",
+                {"universe_domain": "custom-explicit.example"},
+                {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "env-universe.example"},
+                "custom-explicit.example",
+            ),
+        ]
+
+        for case_name, client_options, row_env, expected_universe in cases:
+            with self.subTest(case=case_name):
+                transports = []
+                with hermetic_endpoint_env(row_env):
+                    try:
+                        client = self._make_one(
+                            project=self.PROJECT,
+                            credentials=self._make_credentials(),
+                            client_options=client_options,
+                        )
+                        copied = client.copy()
+                        database = await copied.instance(self.INSTANCE_ID).database(
+                            "db-id"
+                        )
+                        apis = [
+                            copied.instance_admin_api,
+                            copied.database_admin_api,
+                            database.spanner_api,
+                        ]
+                        transports.extend(api.transport for api in apis)
+                        for api in apis:
+                            self._assert_gapic_universe(api, expected_universe)
+                    finally:
+                        for transport in transports:
+                            await transport.close()

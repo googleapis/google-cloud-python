@@ -33,6 +33,11 @@ __protobuf__ = proto.module(
         "VectorSearch",
         "SemanticSearch",
         "TextSearch",
+        "StructuredQuery",
+        "TextQuery",
+        "QueryEnhancement",
+        "UnaryQuery",
+        "CombinedQuery",
         "SearchDataObjectsRequest",
         "SearchResult",
         "SearchDataObjectsResponse",
@@ -43,6 +48,7 @@ __protobuf__ = proto.module(
         "BatchSearchDataObjectsRequest",
         "Ranker",
         "ReciprocalRankFusion",
+        "VertexRanker",
         "BatchSearchDataObjectsResponse",
     },
 )
@@ -64,18 +70,29 @@ class AggregationMethod(proto.Enum):
 
 
 class OutputFields(proto.Message):
-    r"""Defines a output fields struct for data in DataObject.
+    r"""Defines an output fields struct for data in DataObject.
+
+    Output fields are opt-in. A search or query result contains only the
+    data object name and ID, plus the fields listed here. If this
+    message is unset or a list is empty, the corresponding part of the
+    data object (``data``, ``vectors`` or metadata) is omitted from the
+    result; it is not an indication that the stored data object is
+    empty. Use ``"*"`` in a list to return all fields of that kind.
 
     Attributes:
         data_fields (MutableSequence[str]):
-            Optional. The fields from the data fields to
-            include in the output.
+            Optional. The fields from the data fields to include in the
+            output. Use ``"*"`` to include all data fields. If empty,
+            ``data`` is omitted from results.
         vector_fields (MutableSequence[str]):
-            Optional. The fields from the vector fields
-            to include in the output.
+            Optional. The fields from the vector fields to include in
+            the output. Use ``"*"`` to include all vector fields. If
+            empty, ``vectors`` is omitted from results.
         metadata_fields (MutableSequence[str]):
-            Optional. The fields from the DataObject
-            metadata to include in the output.
+            Optional. The DataObject metadata fields to include in the
+            output: ``create_time``, ``update_time`` and ``etag``. Use
+            ``"*"`` to include all metadata fields. If empty, these
+            fields are omitted from results.
     """
 
     data_fields: MutableSequence[str] = proto.RepeatedField(
@@ -119,7 +136,13 @@ class SearchHint(proto.Message):
     class IndexHint(proto.Message):
         r"""Message to specify the index to use for the search.
 
+        .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
         Attributes:
+            dense_scann_params (google.cloud.vectorsearch_v1.types.SearchHint.IndexHint.DenseScannParams):
+                Optional. Dense ScaNN parameters.
+
+                This field is a member of `oneof`_ ``params``.
             name (str):
                 Required. The resource name of the index to use for the
                 search. The index must be in the same project, location, and
@@ -127,6 +150,32 @@ class SearchHint(proto.Message):
                 ``projects/{project}/locations/{location}/collections/{collection}/indexes/{index}``
         """
 
+        class DenseScannParams(proto.Message):
+            r"""Parameters for dense ScaNN.
+
+            .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+            Attributes:
+                target_recall (float):
+                    Optional. The target recall for the search. Must be a double
+                    in the range [0, 1]. While the search aims to achieve this
+                    level of recall, it is not guaranteed.
+
+                    This field is a member of `oneof`_ ``_target_recall``.
+            """
+
+            target_recall: float = proto.Field(
+                proto.DOUBLE,
+                number=3,
+                optional=True,
+            )
+
+        dense_scann_params: "SearchHint.IndexHint.DenseScannParams" = proto.Field(
+            proto.MESSAGE,
+            number=2,
+            oneof="params",
+            message="SearchHint.IndexHint.DenseScannParams",
+        )
         name: str = proto.Field(
             proto.STRING,
             number=1,
@@ -220,8 +269,40 @@ class VectorSearch(proto.Message):
             Required. The vector field to search.
         filter (google.protobuf.struct_pb2.Struct):
             Optional. A JSON filter expression, e.g.
-            {"genre": {"$eq": "sci-fi"}}, represented as a
-            google.protobuf.Struct.
+            ``{"genre": {"$eq": "sci-fi"}}``, represented as a
+            ``google.protobuf.Struct``.
+
+            An empty filter (``{}``) matches all data objects.
+            Otherwise, each JSON object in the filter must have exactly
+            one key: either a field name mapped to one operator
+            (``{"price": {"$lt": 100}}``), or a logical operator:
+            ``$and`` or ``$or`` with a list of filters, or ``$not`` with
+            one filter. Field operators and their values: ``$eq`` and
+            ``$ne`` take a string, number or bool; ``$lt``, ``$lte``,
+            ``$gt`` and ``$gte`` take a number; ``$in``, ``$nin`` and
+            ``$all`` take a list of strings; ``$exists`` takes a bool.
+            Several keys in one object (implicit AND) and implicit
+            equality (``{"genre": "sci-fi"}``) are rejected; use
+            ``$and`` and ``$eq`` instead.
+
+            Logical operators can be nested at most 2 levels deep, e.g.
+            ``{"$and": [{"$or": [{"a": {"$eq": 1}}, {"b": {"$eq": 2}}]}]}``.
+            Deeper filters are rejected with ``INVALID_ARGUMENT``.
+
+            Which filters are accepted depends on how the search is
+            served. If it is served by an approximate nearest neighbor
+            (ANN) index (by default when a ready index exists on
+            ``search_field``, or when one is selected via
+            ``search_hint.index_hint``), every filtered field must be
+            listed in ``Index.filter_fields`` at index creation, ``$or``
+            and ``$all`` are accepted only at the top level of the
+            filter, and ``$not`` and ``$exists`` are not supported. Not
+            every unsupported filter is rejected: most produce
+            ``INVALID_ARGUMENT``, but some are silently ignored, so do
+            not rely on the error. If no ready index exists on
+            ``search_field``, or if ``search_hint.knn_hint`` is set, the
+            search is served by K-Nearest Neighbor (KNN) search, which
+            has none of these filter restrictions.
         top_k (int):
             Optional. The number of nearest neighbors to
             return.
@@ -290,21 +371,59 @@ class SemanticSearch(proto.Message):
 
     Attributes:
         search_text (str):
-            Required. The query text, which is used to
+            Optional. The query text, which is used to
             generate an embedding according to the embedding
             model specified in the collection config.
+
+            Required when using the text search mode.
         search_field (str):
             Required. The vector field to search.
         task_type (google.cloud.vectorsearch_v1.types.EmbeddingTaskType):
-            Required. The task type of the query
-            embedding.
+            Optional. The task type of the query
+            embedding. Must be specified for text-only
+            embedding models, see
+            <https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/embeddings/task-types>
+            Not needed for multi modal embedding models, see
+            <https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/embeddings/get-multimodal-embeddings#specify-task-instructions>
         output_fields (google.cloud.vectorsearch_v1.types.OutputFields):
             Optional. The fields to return in the search
             results.
         filter (google.protobuf.struct_pb2.Struct):
             Optional. A JSON filter expression, e.g.
-            {"genre": {"$eq": "sci-fi"}}, represented as a
-            google.protobuf.Struct.
+            ``{"genre": {"$eq": "sci-fi"}}``, represented as a
+            ``google.protobuf.Struct``.
+
+            An empty filter (``{}``) matches all data objects.
+            Otherwise, each JSON object in the filter must have exactly
+            one key: either a field name mapped to one operator
+            (``{"price": {"$lt": 100}}``), or a logical operator:
+            ``$and`` or ``$or`` with a list of filters, or ``$not`` with
+            one filter. Field operators and their values: ``$eq`` and
+            ``$ne`` take a string, number or bool; ``$lt``, ``$lte``,
+            ``$gt`` and ``$gte`` take a number; ``$in``, ``$nin`` and
+            ``$all`` take a list of strings; ``$exists`` takes a bool.
+            Several keys in one object (implicit AND) and implicit
+            equality (``{"genre": "sci-fi"}``) are rejected; use
+            ``$and`` and ``$eq`` instead.
+
+            Logical operators can be nested at most 2 levels deep, e.g.
+            ``{"$and": [{"$or": [{"a": {"$eq": 1}}, {"b": {"$eq": 2}}]}]}``.
+            Deeper filters are rejected with ``INVALID_ARGUMENT``.
+
+            Which filters are accepted depends on how the search is
+            served. If it is served by an approximate nearest neighbor
+            (ANN) index (by default when a ready index exists on
+            ``search_field``, or when one is selected via
+            ``search_hint.index_hint``), every filtered field must be
+            listed in ``Index.filter_fields`` at index creation, ``$or``
+            and ``$all`` are accepted only at the top level of the
+            filter, and ``$not`` and ``$exists`` are not supported. Not
+            every unsupported filter is rejected: most produce
+            ``INVALID_ARGUMENT``, but some are silently ignored, so do
+            not rely on the error. If no ready index exists on
+            ``search_field``, or if ``search_hint.knn_hint`` is set, the
+            search is served by K-Nearest Neighbor (KNN) search, which
+            has none of these filter restrictions.
         top_k (int):
             Optional. The number of data objects to
             return.
@@ -359,9 +478,12 @@ class TextSearch(proto.Message):
 
     Attributes:
         search_text (str):
-            Required. The query text.
+            Optional. The query text. Required when using
+            the default text search mode.
         data_field_names (MutableSequence[str]):
-            Required. The data field names to search.
+            Optional. The data field names to search.
+            Required when using the default text search
+            mode.
         output_fields (google.cloud.vectorsearch_v1.types.OutputFields):
             Optional. The fields to return in the search
             results.
@@ -373,6 +495,30 @@ class TextSearch(proto.Message):
             Optional. A JSON filter expression, e.g.
             ``{"genre": {"$eq": "sci-fi"}}``, represented as a
             ``google.protobuf.Struct``.
+
+            An empty filter (``{}``) matches all data objects.
+            Otherwise, each JSON object in the filter must have exactly
+            one key: either a field name mapped to one operator
+            (``{"price": {"$lt": 100}}``), or a logical operator:
+            ``$and`` or ``$or`` with a list of filters, or ``$not`` with
+            one filter. Field operators and their values: ``$eq`` and
+            ``$ne`` take a string, number or bool; ``$lt``, ``$lte``,
+            ``$gt`` and ``$gte`` take a number; ``$in``, ``$nin`` and
+            ``$all`` take a list of strings; ``$exists`` takes a bool.
+            Several keys in one object (implicit AND) and implicit
+            equality (``{"genre": "sci-fi"}``) are rejected; use
+            ``$and`` and ``$eq`` instead.
+
+            Logical operators can be nested at most 2 levels deep, e.g.
+            ``{"$and": [{"$or": [{"a": {"$eq": 1}}, {"b": {"$eq": 2}}]}]}``.
+            Deeper filters are rejected with ``INVALID_ARGUMENT``.
+        structured_query (google.cloud.vectorsearch_v1.types.StructuredQuery):
+            Optional. Structured query definition. When set,
+            ``search_text`` and ``data_field_names`` must be left empty;
+            otherwise the request will be rejected with an
+            ``INVALID_ARGUMENT`` error. Conversely, when
+            ``structured_query`` is unset, both ``search_text`` and
+            ``data_field_names`` are required.
     """
 
     search_text: str = proto.Field(
@@ -397,6 +543,232 @@ class TextSearch(proto.Message):
         proto.MESSAGE,
         number=5,
         message=struct_pb2.Struct,
+    )
+    structured_query: "StructuredQuery" = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        message="StructuredQuery",
+    )
+
+
+class StructuredQuery(proto.Message):
+    r"""A structured query for text search. Allows expressing
+    field-targeted text queries combined via boolean operators, with
+    optional per-node boosting.
+
+    This message has `oneof`_ fields (mutually exclusive fields).
+    For each oneof, at most one member field can be set at the same time.
+    Setting any member of the oneof automatically clears all other
+    members.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        text (google.cloud.vectorsearch_v1.types.TextQuery):
+            Optional. A leaf-level text query.
+
+            This field is a member of `oneof`_ ``query_type``.
+        unary (google.cloud.vectorsearch_v1.types.UnaryQuery):
+            Optional. A query that applies a unary
+            operator to a sub-query.
+
+            This field is a member of `oneof`_ ``query_type``.
+        combine (google.cloud.vectorsearch_v1.types.CombinedQuery):
+            Optional. A query that combines multiple
+            sub-queries with a boolean operator.
+
+            This field is a member of `oneof`_ ``query_type``.
+        boost (float):
+            Optional. Optional multiplier applied to this
+            query node's contribution to the final relevance
+            score. Must be non-negative; if unset or 0,
+            defaults to 1.0. Values greater than 1.0
+            increase its influence on ranking, values
+            between 0.0 and 1.0 decrease it.
+    """
+
+    text: "TextQuery" = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        oneof="query_type",
+        message="TextQuery",
+    )
+    unary: "UnaryQuery" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        oneof="query_type",
+        message="UnaryQuery",
+    )
+    combine: "CombinedQuery" = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        oneof="query_type",
+        message="CombinedQuery",
+    )
+    boost: float = proto.Field(
+        proto.FLOAT,
+        number=4,
+    )
+
+
+class TextQuery(proto.Message):
+    r"""A leaf-level text query targeting one or more data fields.
+    When multiple fields are specified, this is equivalent to
+    combining per-field matches with an OR operator (i.e. the query
+    matches if the text is found in any of the listed fields).
+
+    Attributes:
+        text (str):
+            Required. The text to search for.
+        fields (MutableSequence[str]):
+            Required. The data fields to search against.
+        match_type (google.cloud.vectorsearch_v1.types.TextQuery.MatchType):
+            Optional. The matching strategy to apply for this query. If
+            unset, defaults to ``TEXT``.
+        query_enhancement (google.cloud.vectorsearch_v1.types.QueryEnhancement):
+            Optional. The query enhancement settings to
+            apply for this query.
+    """
+
+    class MatchType(proto.Enum):
+        r"""The matching strategy to apply when comparing ``text`` against the
+        content of ``fields``.
+
+        Values:
+            MATCH_TYPE_UNSPECIFIED (0):
+                Defaults to ``TEXT``.
+            TEXT (1):
+                Treats ``text`` as individual search terms combined with an
+                implicit AND: every term must appear in the field, in any
+                order and any position. Case-insensitive.
+            EXACT (2):
+                Matches only when the entire field value is exactly equal to
+                ``text``.
+        """
+
+        MATCH_TYPE_UNSPECIFIED = 0
+        TEXT = 1
+        EXACT = 2
+
+    text: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    fields: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=2,
+    )
+    match_type: MatchType = proto.Field(
+        proto.ENUM,
+        number=3,
+        enum=MatchType,
+    )
+    query_enhancement: "QueryEnhancement" = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message="QueryEnhancement",
+    )
+
+
+class QueryEnhancement(proto.Message):
+    r"""Query enhancement settings. When enabled, expands the search
+    terms with stemming, synonyms, and spelling corrections, and
+    removes stop words.
+
+    Attributes:
+        enabled (bool):
+            Optional. Whether query enhancement is
+            enabled.
+        language_code (str):
+            Optional. The IETF BCP 47 language tag, such as "en-US", for
+            query enhancement. If unset, the language is detected
+            automatically. See
+            https://en.wikipedia.org/wiki/IETF_language_tag.
+    """
+
+    enabled: bool = proto.Field(
+        proto.BOOL,
+        number=1,
+    )
+    language_code: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
+class UnaryQuery(proto.Message):
+    r"""A query that applies a unary operator to a sub-query.
+
+    Attributes:
+        op (google.cloud.vectorsearch_v1.types.UnaryQuery.Operator):
+            Required. The unary operator to apply.
+        sub_query (google.cloud.vectorsearch_v1.types.StructuredQuery):
+            Required. The sub-query the operator is
+            applied to.
+    """
+
+    class Operator(proto.Enum):
+        r"""Unary operators applicable to a sub-query.
+
+        Values:
+            OPERATOR_UNSPECIFIED (0):
+                Default value. This value is unused.
+            NOT (1):
+                Negates the sub-query.
+        """
+
+        OPERATOR_UNSPECIFIED = 0
+        NOT = 1
+
+    op: Operator = proto.Field(
+        proto.ENUM,
+        number=1,
+        enum=Operator,
+    )
+    sub_query: "StructuredQuery" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message="StructuredQuery",
+    )
+
+
+class CombinedQuery(proto.Message):
+    r"""A query that combines multiple sub-queries with a boolean
+    operator.
+
+    Attributes:
+        op (google.cloud.vectorsearch_v1.types.CombinedQuery.Operator):
+            Required. The boolean operator used to
+            combine the sub-queries.
+        sub_queries (MutableSequence[google.cloud.vectorsearch_v1.types.StructuredQuery]):
+            Required. The sub-queries to be combined.
+    """
+
+    class Operator(proto.Enum):
+        r"""Boolean operators used to combine sub-queries.
+
+        Values:
+            OPERATOR_UNSPECIFIED (0):
+                Default value. This value is unused.
+            AND (1):
+                All sub-queries must match.
+            OR (2):
+                At least one sub-query must match.
+        """
+
+        OPERATOR_UNSPECIFIED = 0
+        AND = 1
+        OR = 2
+
+    op: Operator = proto.Field(
+        proto.ENUM,
+        number=1,
+        enum=Operator,
+    )
+    sub_queries: MutableSequence["StructuredQuery"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=2,
+        message="StructuredQuery",
     )
 
 
@@ -540,8 +912,25 @@ class AggregateDataObjectsRequest(proto.Message):
             ``projects/{project}/locations/{location}/collections/{collection}``
         filter (google.protobuf.struct_pb2.Struct):
             Optional. A JSON filter expression, e.g.
-            {"genre": {"$eq": "sci-fi"}}, represented as a
-            google.protobuf.Struct.
+            ``{"genre": {"$eq": "sci-fi"}}``, represented as a
+            ``google.protobuf.Struct``.
+
+            An empty filter (``{}``) matches all data objects.
+            Otherwise, each JSON object in the filter must have exactly
+            one key: either a field name mapped to one operator
+            (``{"price": {"$lt": 100}}``), or a logical operator:
+            ``$and`` or ``$or`` with a list of filters, or ``$not`` with
+            one filter. Field operators and their values: ``$eq`` and
+            ``$ne`` take a string, number or bool; ``$lt``, ``$lte``,
+            ``$gt`` and ``$gte`` take a number; ``$in``, ``$nin`` and
+            ``$all`` take a list of strings; ``$exists`` takes a bool.
+            Several keys in one object (implicit AND) and implicit
+            equality (``{"genre": "sci-fi"}``) are rejected; use
+            ``$and`` and ``$eq`` instead.
+
+            Logical operators can be nested at most 2 levels deep, e.g.
+            ``{"$and": [{"$or": [{"a": {"$eq": 1}}, {"b": {"$eq": 2}}]}]}``.
+            Deeper filters are rejected with ``INVALID_ARGUMENT``.
         aggregate (google.cloud.vectorsearch_v1.types.AggregationMethod):
             Required. The aggregation method to apply to
             the query.
@@ -591,8 +980,25 @@ class QueryDataObjectsRequest(proto.Message):
             ``projects/{project}/locations/{location}/collections/{collection}``
         filter (google.protobuf.struct_pb2.Struct):
             Optional. A JSON filter expression, e.g.
-            {"genre": {"$eq": "sci-fi"}}, represented as a
-            google.protobuf.Struct.
+            ``{"genre": {"$eq": "sci-fi"}}``, represented as a
+            ``google.protobuf.Struct``.
+
+            An empty filter (``{}``) matches all data objects.
+            Otherwise, each JSON object in the filter must have exactly
+            one key: either a field name mapped to one operator
+            (``{"price": {"$lt": 100}}``), or a logical operator:
+            ``$and`` or ``$or`` with a list of filters, or ``$not`` with
+            one filter. Field operators and their values: ``$eq`` and
+            ``$ne`` take a string, number or bool; ``$lt``, ``$lte``,
+            ``$gt`` and ``$gte`` take a number; ``$in``, ``$nin`` and
+            ``$all`` take a list of strings; ``$exists`` takes a bool.
+            Several keys in one object (implicit AND) and implicit
+            equality (``{"genre": "sci-fi"}``) are rejected; use
+            ``$and`` and ``$eq`` instead.
+
+            Logical operators can be nested at most 2 levels deep, e.g.
+            ``{"$and": [{"$or": [{"a": {"$eq": 1}}, {"b": {"$eq": 2}}]}]}``.
+            Deeper filters are rejected with ``INVALID_ARGUMENT``.
         output_fields (google.cloud.vectorsearch_v1.types.OutputFields):
             Optional. Mask specifying which fields to
             return.
@@ -736,6 +1142,10 @@ class Ranker(proto.Message):
             Reciprocal Rank Fusion ranking.
 
             This field is a member of `oneof`_ ``ranker``.
+        vertex_ranker (google.cloud.vectorsearch_v1.types.VertexRanker):
+            Optional. Vertex AI ranking.
+
+            This field is a member of `oneof`_ ``reranker``.
     """
 
     rrf: "ReciprocalRankFusion" = proto.Field(
@@ -743,6 +1153,12 @@ class Ranker(proto.Message):
         number=1,
         oneof="ranker",
         message="ReciprocalRankFusion",
+    )
+    vertex_ranker: "VertexRanker" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        oneof="reranker",
+        message="VertexRanker",
     )
 
 
@@ -759,6 +1175,75 @@ class ReciprocalRankFusion(proto.Message):
     weights: MutableSequence[float] = proto.RepeatedField(
         proto.DOUBLE,
         number=1,
+    )
+
+
+class VertexRanker(proto.Message):
+    r"""Defines a ranker using the Vertex AI ranking service.
+    See
+    <https://cloud.google.com/generative-ai-app-builder/docs/ranking>
+    for details.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        text_record_spec (google.cloud.vectorsearch_v1.types.VertexRanker.TextRecordSpec):
+            The record spec for text search.
+
+            This field is a member of `oneof`_ ``record_spec``.
+        model (str):
+            Required. The model used for ranking documents. The list of
+            available models is described in
+            https://docs.cloud.google.com/generative-ai-app-builder/docs/ranking#models.
+            Currently, only ``semantic-ranker-fast@latest`` is
+            supported.
+        top_n (int):
+            Required. The number of documents to be
+            processed for ranking.
+    """
+
+    class TextRecordSpec(proto.Message):
+        r"""The record spec for text search.
+
+        Attributes:
+            query (str):
+                Required. The query against which the records
+                are ranked and scored.
+            title_template (str):
+                Optional. The template used to generate the
+                record's title.
+            content_template (str):
+                Optional. The template used to generate the
+                record's content.
+        """
+
+        query: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        title_template: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
+        content_template: str = proto.Field(
+            proto.STRING,
+            number=3,
+        )
+
+    text_record_spec: TextRecordSpec = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        oneof="record_spec",
+        message=TextRecordSpec,
+    )
+    model: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+    top_n: int = proto.Field(
+        proto.INT32,
+        number=5,
     )
 
 

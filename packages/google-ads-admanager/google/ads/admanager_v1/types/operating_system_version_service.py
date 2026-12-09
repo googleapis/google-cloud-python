@@ -69,17 +69,26 @@ class ListOperatingSystemVersionsRequest(proto.Message):
             ``ListOperatingSystemVersions`` must match the call that
             provided the page token.
         filter (str):
-            Optional. Expression to filter the response.
-            See syntax details at
+            Optional. Expression to filter the response. See syntax
+            details at
             https://developers.google.com/ad-manager/api/beta/filters
 
-            <b>Filterable fields:</b>
-            <ul style="list-style-type:none">
-              <li><code>majorVersion</code></li>
-              <li><code>microVersion</code></li>
-              <li><code>minorVersion</code></li>
-              <li><code>name</code></li>
-            </ul>
+            Syntax summary: double-quoted ``"..."`` (never ``'...'``)
+            strings and RFC 3339 timestamps, full resource names on
+            reference fields (for example,
+            ``order = "networks/123/orders/456"``, not ``*Id`` or bare
+            IDs), prefix or suffix ``*`` wildcards with ``=``
+            (``displayName = "foo*"``), ``:`` for substring or
+            repeated-field matching, unquoted enums and booleans,
+            uppercase ``AND``/``OR``/``NOT``, and standalone
+            ``IN(field, SET(v1, v2))`` (not ``field IN (...)``).
+
+            **Filterable fields:**
+
+            - ``majorVersion``
+            - ``microVersion``
+            - ``minorVersion``
+            - ``name``
         order_by (str):
             Optional. Expression to specify sorting
             order. See syntax details at

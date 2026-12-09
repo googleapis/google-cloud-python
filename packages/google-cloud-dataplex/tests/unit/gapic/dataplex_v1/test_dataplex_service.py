@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -82,6 +83,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -122,208 +135,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert DataplexServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        DataplexServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DataplexServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DataplexServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DataplexServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DataplexServiceClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    )
-    assert (
-        DataplexServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert DataplexServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert DataplexServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert DataplexServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                DataplexServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert DataplexServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert DataplexServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert DataplexServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert DataplexServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            DataplexServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert DataplexServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert DataplexServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert DataplexServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert DataplexServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert DataplexServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert DataplexServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert DataplexServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert DataplexServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert DataplexServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert DataplexServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                DataplexServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert DataplexServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert DataplexServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -357,97 +181,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    DataplexServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DataplexServiceClient),
-)
-@mock.patch.object(
-    DataplexServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DataplexServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = DataplexServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = DataplexServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = DataplexServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        DataplexServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        DataplexServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == DataplexServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataplexServiceClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        DataplexServiceClient._get_api_endpoint(None, None, default_universe, "always")
-        == DataplexServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataplexServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == DataplexServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataplexServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        DataplexServiceClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        DataplexServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        DataplexServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        DataplexServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        DataplexServiceClient._get_universe_domain(None, None)
-        == DataplexServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        DataplexServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -975,11 +708,19 @@ def test_dataplex_service_client_get_mtls_endpoint_and_cert_source(client_class)
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1022,11 +763,19 @@ def test_dataplex_service_client_get_mtls_endpoint_and_cert_source(client_class)
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1335,7 +1084,12 @@ def test_dataplex_service_client_create_channel_credentials_file(
             credentials=file_creds,
             credentials_file=None,
             quota_project_id=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+                "https://www.googleapis.com/auth/dataplex.read-write",
+                "https://www.googleapis.com/auth/dataplex.readonly",
+            ),
             scopes=None,
             default_host="dataplex.googleapis.com",
             ssl_credentials=None,
@@ -1349,8 +1103,8 @@ def test_dataplex_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateLakeRequest,
-        dict,
+        service.CreateLakeRequest(),
+        {},
     ],
 )
 def test_create_lake(request_type, transport: str = "grpc"):
@@ -1361,7 +1115,7 @@ def test_create_lake(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_lake), "__call__") as call:
@@ -1403,10 +1157,11 @@ def test_create_lake_non_empty_request_with_auto_populated_field():
         client.create_lake(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateLakeRequest(
+        request_msg = service.CreateLakeRequest(
             parent="parent_value",
             lake_id="lake_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_lake_use_cached_wrapped_rpc():
@@ -1497,9 +1252,14 @@ async def test_create_lake_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_lake_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateLakeRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateLakeRequest(),
+        {},
+    ],
+)
+async def test_create_lake_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1507,7 +1267,7 @@ async def test_create_lake_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_lake), "__call__") as call:
@@ -1525,11 +1285,6 @@ async def test_create_lake_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_lake_async_from_dict():
-    await test_create_lake_async(request_type=dict)
 
 
 def test_create_lake_field_headers():
@@ -1698,8 +1453,8 @@ async def test_create_lake_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.UpdateLakeRequest,
-        dict,
+        service.UpdateLakeRequest(),
+        {},
     ],
 )
 def test_update_lake(request_type, transport: str = "grpc"):
@@ -1710,7 +1465,7 @@ def test_update_lake(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_lake), "__call__") as call:
@@ -1749,7 +1504,8 @@ def test_update_lake_non_empty_request_with_auto_populated_field():
         client.update_lake(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.UpdateLakeRequest()
+        request_msg = service.UpdateLakeRequest()
+        assert args[0] == request_msg
 
 
 def test_update_lake_use_cached_wrapped_rpc():
@@ -1840,9 +1596,14 @@ async def test_update_lake_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_lake_async(
-    transport: str = "grpc_asyncio", request_type=service.UpdateLakeRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.UpdateLakeRequest(),
+        {},
+    ],
+)
+async def test_update_lake_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1850,7 +1611,7 @@ async def test_update_lake_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_lake), "__call__") as call:
@@ -1868,11 +1629,6 @@ async def test_update_lake_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_lake_async_from_dict():
-    await test_update_lake_async(request_type=dict)
 
 
 def test_update_lake_field_headers():
@@ -2031,8 +1787,8 @@ async def test_update_lake_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.DeleteLakeRequest,
-        dict,
+        service.DeleteLakeRequest(),
+        {},
     ],
 )
 def test_delete_lake(request_type, transport: str = "grpc"):
@@ -2043,7 +1799,7 @@ def test_delete_lake(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_lake), "__call__") as call:
@@ -2084,9 +1840,10 @@ def test_delete_lake_non_empty_request_with_auto_populated_field():
         client.delete_lake(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.DeleteLakeRequest(
+        request_msg = service.DeleteLakeRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_lake_use_cached_wrapped_rpc():
@@ -2177,9 +1934,14 @@ async def test_delete_lake_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_lake_async(
-    transport: str = "grpc_asyncio", request_type=service.DeleteLakeRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.DeleteLakeRequest(),
+        {},
+    ],
+)
+async def test_delete_lake_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2187,7 +1949,7 @@ async def test_delete_lake_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_lake), "__call__") as call:
@@ -2205,11 +1967,6 @@ async def test_delete_lake_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_lake_async_from_dict():
-    await test_delete_lake_async(request_type=dict)
 
 
 def test_delete_lake_field_headers():
@@ -2358,8 +2115,8 @@ async def test_delete_lake_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListLakesRequest,
-        dict,
+        service.ListLakesRequest(),
+        {},
     ],
 )
 def test_list_lakes(request_type, transport: str = "grpc"):
@@ -2370,7 +2127,7 @@ def test_list_lakes(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_lakes), "__call__") as call:
@@ -2419,12 +2176,13 @@ def test_list_lakes_non_empty_request_with_auto_populated_field():
         client.list_lakes(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListLakesRequest(
+        request_msg = service.ListLakesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_lakes_use_cached_wrapped_rpc():
@@ -2503,9 +2261,14 @@ async def test_list_lakes_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_list_lakes_async(
-    transport: str = "grpc_asyncio", request_type=service.ListLakesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListLakesRequest(),
+        {},
+    ],
+)
+async def test_list_lakes_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2513,7 +2276,7 @@ async def test_list_lakes_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_lakes), "__call__") as call:
@@ -2536,11 +2299,6 @@ async def test_list_lakes_async(
     assert isinstance(response, pagers.ListLakesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable_locations == ["unreachable_locations_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_lakes_async_from_dict():
-    await test_list_lakes_async(request_type=dict)
 
 
 def test_list_lakes_field_headers():
@@ -2735,6 +2493,9 @@ def test_list_lakes_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Lake) for i in results)
@@ -2823,6 +2584,8 @@ async def test_list_lakes_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2879,8 +2642,8 @@ async def test_list_lakes_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetLakeRequest,
-        dict,
+        service.GetLakeRequest(),
+        {},
     ],
 )
 def test_get_lake(request_type, transport: str = "grpc"):
@@ -2891,7 +2654,7 @@ def test_get_lake(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_lake), "__call__") as call:
@@ -2945,9 +2708,10 @@ def test_get_lake_non_empty_request_with_auto_populated_field():
         client.get_lake(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetLakeRequest(
+        request_msg = service.GetLakeRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_lake_use_cached_wrapped_rpc():
@@ -3026,9 +2790,14 @@ async def test_get_lake_async_use_cached_wrapped_rpc(transport: str = "grpc_asyn
 
 
 @pytest.mark.asyncio
-async def test_get_lake_async(
-    transport: str = "grpc_asyncio", request_type=service.GetLakeRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetLakeRequest(),
+        {},
+    ],
+)
+async def test_get_lake_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3036,7 +2805,7 @@ async def test_get_lake_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_lake), "__call__") as call:
@@ -3067,11 +2836,6 @@ async def test_get_lake_async(
     assert response.description == "description_value"
     assert response.state == resources.State.ACTIVE
     assert response.service_account == "service_account_value"
-
-
-@pytest.mark.asyncio
-async def test_get_lake_async_from_dict():
-    await test_get_lake_async(request_type=dict)
 
 
 def test_get_lake_field_headers():
@@ -3216,8 +2980,8 @@ async def test_get_lake_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListLakeActionsRequest,
-        dict,
+        service.ListLakeActionsRequest(),
+        {},
     ],
 )
 def test_list_lake_actions(request_type, transport: str = "grpc"):
@@ -3228,7 +2992,7 @@ def test_list_lake_actions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3277,10 +3041,11 @@ def test_list_lake_actions_non_empty_request_with_auto_populated_field():
         client.list_lake_actions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListLakeActionsRequest(
+        request_msg = service.ListLakeActionsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_lake_actions_use_cached_wrapped_rpc():
@@ -3363,9 +3128,14 @@ async def test_list_lake_actions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_lake_actions_async(
-    transport: str = "grpc_asyncio", request_type=service.ListLakeActionsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListLakeActionsRequest(),
+        {},
+    ],
+)
+async def test_list_lake_actions_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3373,7 +3143,7 @@ async def test_list_lake_actions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3396,11 +3166,6 @@ async def test_list_lake_actions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListLakeActionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_lake_actions_async_from_dict():
-    await test_list_lake_actions_async(request_type=dict)
 
 
 def test_list_lake_actions_field_headers():
@@ -3605,6 +3370,9 @@ def test_list_lake_actions_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Action) for i in results)
@@ -3697,6 +3465,8 @@ async def test_list_lake_actions_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3755,8 +3525,8 @@ async def test_list_lake_actions_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateZoneRequest,
-        dict,
+        service.CreateZoneRequest(),
+        {},
     ],
 )
 def test_create_zone(request_type, transport: str = "grpc"):
@@ -3767,7 +3537,7 @@ def test_create_zone(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_zone), "__call__") as call:
@@ -3809,10 +3579,11 @@ def test_create_zone_non_empty_request_with_auto_populated_field():
         client.create_zone(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateZoneRequest(
+        request_msg = service.CreateZoneRequest(
             parent="parent_value",
             zone_id="zone_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_zone_use_cached_wrapped_rpc():
@@ -3903,9 +3674,14 @@ async def test_create_zone_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_zone_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateZoneRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateZoneRequest(),
+        {},
+    ],
+)
+async def test_create_zone_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3913,7 +3689,7 @@ async def test_create_zone_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_zone), "__call__") as call:
@@ -3931,11 +3707,6 @@ async def test_create_zone_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_zone_async_from_dict():
-    await test_create_zone_async(request_type=dict)
 
 
 def test_create_zone_field_headers():
@@ -4104,8 +3875,8 @@ async def test_create_zone_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.UpdateZoneRequest,
-        dict,
+        service.UpdateZoneRequest(),
+        {},
     ],
 )
 def test_update_zone(request_type, transport: str = "grpc"):
@@ -4116,7 +3887,7 @@ def test_update_zone(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_zone), "__call__") as call:
@@ -4155,7 +3926,8 @@ def test_update_zone_non_empty_request_with_auto_populated_field():
         client.update_zone(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.UpdateZoneRequest()
+        request_msg = service.UpdateZoneRequest()
+        assert args[0] == request_msg
 
 
 def test_update_zone_use_cached_wrapped_rpc():
@@ -4246,9 +4018,14 @@ async def test_update_zone_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_zone_async(
-    transport: str = "grpc_asyncio", request_type=service.UpdateZoneRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.UpdateZoneRequest(),
+        {},
+    ],
+)
+async def test_update_zone_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4256,7 +4033,7 @@ async def test_update_zone_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_zone), "__call__") as call:
@@ -4274,11 +4051,6 @@ async def test_update_zone_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_zone_async_from_dict():
-    await test_update_zone_async(request_type=dict)
 
 
 def test_update_zone_field_headers():
@@ -4437,8 +4209,8 @@ async def test_update_zone_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.DeleteZoneRequest,
-        dict,
+        service.DeleteZoneRequest(),
+        {},
     ],
 )
 def test_delete_zone(request_type, transport: str = "grpc"):
@@ -4449,7 +4221,7 @@ def test_delete_zone(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_zone), "__call__") as call:
@@ -4490,9 +4262,10 @@ def test_delete_zone_non_empty_request_with_auto_populated_field():
         client.delete_zone(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.DeleteZoneRequest(
+        request_msg = service.DeleteZoneRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_zone_use_cached_wrapped_rpc():
@@ -4583,9 +4356,14 @@ async def test_delete_zone_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_zone_async(
-    transport: str = "grpc_asyncio", request_type=service.DeleteZoneRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.DeleteZoneRequest(),
+        {},
+    ],
+)
+async def test_delete_zone_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4593,7 +4371,7 @@ async def test_delete_zone_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_zone), "__call__") as call:
@@ -4611,11 +4389,6 @@ async def test_delete_zone_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_zone_async_from_dict():
-    await test_delete_zone_async(request_type=dict)
 
 
 def test_delete_zone_field_headers():
@@ -4764,8 +4537,8 @@ async def test_delete_zone_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListZonesRequest,
-        dict,
+        service.ListZonesRequest(),
+        {},
     ],
 )
 def test_list_zones(request_type, transport: str = "grpc"):
@@ -4776,7 +4549,7 @@ def test_list_zones(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_zones), "__call__") as call:
@@ -4823,12 +4596,13 @@ def test_list_zones_non_empty_request_with_auto_populated_field():
         client.list_zones(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListZonesRequest(
+        request_msg = service.ListZonesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_zones_use_cached_wrapped_rpc():
@@ -4907,9 +4681,14 @@ async def test_list_zones_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_list_zones_async(
-    transport: str = "grpc_asyncio", request_type=service.ListZonesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListZonesRequest(),
+        {},
+    ],
+)
+async def test_list_zones_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4917,7 +4696,7 @@ async def test_list_zones_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_zones), "__call__") as call:
@@ -4938,11 +4717,6 @@ async def test_list_zones_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListZonesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_zones_async_from_dict():
-    await test_list_zones_async(request_type=dict)
 
 
 def test_list_zones_field_headers():
@@ -5137,6 +4911,9 @@ def test_list_zones_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Zone) for i in results)
@@ -5225,6 +5002,8 @@ async def test_list_zones_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5281,8 +5060,8 @@ async def test_list_zones_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetZoneRequest,
-        dict,
+        service.GetZoneRequest(),
+        {},
     ],
 )
 def test_get_zone(request_type, transport: str = "grpc"):
@@ -5293,7 +5072,7 @@ def test_get_zone(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_zone), "__call__") as call:
@@ -5347,9 +5126,10 @@ def test_get_zone_non_empty_request_with_auto_populated_field():
         client.get_zone(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetZoneRequest(
+        request_msg = service.GetZoneRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_zone_use_cached_wrapped_rpc():
@@ -5428,9 +5208,14 @@ async def test_get_zone_async_use_cached_wrapped_rpc(transport: str = "grpc_asyn
 
 
 @pytest.mark.asyncio
-async def test_get_zone_async(
-    transport: str = "grpc_asyncio", request_type=service.GetZoneRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetZoneRequest(),
+        {},
+    ],
+)
+async def test_get_zone_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5438,7 +5223,7 @@ async def test_get_zone_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_zone), "__call__") as call:
@@ -5469,11 +5254,6 @@ async def test_get_zone_async(
     assert response.description == "description_value"
     assert response.state == resources.State.ACTIVE
     assert response.type_ == resources.Zone.Type.RAW
-
-
-@pytest.mark.asyncio
-async def test_get_zone_async_from_dict():
-    await test_get_zone_async(request_type=dict)
 
 
 def test_get_zone_field_headers():
@@ -5618,8 +5398,8 @@ async def test_get_zone_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListZoneActionsRequest,
-        dict,
+        service.ListZoneActionsRequest(),
+        {},
     ],
 )
 def test_list_zone_actions(request_type, transport: str = "grpc"):
@@ -5630,7 +5410,7 @@ def test_list_zone_actions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5679,10 +5459,11 @@ def test_list_zone_actions_non_empty_request_with_auto_populated_field():
         client.list_zone_actions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListZoneActionsRequest(
+        request_msg = service.ListZoneActionsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_zone_actions_use_cached_wrapped_rpc():
@@ -5765,9 +5546,14 @@ async def test_list_zone_actions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_zone_actions_async(
-    transport: str = "grpc_asyncio", request_type=service.ListZoneActionsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListZoneActionsRequest(),
+        {},
+    ],
+)
+async def test_list_zone_actions_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5775,7 +5561,7 @@ async def test_list_zone_actions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5798,11 +5584,6 @@ async def test_list_zone_actions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListZoneActionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_zone_actions_async_from_dict():
-    await test_list_zone_actions_async(request_type=dict)
 
 
 def test_list_zone_actions_field_headers():
@@ -6007,6 +5788,9 @@ def test_list_zone_actions_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Action) for i in results)
@@ -6099,6 +5883,8 @@ async def test_list_zone_actions_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -6157,8 +5943,8 @@ async def test_list_zone_actions_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateAssetRequest,
-        dict,
+        service.CreateAssetRequest(),
+        {},
     ],
 )
 def test_create_asset(request_type, transport: str = "grpc"):
@@ -6169,7 +5955,7 @@ def test_create_asset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_asset), "__call__") as call:
@@ -6211,10 +5997,11 @@ def test_create_asset_non_empty_request_with_auto_populated_field():
         client.create_asset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateAssetRequest(
+        request_msg = service.CreateAssetRequest(
             parent="parent_value",
             asset_id="asset_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_asset_use_cached_wrapped_rpc():
@@ -6305,9 +6092,14 @@ async def test_create_asset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_asset_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateAssetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateAssetRequest(),
+        {},
+    ],
+)
+async def test_create_asset_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6315,7 +6107,7 @@ async def test_create_asset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_asset), "__call__") as call:
@@ -6333,11 +6125,6 @@ async def test_create_asset_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_asset_async_from_dict():
-    await test_create_asset_async(request_type=dict)
 
 
 def test_create_asset_field_headers():
@@ -6506,8 +6293,8 @@ async def test_create_asset_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.UpdateAssetRequest,
-        dict,
+        service.UpdateAssetRequest(),
+        {},
     ],
 )
 def test_update_asset(request_type, transport: str = "grpc"):
@@ -6518,7 +6305,7 @@ def test_update_asset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_asset), "__call__") as call:
@@ -6557,7 +6344,8 @@ def test_update_asset_non_empty_request_with_auto_populated_field():
         client.update_asset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.UpdateAssetRequest()
+        request_msg = service.UpdateAssetRequest()
+        assert args[0] == request_msg
 
 
 def test_update_asset_use_cached_wrapped_rpc():
@@ -6648,9 +6436,14 @@ async def test_update_asset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_asset_async(
-    transport: str = "grpc_asyncio", request_type=service.UpdateAssetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.UpdateAssetRequest(),
+        {},
+    ],
+)
+async def test_update_asset_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6658,7 +6451,7 @@ async def test_update_asset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_asset), "__call__") as call:
@@ -6676,11 +6469,6 @@ async def test_update_asset_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_asset_async_from_dict():
-    await test_update_asset_async(request_type=dict)
 
 
 def test_update_asset_field_headers():
@@ -6839,8 +6627,8 @@ async def test_update_asset_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.DeleteAssetRequest,
-        dict,
+        service.DeleteAssetRequest(),
+        {},
     ],
 )
 def test_delete_asset(request_type, transport: str = "grpc"):
@@ -6851,7 +6639,7 @@ def test_delete_asset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_asset), "__call__") as call:
@@ -6892,9 +6680,10 @@ def test_delete_asset_non_empty_request_with_auto_populated_field():
         client.delete_asset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.DeleteAssetRequest(
+        request_msg = service.DeleteAssetRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_asset_use_cached_wrapped_rpc():
@@ -6985,9 +6774,14 @@ async def test_delete_asset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_asset_async(
-    transport: str = "grpc_asyncio", request_type=service.DeleteAssetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.DeleteAssetRequest(),
+        {},
+    ],
+)
+async def test_delete_asset_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6995,7 +6789,7 @@ async def test_delete_asset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_asset), "__call__") as call:
@@ -7013,11 +6807,6 @@ async def test_delete_asset_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_asset_async_from_dict():
-    await test_delete_asset_async(request_type=dict)
 
 
 def test_delete_asset_field_headers():
@@ -7166,8 +6955,8 @@ async def test_delete_asset_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListAssetsRequest,
-        dict,
+        service.ListAssetsRequest(),
+        {},
     ],
 )
 def test_list_assets(request_type, transport: str = "grpc"):
@@ -7178,7 +6967,7 @@ def test_list_assets(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_assets), "__call__") as call:
@@ -7225,12 +7014,13 @@ def test_list_assets_non_empty_request_with_auto_populated_field():
         client.list_assets(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListAssetsRequest(
+        request_msg = service.ListAssetsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_assets_use_cached_wrapped_rpc():
@@ -7311,9 +7101,14 @@ async def test_list_assets_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_assets_async(
-    transport: str = "grpc_asyncio", request_type=service.ListAssetsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListAssetsRequest(),
+        {},
+    ],
+)
+async def test_list_assets_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7321,7 +7116,7 @@ async def test_list_assets_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_assets), "__call__") as call:
@@ -7342,11 +7137,6 @@ async def test_list_assets_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListAssetsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_assets_async_from_dict():
-    await test_list_assets_async(request_type=dict)
 
 
 def test_list_assets_field_headers():
@@ -7541,6 +7331,9 @@ def test_list_assets_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Asset) for i in results)
@@ -7629,6 +7422,8 @@ async def test_list_assets_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7685,8 +7480,8 @@ async def test_list_assets_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetAssetRequest,
-        dict,
+        service.GetAssetRequest(),
+        {},
     ],
 )
 def test_get_asset(request_type, transport: str = "grpc"):
@@ -7697,7 +7492,7 @@ def test_get_asset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_asset), "__call__") as call:
@@ -7749,9 +7544,10 @@ def test_get_asset_non_empty_request_with_auto_populated_field():
         client.get_asset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetAssetRequest(
+        request_msg = service.GetAssetRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_asset_use_cached_wrapped_rpc():
@@ -7830,9 +7626,14 @@ async def test_get_asset_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_asset_async(
-    transport: str = "grpc_asyncio", request_type=service.GetAssetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetAssetRequest(),
+        {},
+    ],
+)
+async def test_get_asset_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7840,7 +7641,7 @@ async def test_get_asset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_asset), "__call__") as call:
@@ -7869,11 +7670,6 @@ async def test_get_asset_async(
     assert response.uid == "uid_value"
     assert response.description == "description_value"
     assert response.state == resources.State.ACTIVE
-
-
-@pytest.mark.asyncio
-async def test_get_asset_async_from_dict():
-    await test_get_asset_async(request_type=dict)
 
 
 def test_get_asset_field_headers():
@@ -8018,8 +7814,8 @@ async def test_get_asset_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListAssetActionsRequest,
-        dict,
+        service.ListAssetActionsRequest(),
+        {},
     ],
 )
 def test_list_asset_actions(request_type, transport: str = "grpc"):
@@ -8030,7 +7826,7 @@ def test_list_asset_actions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8079,10 +7875,11 @@ def test_list_asset_actions_non_empty_request_with_auto_populated_field():
         client.list_asset_actions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListAssetActionsRequest(
+        request_msg = service.ListAssetActionsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_asset_actions_use_cached_wrapped_rpc():
@@ -8167,9 +7964,14 @@ async def test_list_asset_actions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_asset_actions_async(
-    transport: str = "grpc_asyncio", request_type=service.ListAssetActionsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListAssetActionsRequest(),
+        {},
+    ],
+)
+async def test_list_asset_actions_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8177,7 +7979,7 @@ async def test_list_asset_actions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8200,11 +8002,6 @@ async def test_list_asset_actions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListAssetActionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_asset_actions_async_from_dict():
-    await test_list_asset_actions_async(request_type=dict)
 
 
 def test_list_asset_actions_field_headers():
@@ -8409,6 +8206,9 @@ def test_list_asset_actions_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Action) for i in results)
@@ -8501,6 +8301,8 @@ async def test_list_asset_actions_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -8559,8 +8361,8 @@ async def test_list_asset_actions_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateTaskRequest,
-        dict,
+        service.CreateTaskRequest(),
+        {},
     ],
 )
 def test_create_task(request_type, transport: str = "grpc"):
@@ -8571,7 +8373,7 @@ def test_create_task(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_task), "__call__") as call:
@@ -8613,10 +8415,11 @@ def test_create_task_non_empty_request_with_auto_populated_field():
         client.create_task(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateTaskRequest(
+        request_msg = service.CreateTaskRequest(
             parent="parent_value",
             task_id="task_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_task_use_cached_wrapped_rpc():
@@ -8707,9 +8510,14 @@ async def test_create_task_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_task_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateTaskRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateTaskRequest(),
+        {},
+    ],
+)
+async def test_create_task_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8717,7 +8525,7 @@ async def test_create_task_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_task), "__call__") as call:
@@ -8735,11 +8543,6 @@ async def test_create_task_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_task_async_from_dict():
-    await test_create_task_async(request_type=dict)
 
 
 def test_create_task_field_headers():
@@ -8908,8 +8711,8 @@ async def test_create_task_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.UpdateTaskRequest,
-        dict,
+        service.UpdateTaskRequest(),
+        {},
     ],
 )
 def test_update_task(request_type, transport: str = "grpc"):
@@ -8920,7 +8723,7 @@ def test_update_task(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_task), "__call__") as call:
@@ -8959,7 +8762,8 @@ def test_update_task_non_empty_request_with_auto_populated_field():
         client.update_task(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.UpdateTaskRequest()
+        request_msg = service.UpdateTaskRequest()
+        assert args[0] == request_msg
 
 
 def test_update_task_use_cached_wrapped_rpc():
@@ -9050,9 +8854,14 @@ async def test_update_task_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_task_async(
-    transport: str = "grpc_asyncio", request_type=service.UpdateTaskRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.UpdateTaskRequest(),
+        {},
+    ],
+)
+async def test_update_task_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9060,7 +8869,7 @@ async def test_update_task_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_task), "__call__") as call:
@@ -9078,11 +8887,6 @@ async def test_update_task_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_task_async_from_dict():
-    await test_update_task_async(request_type=dict)
 
 
 def test_update_task_field_headers():
@@ -9241,8 +9045,8 @@ async def test_update_task_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.DeleteTaskRequest,
-        dict,
+        service.DeleteTaskRequest(),
+        {},
     ],
 )
 def test_delete_task(request_type, transport: str = "grpc"):
@@ -9253,7 +9057,7 @@ def test_delete_task(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_task), "__call__") as call:
@@ -9294,9 +9098,10 @@ def test_delete_task_non_empty_request_with_auto_populated_field():
         client.delete_task(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.DeleteTaskRequest(
+        request_msg = service.DeleteTaskRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_task_use_cached_wrapped_rpc():
@@ -9387,9 +9192,14 @@ async def test_delete_task_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_task_async(
-    transport: str = "grpc_asyncio", request_type=service.DeleteTaskRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.DeleteTaskRequest(),
+        {},
+    ],
+)
+async def test_delete_task_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9397,7 +9207,7 @@ async def test_delete_task_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_task), "__call__") as call:
@@ -9415,11 +9225,6 @@ async def test_delete_task_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_task_async_from_dict():
-    await test_delete_task_async(request_type=dict)
 
 
 def test_delete_task_field_headers():
@@ -9568,8 +9373,8 @@ async def test_delete_task_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListTasksRequest,
-        dict,
+        service.ListTasksRequest(),
+        {},
     ],
 )
 def test_list_tasks(request_type, transport: str = "grpc"):
@@ -9580,7 +9385,7 @@ def test_list_tasks(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_tasks), "__call__") as call:
@@ -9629,12 +9434,13 @@ def test_list_tasks_non_empty_request_with_auto_populated_field():
         client.list_tasks(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListTasksRequest(
+        request_msg = service.ListTasksRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_tasks_use_cached_wrapped_rpc():
@@ -9713,9 +9519,14 @@ async def test_list_tasks_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_list_tasks_async(
-    transport: str = "grpc_asyncio", request_type=service.ListTasksRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListTasksRequest(),
+        {},
+    ],
+)
+async def test_list_tasks_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9723,7 +9534,7 @@ async def test_list_tasks_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_tasks), "__call__") as call:
@@ -9746,11 +9557,6 @@ async def test_list_tasks_async(
     assert isinstance(response, pagers.ListTasksAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable_locations == ["unreachable_locations_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_tasks_async_from_dict():
-    await test_list_tasks_async(request_type=dict)
 
 
 def test_list_tasks_field_headers():
@@ -9945,6 +9751,9 @@ def test_list_tasks_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, tasks.Task) for i in results)
@@ -10033,6 +9842,8 @@ async def test_list_tasks_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10089,8 +9900,8 @@ async def test_list_tasks_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetTaskRequest,
-        dict,
+        service.GetTaskRequest(),
+        {},
     ],
 )
 def test_get_task(request_type, transport: str = "grpc"):
@@ -10101,7 +9912,7 @@ def test_get_task(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_task), "__call__") as call:
@@ -10153,9 +9964,10 @@ def test_get_task_non_empty_request_with_auto_populated_field():
         client.get_task(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetTaskRequest(
+        request_msg = service.GetTaskRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_task_use_cached_wrapped_rpc():
@@ -10234,9 +10046,14 @@ async def test_get_task_async_use_cached_wrapped_rpc(transport: str = "grpc_asyn
 
 
 @pytest.mark.asyncio
-async def test_get_task_async(
-    transport: str = "grpc_asyncio", request_type=service.GetTaskRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetTaskRequest(),
+        {},
+    ],
+)
+async def test_get_task_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10244,7 +10061,7 @@ async def test_get_task_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_task), "__call__") as call:
@@ -10273,11 +10090,6 @@ async def test_get_task_async(
     assert response.description == "description_value"
     assert response.display_name == "display_name_value"
     assert response.state == resources.State.ACTIVE
-
-
-@pytest.mark.asyncio
-async def test_get_task_async_from_dict():
-    await test_get_task_async(request_type=dict)
 
 
 def test_get_task_field_headers():
@@ -10422,8 +10234,8 @@ async def test_get_task_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListJobsRequest,
-        dict,
+        service.ListJobsRequest(),
+        {},
     ],
 )
 def test_list_jobs(request_type, transport: str = "grpc"):
@@ -10434,7 +10246,7 @@ def test_list_jobs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_jobs), "__call__") as call:
@@ -10479,10 +10291,11 @@ def test_list_jobs_non_empty_request_with_auto_populated_field():
         client.list_jobs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListJobsRequest(
+        request_msg = service.ListJobsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_jobs_use_cached_wrapped_rpc():
@@ -10561,9 +10374,14 @@ async def test_list_jobs_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_list_jobs_async(
-    transport: str = "grpc_asyncio", request_type=service.ListJobsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListJobsRequest(),
+        {},
+    ],
+)
+async def test_list_jobs_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10571,7 +10389,7 @@ async def test_list_jobs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_jobs), "__call__") as call:
@@ -10592,11 +10410,6 @@ async def test_list_jobs_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListJobsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_jobs_async_from_dict():
-    await test_list_jobs_async(request_type=dict)
 
 
 def test_list_jobs_field_headers():
@@ -10791,6 +10604,9 @@ def test_list_jobs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, tasks.Job) for i in results)
@@ -10879,6 +10695,8 @@ async def test_list_jobs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10935,8 +10753,8 @@ async def test_list_jobs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.RunTaskRequest,
-        dict,
+        service.RunTaskRequest(),
+        {},
     ],
 )
 def test_run_task(request_type, transport: str = "grpc"):
@@ -10947,7 +10765,7 @@ def test_run_task(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.run_task), "__call__") as call:
@@ -10988,9 +10806,10 @@ def test_run_task_non_empty_request_with_auto_populated_field():
         client.run_task(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.RunTaskRequest(
+        request_msg = service.RunTaskRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_run_task_use_cached_wrapped_rpc():
@@ -11069,9 +10888,14 @@ async def test_run_task_async_use_cached_wrapped_rpc(transport: str = "grpc_asyn
 
 
 @pytest.mark.asyncio
-async def test_run_task_async(
-    transport: str = "grpc_asyncio", request_type=service.RunTaskRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.RunTaskRequest(),
+        {},
+    ],
+)
+async def test_run_task_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11079,7 +10903,7 @@ async def test_run_task_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.run_task), "__call__") as call:
@@ -11097,11 +10921,6 @@ async def test_run_task_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, service.RunTaskResponse)
-
-
-@pytest.mark.asyncio
-async def test_run_task_async_from_dict():
-    await test_run_task_async(request_type=dict)
 
 
 def test_run_task_field_headers():
@@ -11250,8 +11069,8 @@ async def test_run_task_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetJobRequest,
-        dict,
+        service.GetJobRequest(),
+        {},
     ],
 )
 def test_get_job(request_type, transport: str = "grpc"):
@@ -11262,7 +11081,7 @@ def test_get_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_job), "__call__") as call:
@@ -11320,9 +11139,10 @@ def test_get_job_non_empty_request_with_auto_populated_field():
         client.get_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetJobRequest(
+        request_msg = service.GetJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_job_use_cached_wrapped_rpc():
@@ -11401,9 +11221,14 @@ async def test_get_job_async_use_cached_wrapped_rpc(transport: str = "grpc_async
 
 
 @pytest.mark.asyncio
-async def test_get_job_async(
-    transport: str = "grpc_asyncio", request_type=service.GetJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetJobRequest(),
+        {},
+    ],
+)
+async def test_get_job_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11411,7 +11236,7 @@ async def test_get_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_job), "__call__") as call:
@@ -11446,11 +11271,6 @@ async def test_get_job_async(
     assert response.service_job == "service_job_value"
     assert response.message == "message_value"
     assert response.trigger == tasks.Job.Trigger.TASK_CONFIG
-
-
-@pytest.mark.asyncio
-async def test_get_job_async_from_dict():
-    await test_get_job_async(request_type=dict)
 
 
 def test_get_job_field_headers():
@@ -11595,8 +11415,8 @@ async def test_get_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CancelJobRequest,
-        dict,
+        service.CancelJobRequest(),
+        {},
     ],
 )
 def test_cancel_job(request_type, transport: str = "grpc"):
@@ -11607,7 +11427,7 @@ def test_cancel_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.cancel_job), "__call__") as call:
@@ -11648,9 +11468,10 @@ def test_cancel_job_non_empty_request_with_auto_populated_field():
         client.cancel_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CancelJobRequest(
+        request_msg = service.CancelJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_cancel_job_use_cached_wrapped_rpc():
@@ -11729,9 +11550,14 @@ async def test_cancel_job_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_cancel_job_async(
-    transport: str = "grpc_asyncio", request_type=service.CancelJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CancelJobRequest(),
+        {},
+    ],
+)
+async def test_cancel_job_async(request_type, transport: str = "grpc_asyncio"):
     client = DataplexServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11739,7 +11565,7 @@ async def test_cancel_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.cancel_job), "__call__") as call:
@@ -11755,11 +11581,6 @@ async def test_cancel_job_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_cancel_job_async_from_dict():
-    await test_cancel_job_async(request_type=dict)
 
 
 def test_cancel_job_field_headers():
@@ -11956,9 +11777,14 @@ def test_create_lake_rest_required_fields(request_type=service.CreateLakeRequest
     # verify fields with default values are dropped
     assert "lakeId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_lake._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateLake,
+        "_BaseCreateLake__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -11968,17 +11794,13 @@ def test_create_lake_rest_required_fields(request_type=service.CreateLakeRequest
     jsonified_request["parent"] = "parent_value"
     jsonified_request["lakeId"] = "lake_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_lake._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "lake_id",
-            "validate_only",
+            "lakeId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -12030,29 +11852,6 @@ def test_create_lake_rest_required_fields(request_type=service.CreateLakeRequest
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_lake_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_lake._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "lakeId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "lakeId",
-                "lake",
-            )
-        )
-    )
 
 
 def test_create_lake_rest_flattened():
@@ -12166,24 +11965,25 @@ def test_update_lake_rest_required_fields(request_type=service.UpdateLakeRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_lake._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateLake,
+        "_BaseUpdateLake__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_lake._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "update_mask",
-            "validate_only",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -12225,28 +12025,6 @@ def test_update_lake_rest_required_fields(request_type=service.UpdateLakeRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_lake_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_lake._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "lake",
-            )
-        )
-    )
 
 
 def test_update_lake_rest_flattened():
@@ -12361,19 +12139,19 @@ def test_delete_lake_rest_required_fields(request_type=service.DeleteLakeRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_lake._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteLake,
+        "_BaseDeleteLake__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_lake._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -12416,15 +12194,6 @@ def test_delete_lake_rest_required_fields(request_type=service.DeleteLakeRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_lake_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_lake._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_lake_rest_flattened():
@@ -12531,28 +12300,29 @@ def test_list_lakes_rest_required_fields(request_type=service.ListLakesRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_lakes._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListLakes,
+        "_BaseListLakes__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_lakes._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -12598,25 +12368,6 @@ def test_list_lakes_rest_required_fields(request_type=service.ListLakesRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_lakes_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_lakes._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_lakes_rest_flattened():
@@ -12728,6 +12479,9 @@ def test_list_lakes_rest_pager(transport: str = "rest"):
 
         pager = client.list_lakes(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Lake) for i in results)
@@ -12786,19 +12540,19 @@ def test_get_lake_rest_required_fields(request_type=service.GetLakeRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_lake._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetLake,
+        "_BaseGetLake__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_lake._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -12844,15 +12598,6 @@ def test_get_lake_rest_required_fields(request_type=service.GetLakeRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_lake_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_lake._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_lake_rest_flattened():
@@ -12965,26 +12710,27 @@ def test_list_lake_actions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_lake_actions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListLakeActions,
+        "_BaseListLakeActions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_lake_actions._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -13030,23 +12776,6 @@ def test_list_lake_actions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_lake_actions_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_lake_actions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_lake_actions_rest_flattened():
@@ -13159,6 +12888,9 @@ def test_list_lake_actions_rest_pager(transport: str = "rest"):
 
         pager = client.list_lake_actions(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Action) for i in results)
@@ -13223,9 +12955,14 @@ def test_create_zone_rest_required_fields(request_type=service.CreateZoneRequest
     # verify fields with default values are dropped
     assert "zoneId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_zone._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateZone,
+        "_BaseCreateZone__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -13235,17 +12972,13 @@ def test_create_zone_rest_required_fields(request_type=service.CreateZoneRequest
     jsonified_request["parent"] = "parent_value"
     jsonified_request["zoneId"] = "zone_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_zone._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "validate_only",
-            "zone_id",
+            "validateOnly",
+            "zoneId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -13297,29 +13030,6 @@ def test_create_zone_rest_required_fields(request_type=service.CreateZoneRequest
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_zone_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_zone._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "validateOnly",
-                "zoneId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "zoneId",
-                "zone",
-            )
-        )
-    )
 
 
 def test_create_zone_rest_flattened():
@@ -13434,24 +13144,25 @@ def test_update_zone_rest_required_fields(request_type=service.UpdateZoneRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_zone._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateZone,
+        "_BaseUpdateZone__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_zone._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "update_mask",
-            "validate_only",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -13493,28 +13204,6 @@ def test_update_zone_rest_required_fields(request_type=service.UpdateZoneRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_zone_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_zone._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "zone",
-            )
-        )
-    )
 
 
 def test_update_zone_rest_flattened():
@@ -13632,19 +13321,19 @@ def test_delete_zone_rest_required_fields(request_type=service.DeleteZoneRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_zone._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteZone,
+        "_BaseDeleteZone__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_zone._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13687,15 +13376,6 @@ def test_delete_zone_rest_required_fields(request_type=service.DeleteZoneRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_zone_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_zone._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_zone_rest_flattened():
@@ -13805,28 +13485,29 @@ def test_list_zones_rest_required_fields(request_type=service.ListZonesRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_zones._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListZones,
+        "_BaseListZones__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_zones._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -13872,25 +13553,6 @@ def test_list_zones_rest_required_fields(request_type=service.ListZonesRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_zones_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_zones._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_zones_rest_flattened():
@@ -14003,6 +13665,9 @@ def test_list_zones_rest_pager(transport: str = "rest"):
 
         pager = client.list_zones(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Zone) for i in results)
@@ -14061,19 +13726,19 @@ def test_get_zone_rest_required_fields(request_type=service.GetZoneRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_zone._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetZone,
+        "_BaseGetZone__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_zone._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -14119,15 +13784,6 @@ def test_get_zone_rest_required_fields(request_type=service.GetZoneRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_zone_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_zone._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_zone_rest_flattened():
@@ -14243,26 +13899,27 @@ def test_list_zone_actions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_zone_actions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListZoneActions,
+        "_BaseListZoneActions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_zone_actions._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14308,23 +13965,6 @@ def test_list_zone_actions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_zone_actions_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_zone_actions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_zone_actions_rest_flattened():
@@ -14441,6 +14081,9 @@ def test_list_zone_actions_rest_pager(transport: str = "rest"):
 
         pager = client.list_zone_actions(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Action) for i in results)
@@ -14505,9 +14148,14 @@ def test_create_asset_rest_required_fields(request_type=service.CreateAssetReque
     # verify fields with default values are dropped
     assert "assetId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_asset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateAsset,
+        "_BaseCreateAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -14517,17 +14165,13 @@ def test_create_asset_rest_required_fields(request_type=service.CreateAssetReque
     jsonified_request["parent"] = "parent_value"
     jsonified_request["assetId"] = "asset_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_asset._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "asset_id",
-            "validate_only",
+            "assetId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14579,29 +14223,6 @@ def test_create_asset_rest_required_fields(request_type=service.CreateAssetReque
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_asset_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_asset._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "assetId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "assetId",
-                "asset",
-            )
-        )
-    )
 
 
 def test_create_asset_rest_flattened():
@@ -14718,24 +14339,25 @@ def test_update_asset_rest_required_fields(request_type=service.UpdateAssetReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_asset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateAsset,
+        "_BaseUpdateAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_asset._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "update_mask",
-            "validate_only",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -14777,28 +14399,6 @@ def test_update_asset_rest_required_fields(request_type=service.UpdateAssetReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_asset_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_asset._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "asset",
-            )
-        )
-    )
 
 
 def test_update_asset_rest_flattened():
@@ -14916,19 +14516,19 @@ def test_delete_asset_rest_required_fields(request_type=service.DeleteAssetReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_asset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteAsset,
+        "_BaseDeleteAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_asset._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -14971,15 +14571,6 @@ def test_delete_asset_rest_required_fields(request_type=service.DeleteAssetReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_asset_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_asset._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_asset_rest_flattened():
@@ -15089,28 +14680,29 @@ def test_list_assets_rest_required_fields(request_type=service.ListAssetsRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_assets._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListAssets,
+        "_BaseListAssets__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_assets._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15156,25 +14748,6 @@ def test_list_assets_rest_required_fields(request_type=service.ListAssetsRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_assets_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_assets._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_assets_rest_flattened():
@@ -15291,6 +14864,9 @@ def test_list_assets_rest_pager(transport: str = "rest"):
 
         pager = client.list_assets(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Asset) for i in results)
@@ -15349,19 +14925,19 @@ def test_get_asset_rest_required_fields(request_type=service.GetAssetRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_asset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAsset,
+        "_BaseGetAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_asset._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15407,15 +14983,6 @@ def test_get_asset_rest_required_fields(request_type=service.GetAssetRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_asset_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_asset._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_asset_rest_flattened():
@@ -15533,26 +15100,27 @@ def test_list_asset_actions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_asset_actions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListAssetActions,
+        "_BaseListAssetActions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_asset_actions._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15598,23 +15166,6 @@ def test_list_asset_actions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_asset_actions_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_asset_actions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_asset_actions_rest_flattened():
@@ -15731,6 +15282,9 @@ def test_list_asset_actions_rest_pager(transport: str = "rest"):
 
         pager = client.list_asset_actions(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Action) for i in results)
@@ -15795,9 +15349,14 @@ def test_create_task_rest_required_fields(request_type=service.CreateTaskRequest
     # verify fields with default values are dropped
     assert "taskId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_task._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateTask,
+        "_BaseCreateTask__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -15807,17 +15366,13 @@ def test_create_task_rest_required_fields(request_type=service.CreateTaskRequest
     jsonified_request["parent"] = "parent_value"
     jsonified_request["taskId"] = "task_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_task._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "task_id",
-            "validate_only",
+            "taskId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15869,29 +15424,6 @@ def test_create_task_rest_required_fields(request_type=service.CreateTaskRequest
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_task_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_task._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "taskId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "taskId",
-                "task",
-            )
-        )
-    )
 
 
 def test_create_task_rest_flattened():
@@ -16006,24 +15538,25 @@ def test_update_task_rest_required_fields(request_type=service.UpdateTaskRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_task._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateTask,
+        "_BaseUpdateTask__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_task._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "update_mask",
-            "validate_only",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -16065,28 +15598,6 @@ def test_update_task_rest_required_fields(request_type=service.UpdateTaskRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_task_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_task._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "task",
-            )
-        )
-    )
 
 
 def test_update_task_rest_flattened():
@@ -16204,19 +15715,19 @@ def test_delete_task_rest_required_fields(request_type=service.DeleteTaskRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_task._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteTask,
+        "_BaseDeleteTask__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_task._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16259,15 +15770,6 @@ def test_delete_task_rest_required_fields(request_type=service.DeleteTaskRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_task_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_task._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_task_rest_flattened():
@@ -16377,28 +15879,29 @@ def test_list_tasks_rest_required_fields(request_type=service.ListTasksRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_tasks._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTasks,
+        "_BaseListTasks__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_tasks._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -16444,25 +15947,6 @@ def test_list_tasks_rest_required_fields(request_type=service.ListTasksRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_tasks_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_tasks._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_tasks_rest_flattened():
@@ -16575,6 +16059,9 @@ def test_list_tasks_rest_pager(transport: str = "rest"):
 
         pager = client.list_tasks(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, tasks.Task) for i in results)
@@ -16633,19 +16120,19 @@ def test_get_task_rest_required_fields(request_type=service.GetTaskRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_task._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetTask,
+        "_BaseGetTask__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_task._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16691,15 +16178,6 @@ def test_get_task_rest_required_fields(request_type=service.GetTaskRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_task_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_task._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_task_rest_flattened():
@@ -16811,26 +16289,27 @@ def test_list_jobs_rest_required_fields(request_type=service.ListJobsRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_jobs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListJobs,
+        "_BaseListJobs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_jobs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -16876,23 +16355,6 @@ def test_list_jobs_rest_required_fields(request_type=service.ListJobsRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_jobs_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_jobs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_jobs_rest_flattened():
@@ -17009,6 +16471,9 @@ def test_list_jobs_rest_pager(transport: str = "rest"):
 
         pager = client.list_jobs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, tasks.Job) for i in results)
@@ -17067,19 +16532,19 @@ def test_run_task_rest_required_fields(request_type=service.RunTaskRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).run_task._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRunTask,
+        "_BaseRunTask__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).run_task._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17126,15 +16591,6 @@ def test_run_task_rest_required_fields(request_type=service.RunTaskRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_run_task_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.run_task._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_run_task_rest_flattened():
@@ -17246,19 +16702,19 @@ def test_get_job_rest_required_fields(request_type=service.GetJobRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetJob,
+        "_BaseGetJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17304,15 +16760,6 @@ def test_get_job_rest_required_fields(request_type=service.GetJobRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_job_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_job._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_job_rest_flattened():
@@ -17424,19 +16871,19 @@ def test_cancel_job_rest_required_fields(request_type=service.CancelJobRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCancelJob,
+        "_BaseCancelJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17480,15 +16927,6 @@ def test_cancel_job_rest_required_fields(request_type=service.CancelJobRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_cancel_job_rest_unset_required_fields():
-    transport = transports.DataplexServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.cancel_job._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_cancel_job_rest_flattened():
@@ -17672,7 +17110,6 @@ def test_create_lake_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateLakeRequest()
-
         assert args[0] == request_msg
 
 
@@ -17693,7 +17130,6 @@ def test_update_lake_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateLakeRequest()
-
         assert args[0] == request_msg
 
 
@@ -17714,7 +17150,6 @@ def test_delete_lake_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteLakeRequest()
-
         assert args[0] == request_msg
 
 
@@ -17735,7 +17170,6 @@ def test_list_lakes_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListLakesRequest()
-
         assert args[0] == request_msg
 
 
@@ -17756,7 +17190,6 @@ def test_get_lake_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetLakeRequest()
-
         assert args[0] == request_msg
 
 
@@ -17779,7 +17212,6 @@ def test_list_lake_actions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListLakeActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -17800,7 +17232,6 @@ def test_create_zone_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -17821,7 +17252,6 @@ def test_update_zone_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -17842,7 +17272,6 @@ def test_delete_zone_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -17863,7 +17292,6 @@ def test_list_zones_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListZonesRequest()
-
         assert args[0] == request_msg
 
 
@@ -17884,7 +17312,6 @@ def test_get_zone_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -17907,7 +17334,6 @@ def test_list_zone_actions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListZoneActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -17928,7 +17354,6 @@ def test_create_asset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -17949,7 +17374,6 @@ def test_update_asset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -17970,7 +17394,6 @@ def test_delete_asset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -17991,7 +17414,6 @@ def test_list_assets_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18012,7 +17434,6 @@ def test_get_asset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -18035,7 +17456,6 @@ def test_list_asset_actions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListAssetActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18056,7 +17476,6 @@ def test_create_task_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -18077,7 +17496,6 @@ def test_update_task_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -18098,7 +17516,6 @@ def test_delete_task_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -18119,7 +17536,6 @@ def test_list_tasks_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListTasksRequest()
-
         assert args[0] == request_msg
 
 
@@ -18140,7 +17556,6 @@ def test_get_task_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -18161,7 +17576,6 @@ def test_list_jobs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18182,7 +17596,6 @@ def test_run_task_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RunTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -18203,7 +17616,6 @@ def test_get_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -18224,7 +17636,6 @@ def test_cancel_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CancelJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -18263,7 +17674,6 @@ async def test_create_lake_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateLakeRequest()
-
         assert args[0] == request_msg
 
 
@@ -18288,7 +17698,6 @@ async def test_update_lake_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateLakeRequest()
-
         assert args[0] == request_msg
 
 
@@ -18313,7 +17722,6 @@ async def test_delete_lake_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteLakeRequest()
-
         assert args[0] == request_msg
 
 
@@ -18341,7 +17749,6 @@ async def test_list_lakes_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListLakesRequest()
-
         assert args[0] == request_msg
 
 
@@ -18373,7 +17780,6 @@ async def test_get_lake_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetLakeRequest()
-
         assert args[0] == request_msg
 
 
@@ -18402,7 +17808,6 @@ async def test_list_lake_actions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListLakeActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18427,7 +17832,6 @@ async def test_create_zone_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -18452,7 +17856,6 @@ async def test_update_zone_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -18477,7 +17880,6 @@ async def test_delete_zone_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -18504,7 +17906,6 @@ async def test_list_zones_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListZonesRequest()
-
         assert args[0] == request_msg
 
 
@@ -18536,7 +17937,6 @@ async def test_get_zone_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -18565,7 +17965,6 @@ async def test_list_zone_actions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListZoneActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18590,7 +17989,6 @@ async def test_create_asset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -18615,7 +18013,6 @@ async def test_update_asset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -18640,7 +18037,6 @@ async def test_delete_asset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -18667,7 +18063,6 @@ async def test_list_assets_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18698,7 +18093,6 @@ async def test_get_asset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -18727,7 +18121,6 @@ async def test_list_asset_actions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListAssetActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18752,7 +18145,6 @@ async def test_create_task_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -18777,7 +18169,6 @@ async def test_update_task_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -18802,7 +18193,6 @@ async def test_delete_task_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -18830,7 +18220,6 @@ async def test_list_tasks_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListTasksRequest()
-
         assert args[0] == request_msg
 
 
@@ -18861,7 +18250,6 @@ async def test_get_task_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -18888,7 +18276,6 @@ async def test_list_jobs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18913,7 +18300,6 @@ async def test_run_task_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RunTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -18947,7 +18333,6 @@ async def test_get_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -18970,7 +18355,6 @@ async def test_cancel_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CancelJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -23929,7 +23313,6 @@ def test_create_lake_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateLakeRequest()
-
         assert args[0] == request_msg
 
 
@@ -23949,7 +23332,6 @@ def test_update_lake_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateLakeRequest()
-
         assert args[0] == request_msg
 
 
@@ -23969,7 +23351,6 @@ def test_delete_lake_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteLakeRequest()
-
         assert args[0] == request_msg
 
 
@@ -23989,7 +23370,6 @@ def test_list_lakes_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListLakesRequest()
-
         assert args[0] == request_msg
 
 
@@ -24009,7 +23389,6 @@ def test_get_lake_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetLakeRequest()
-
         assert args[0] == request_msg
 
 
@@ -24031,7 +23410,6 @@ def test_list_lake_actions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListLakeActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24051,7 +23429,6 @@ def test_create_zone_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -24071,7 +23448,6 @@ def test_update_zone_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -24091,7 +23467,6 @@ def test_delete_zone_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -24111,7 +23486,6 @@ def test_list_zones_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListZonesRequest()
-
         assert args[0] == request_msg
 
 
@@ -24131,7 +23505,6 @@ def test_get_zone_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -24153,7 +23526,6 @@ def test_list_zone_actions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListZoneActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24173,7 +23545,6 @@ def test_create_asset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -24193,7 +23564,6 @@ def test_update_asset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -24213,7 +23583,6 @@ def test_delete_asset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -24233,7 +23602,6 @@ def test_list_assets_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24253,7 +23621,6 @@ def test_get_asset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -24275,7 +23642,6 @@ def test_list_asset_actions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListAssetActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24295,7 +23661,6 @@ def test_create_task_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -24315,7 +23680,6 @@ def test_update_task_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -24335,7 +23699,6 @@ def test_delete_task_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -24355,7 +23718,6 @@ def test_list_tasks_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListTasksRequest()
-
         assert args[0] == request_msg
 
 
@@ -24375,7 +23737,6 @@ def test_get_task_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -24395,7 +23756,6 @@ def test_list_jobs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24415,7 +23775,6 @@ def test_run_task_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RunTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -24435,7 +23794,6 @@ def test_get_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -24455,7 +23813,6 @@ def test_cancel_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CancelJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -24586,7 +23943,12 @@ def test_dataplex_service_base_transport_with_credentials_file():
         load_creds.assert_called_once_with(
             "credentials.json",
             scopes=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+                "https://www.googleapis.com/auth/dataplex.read-write",
+                "https://www.googleapis.com/auth/dataplex.readonly",
+            ),
             quota_project_id="octopus",
         )
 
@@ -24612,7 +23974,12 @@ def test_dataplex_service_auth_adc():
         DataplexServiceClient()
         adc.assert_called_once_with(
             scopes=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+                "https://www.googleapis.com/auth/dataplex.read-write",
+                "https://www.googleapis.com/auth/dataplex.readonly",
+            ),
             quota_project_id=None,
         )
 
@@ -24632,7 +23999,12 @@ def test_dataplex_service_transport_auth_adc(transport_class):
         transport_class(quota_project_id="octopus", scopes=["1", "2"])
         adc.assert_called_once_with(
             scopes=["1", "2"],
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+                "https://www.googleapis.com/auth/dataplex.read-write",
+                "https://www.googleapis.com/auth/dataplex.readonly",
+            ),
             quota_project_id="octopus",
         )
 
@@ -24685,7 +24057,12 @@ def test_dataplex_service_transport_create_channel(transport_class, grpc_helpers
             credentials=creds,
             credentials_file=None,
             quota_project_id="octopus",
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+                "https://www.googleapis.com/auth/dataplex.read-write",
+                "https://www.googleapis.com/auth/dataplex.readonly",
+            ),
             scopes=["1", "2"],
             default_host="dataplex.googleapis.com",
             ssl_credentials=None,

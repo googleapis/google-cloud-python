@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -81,6 +82,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -121,238 +134,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert DataprocMetastoreFederationClient._get_default_mtls_endpoint(None) is None
-    assert (
-        DataprocMetastoreFederationClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DataprocMetastoreFederationClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DataprocMetastoreFederationClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DataprocMetastoreFederationClient._get_default_mtls_endpoint(
-            sandbox_mtls_endpoint
-        )
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DataprocMetastoreFederationClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        DataprocMetastoreFederationClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert DataprocMetastoreFederationClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert DataprocMetastoreFederationClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert DataprocMetastoreFederationClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                DataprocMetastoreFederationClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert DataprocMetastoreFederationClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert DataprocMetastoreFederationClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert DataprocMetastoreFederationClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert DataprocMetastoreFederationClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            DataprocMetastoreFederationClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert DataprocMetastoreFederationClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert (
-                DataprocMetastoreFederationClient._use_client_cert_effective() is True
-            )
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert (
-                DataprocMetastoreFederationClient._use_client_cert_effective() is False
-            )
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert (
-                DataprocMetastoreFederationClient._use_client_cert_effective() is True
-            )
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert (
-                DataprocMetastoreFederationClient._use_client_cert_effective() is False
-            )
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert (
-                DataprocMetastoreFederationClient._use_client_cert_effective() is True
-            )
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert (
-                DataprocMetastoreFederationClient._use_client_cert_effective() is False
-            )
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert (
-                DataprocMetastoreFederationClient._use_client_cert_effective() is True
-            )
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert (
-                DataprocMetastoreFederationClient._use_client_cert_effective() is False
-            )
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert (
-                DataprocMetastoreFederationClient._use_client_cert_effective() is False
-            )
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                DataprocMetastoreFederationClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert (
-                DataprocMetastoreFederationClient._use_client_cert_effective() is False
-            )
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert (
-                    DataprocMetastoreFederationClient._use_client_cert_effective()
-                    is False
-                )
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -392,109 +186,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    DataprocMetastoreFederationClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DataprocMetastoreFederationClient),
-)
-@mock.patch.object(
-    DataprocMetastoreFederationAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DataprocMetastoreFederationAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = DataprocMetastoreFederationClient._DEFAULT_UNIVERSE
-    default_endpoint = (
-        DataprocMetastoreFederationClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-            UNIVERSE_DOMAIN=default_universe
-        )
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = DataprocMetastoreFederationClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        DataprocMetastoreFederationClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        DataprocMetastoreFederationClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == DataprocMetastoreFederationClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataprocMetastoreFederationClient._get_api_endpoint(
-            None, None, default_universe, "auto"
-        )
-        == default_endpoint
-    )
-    assert (
-        DataprocMetastoreFederationClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == DataprocMetastoreFederationClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataprocMetastoreFederationClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == DataprocMetastoreFederationClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataprocMetastoreFederationClient._get_api_endpoint(
-            None, None, mock_universe, "never"
-        )
-        == mock_endpoint
-    )
-    assert (
-        DataprocMetastoreFederationClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        DataprocMetastoreFederationClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        DataprocMetastoreFederationClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        DataprocMetastoreFederationClient._get_universe_domain(
-            None, universe_domain_env
-        )
-        == universe_domain_env
-    )
-    assert (
-        DataprocMetastoreFederationClient._get_universe_domain(None, None)
-        == DataprocMetastoreFederationClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        DataprocMetastoreFederationClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -1037,11 +728,19 @@ def test_dataproc_metastore_federation_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1084,11 +783,19 @@ def test_dataproc_metastore_federation_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1427,8 +1134,8 @@ def test_dataproc_metastore_federation_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore_federation.ListFederationsRequest,
-        dict,
+        metastore_federation.ListFederationsRequest(),
+        {},
     ],
 )
 def test_list_federations(request_type, transport: str = "grpc"):
@@ -1439,7 +1146,7 @@ def test_list_federations(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_federations), "__call__") as call:
@@ -1488,12 +1195,13 @@ def test_list_federations_non_empty_request_with_auto_populated_field():
         client.list_federations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore_federation.ListFederationsRequest(
+        request_msg = metastore_federation.ListFederationsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_federations_use_cached_wrapped_rpc():
@@ -1576,10 +1284,14 @@ async def test_list_federations_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_federations_async(
-    transport: str = "grpc_asyncio",
-    request_type=metastore_federation.ListFederationsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore_federation.ListFederationsRequest(),
+        {},
+    ],
+)
+async def test_list_federations_async(request_type, transport: str = "grpc_asyncio"):
     client = DataprocMetastoreFederationAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1587,7 +1299,7 @@ async def test_list_federations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_federations), "__call__") as call:
@@ -1610,11 +1322,6 @@ async def test_list_federations_async(
     assert isinstance(response, pagers.ListFederationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_federations_async_from_dict():
-    await test_list_federations_async(request_type=dict)
 
 
 def test_list_federations_field_headers():
@@ -1809,6 +1516,9 @@ def test_list_federations_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, metastore_federation.Federation) for i in results)
@@ -1897,6 +1607,8 @@ async def test_list_federations_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1953,8 +1665,8 @@ async def test_list_federations_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore_federation.GetFederationRequest,
-        dict,
+        metastore_federation.GetFederationRequest(),
+        {},
     ],
 )
 def test_get_federation(request_type, transport: str = "grpc"):
@@ -1965,7 +1677,7 @@ def test_get_federation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_federation), "__call__") as call:
@@ -2019,9 +1731,10 @@ def test_get_federation_non_empty_request_with_auto_populated_field():
         client.get_federation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore_federation.GetFederationRequest(
+        request_msg = metastore_federation.GetFederationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_federation_use_cached_wrapped_rpc():
@@ -2102,10 +1815,14 @@ async def test_get_federation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_federation_async(
-    transport: str = "grpc_asyncio",
-    request_type=metastore_federation.GetFederationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore_federation.GetFederationRequest(),
+        {},
+    ],
+)
+async def test_get_federation_async(request_type, transport: str = "grpc_asyncio"):
     client = DataprocMetastoreFederationAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2113,7 +1830,7 @@ async def test_get_federation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_federation), "__call__") as call:
@@ -2144,11 +1861,6 @@ async def test_get_federation_async(
     assert response.state == metastore_federation.Federation.State.CREATING
     assert response.state_message == "state_message_value"
     assert response.uid == "uid_value"
-
-
-@pytest.mark.asyncio
-async def test_get_federation_async_from_dict():
-    await test_get_federation_async(request_type=dict)
 
 
 def test_get_federation_field_headers():
@@ -2297,8 +2009,8 @@ async def test_get_federation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore_federation.CreateFederationRequest,
-        dict,
+        metastore_federation.CreateFederationRequest(),
+        {},
     ],
 )
 def test_create_federation(request_type, transport: str = "grpc"):
@@ -2309,7 +2021,7 @@ def test_create_federation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2356,11 +2068,12 @@ def test_create_federation_non_empty_request_with_auto_populated_field():
         client.create_federation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore_federation.CreateFederationRequest(
+        request_msg = metastore_federation.CreateFederationRequest(
             parent="parent_value",
             federation_id="federation_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_federation_use_cached_wrapped_rpc():
@@ -2453,10 +2166,14 @@ async def test_create_federation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_federation_async(
-    transport: str = "grpc_asyncio",
-    request_type=metastore_federation.CreateFederationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore_federation.CreateFederationRequest(),
+        {},
+    ],
+)
+async def test_create_federation_async(request_type, transport: str = "grpc_asyncio"):
     client = DataprocMetastoreFederationAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2464,7 +2181,7 @@ async def test_create_federation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2484,11 +2201,6 @@ async def test_create_federation_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_federation_async_from_dict():
-    await test_create_federation_async(request_type=dict)
 
 
 def test_create_federation_field_headers():
@@ -2665,8 +2377,8 @@ async def test_create_federation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore_federation.UpdateFederationRequest,
-        dict,
+        metastore_federation.UpdateFederationRequest(),
+        {},
     ],
 )
 def test_update_federation(request_type, transport: str = "grpc"):
@@ -2677,7 +2389,7 @@ def test_update_federation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2722,9 +2434,10 @@ def test_update_federation_non_empty_request_with_auto_populated_field():
         client.update_federation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore_federation.UpdateFederationRequest(
+        request_msg = metastore_federation.UpdateFederationRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_federation_use_cached_wrapped_rpc():
@@ -2817,10 +2530,14 @@ async def test_update_federation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_federation_async(
-    transport: str = "grpc_asyncio",
-    request_type=metastore_federation.UpdateFederationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore_federation.UpdateFederationRequest(),
+        {},
+    ],
+)
+async def test_update_federation_async(request_type, transport: str = "grpc_asyncio"):
     client = DataprocMetastoreFederationAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2828,7 +2545,7 @@ async def test_update_federation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2848,11 +2565,6 @@ async def test_update_federation_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_federation_async_from_dict():
-    await test_update_federation_async(request_type=dict)
 
 
 def test_update_federation_field_headers():
@@ -3019,8 +2731,8 @@ async def test_update_federation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore_federation.DeleteFederationRequest,
-        dict,
+        metastore_federation.DeleteFederationRequest(),
+        {},
     ],
 )
 def test_delete_federation(request_type, transport: str = "grpc"):
@@ -3031,7 +2743,7 @@ def test_delete_federation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3077,10 +2789,11 @@ def test_delete_federation_non_empty_request_with_auto_populated_field():
         client.delete_federation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore_federation.DeleteFederationRequest(
+        request_msg = metastore_federation.DeleteFederationRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_federation_use_cached_wrapped_rpc():
@@ -3173,10 +2886,14 @@ async def test_delete_federation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_federation_async(
-    transport: str = "grpc_asyncio",
-    request_type=metastore_federation.DeleteFederationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore_federation.DeleteFederationRequest(),
+        {},
+    ],
+)
+async def test_delete_federation_async(request_type, transport: str = "grpc_asyncio"):
     client = DataprocMetastoreFederationAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3184,7 +2901,7 @@ async def test_delete_federation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3204,11 +2921,6 @@ async def test_delete_federation_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_federation_async_from_dict():
-    await test_delete_federation_async(request_type=dict)
 
 
 def test_delete_federation_field_headers():
@@ -3415,28 +3127,29 @@ def test_list_federations_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_federations._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListFederations,
+        "_BaseListFederations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_federations._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -3482,25 +3195,6 @@ def test_list_federations_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_federations_rest_unset_required_fields():
-    transport = transports.DataprocMetastoreFederationRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_federations._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_federations_rest_flattened():
@@ -3615,6 +3309,9 @@ def test_list_federations_rest_pager(transport: str = "rest"):
 
         pager = client.list_federations(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, metastore_federation.Federation) for i in results)
@@ -3675,19 +3372,19 @@ def test_get_federation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_federation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetFederation,
+        "_BaseGetFederation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_federation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -3733,15 +3430,6 @@ def test_get_federation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_federation_rest_unset_required_fields():
-    transport = transports.DataprocMetastoreFederationRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_federation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_federation_rest_flattened():
@@ -3863,9 +3551,14 @@ def test_create_federation_rest_required_fields(
     # verify fields with default values are dropped
     assert "federationId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_federation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateFederation,
+        "_BaseCreateFederation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -3875,17 +3568,13 @@ def test_create_federation_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["federationId"] = "federation_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_federation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "federation_id",
-            "request_id",
+            "federationId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -3937,29 +3626,6 @@ def test_create_federation_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_federation_rest_unset_required_fields():
-    transport = transports.DataprocMetastoreFederationRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_federation._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "federationId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "federationId",
-                "federation",
-            )
-        )
-    )
 
 
 def test_create_federation_rest_flattened():
@@ -4078,24 +3744,25 @@ def test_update_federation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_federation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateFederation,
+        "_BaseUpdateFederation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_federation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -4137,28 +3804,6 @@ def test_update_federation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_federation_rest_unset_required_fields():
-    transport = transports.DataprocMetastoreFederationRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_federation._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "federation",
-            )
-        )
-    )
 
 
 def test_update_federation_rest_flattened():
@@ -4280,21 +3925,22 @@ def test_delete_federation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_federation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteFederation,
+        "_BaseDeleteFederation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_federation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -4337,15 +3983,6 @@ def test_delete_federation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_federation_rest_unset_required_fields():
-    transport = transports.DataprocMetastoreFederationRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_federation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("requestId",)) & set(("name",)))
 
 
 def test_delete_federation_rest_flattened():
@@ -4529,7 +4166,6 @@ def test_list_federations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.ListFederationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -4550,7 +4186,6 @@ def test_get_federation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.GetFederationRequest()
-
         assert args[0] == request_msg
 
 
@@ -4573,7 +4208,6 @@ def test_create_federation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.CreateFederationRequest()
-
         assert args[0] == request_msg
 
 
@@ -4596,7 +4230,6 @@ def test_update_federation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.UpdateFederationRequest()
-
         assert args[0] == request_msg
 
 
@@ -4619,7 +4252,6 @@ def test_delete_federation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.DeleteFederationRequest()
-
         assert args[0] == request_msg
 
 
@@ -4661,7 +4293,6 @@ async def test_list_federations_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.ListFederationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -4693,7 +4324,6 @@ async def test_get_federation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.GetFederationRequest()
-
         assert args[0] == request_msg
 
 
@@ -4720,7 +4350,6 @@ async def test_create_federation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.CreateFederationRequest()
-
         assert args[0] == request_msg
 
 
@@ -4747,7 +4376,6 @@ async def test_update_federation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.UpdateFederationRequest()
-
         assert args[0] == request_msg
 
 
@@ -4774,7 +4402,6 @@ async def test_delete_federation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.DeleteFederationRequest()
-
         assert args[0] == request_msg
 
 
@@ -6200,7 +5827,6 @@ def test_list_federations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.ListFederationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -6220,7 +5846,6 @@ def test_get_federation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.GetFederationRequest()
-
         assert args[0] == request_msg
 
 
@@ -6242,7 +5867,6 @@ def test_create_federation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.CreateFederationRequest()
-
         assert args[0] == request_msg
 
 
@@ -6264,7 +5888,6 @@ def test_update_federation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.UpdateFederationRequest()
-
         assert args[0] == request_msg
 
 
@@ -6286,7 +5909,6 @@ def test_delete_federation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore_federation.DeleteFederationRequest()
-
         assert args[0] == request_msg
 
 

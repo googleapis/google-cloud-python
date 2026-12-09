@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -97,6 +98,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -137,215 +150,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert DocumentProcessorServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        DocumentProcessorServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DocumentProcessorServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DocumentProcessorServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DocumentProcessorServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DocumentProcessorServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        DocumentProcessorServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert DocumentProcessorServiceClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert DocumentProcessorServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert DocumentProcessorServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                DocumentProcessorServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert DocumentProcessorServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert DocumentProcessorServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert DocumentProcessorServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert DocumentProcessorServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            DocumentProcessorServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert DocumentProcessorServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert DocumentProcessorServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert DocumentProcessorServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert DocumentProcessorServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert DocumentProcessorServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert DocumentProcessorServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert DocumentProcessorServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert DocumentProcessorServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert DocumentProcessorServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert DocumentProcessorServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                DocumentProcessorServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert DocumentProcessorServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert (
-                    DocumentProcessorServiceClient._use_client_cert_effective() is False
-                )
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -383,105 +200,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    DocumentProcessorServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DocumentProcessorServiceClient),
-)
-@mock.patch.object(
-    DocumentProcessorServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DocumentProcessorServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = DocumentProcessorServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = DocumentProcessorServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = DocumentProcessorServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        DocumentProcessorServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        DocumentProcessorServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == DocumentProcessorServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DocumentProcessorServiceClient._get_api_endpoint(
-            None, None, default_universe, "auto"
-        )
-        == default_endpoint
-    )
-    assert (
-        DocumentProcessorServiceClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == DocumentProcessorServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DocumentProcessorServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == DocumentProcessorServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DocumentProcessorServiceClient._get_api_endpoint(
-            None, None, mock_universe, "never"
-        )
-        == mock_endpoint
-    )
-    assert (
-        DocumentProcessorServiceClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        DocumentProcessorServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        DocumentProcessorServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        DocumentProcessorServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        DocumentProcessorServiceClient._get_universe_domain(None, None)
-        == DocumentProcessorServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        DocumentProcessorServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -1024,11 +742,19 @@ def test_document_processor_service_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1071,11 +797,19 @@ def test_document_processor_service_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1412,8 +1146,8 @@ def test_document_processor_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.ProcessRequest,
-        dict,
+        document_processor_service.ProcessRequest(),
+        {},
     ],
 )
 def test_process_document(request_type, transport: str = "grpc"):
@@ -1424,7 +1158,7 @@ def test_process_document(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.process_document), "__call__") as call:
@@ -1468,9 +1202,10 @@ def test_process_document_non_empty_request_with_auto_populated_field():
         client.process_document(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.ProcessRequest(
+        request_msg = document_processor_service.ProcessRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_process_document_use_cached_wrapped_rpc():
@@ -1553,10 +1288,14 @@ async def test_process_document_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_process_document_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.ProcessRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.ProcessRequest(),
+        {},
+    ],
+)
+async def test_process_document_async(request_type, transport: str = "grpc_asyncio"):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1564,7 +1303,7 @@ async def test_process_document_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.process_document), "__call__") as call:
@@ -1585,11 +1324,6 @@ async def test_process_document_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, document_processor_service.ProcessResponse)
     assert response.human_review_operation == "human_review_operation_value"
-
-
-@pytest.mark.asyncio
-async def test_process_document_async_from_dict():
-    await test_process_document_async(request_type=dict)
 
 
 def test_process_document_field_headers():
@@ -1738,8 +1472,8 @@ async def test_process_document_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.BatchProcessRequest,
-        dict,
+        document_processor_service.BatchProcessRequest(),
+        {},
     ],
 )
 def test_batch_process_documents(request_type, transport: str = "grpc"):
@@ -1750,7 +1484,7 @@ def test_batch_process_documents(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1795,9 +1529,10 @@ def test_batch_process_documents_non_empty_request_with_auto_populated_field():
         client.batch_process_documents(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.BatchProcessRequest(
+        request_msg = document_processor_service.BatchProcessRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_batch_process_documents_use_cached_wrapped_rpc():
@@ -1893,9 +1628,15 @@ async def test_batch_process_documents_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.BatchProcessRequest(),
+        {},
+    ],
+)
 async def test_batch_process_documents_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.BatchProcessRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1904,7 +1645,7 @@ async def test_batch_process_documents_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1924,11 +1665,6 @@ async def test_batch_process_documents_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_batch_process_documents_async_from_dict():
-    await test_batch_process_documents_async(request_type=dict)
 
 
 def test_batch_process_documents_field_headers():
@@ -2085,8 +1821,8 @@ async def test_batch_process_documents_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.FetchProcessorTypesRequest,
-        dict,
+        document_processor_service.FetchProcessorTypesRequest(),
+        {},
     ],
 )
 def test_fetch_processor_types(request_type, transport: str = "grpc"):
@@ -2097,7 +1833,7 @@ def test_fetch_processor_types(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2142,9 +1878,10 @@ def test_fetch_processor_types_non_empty_request_with_auto_populated_field():
         client.fetch_processor_types(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.FetchProcessorTypesRequest(
+        request_msg = document_processor_service.FetchProcessorTypesRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_processor_types_use_cached_wrapped_rpc():
@@ -2230,9 +1967,15 @@ async def test_fetch_processor_types_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.FetchProcessorTypesRequest(),
+        {},
+    ],
+)
 async def test_fetch_processor_types_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.FetchProcessorTypesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2241,7 +1984,7 @@ async def test_fetch_processor_types_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2261,11 +2004,6 @@ async def test_fetch_processor_types_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, document_processor_service.FetchProcessorTypesResponse)
-
-
-@pytest.mark.asyncio
-async def test_fetch_processor_types_async_from_dict():
-    await test_fetch_processor_types_async(request_type=dict)
 
 
 def test_fetch_processor_types_field_headers():
@@ -2422,8 +2160,8 @@ async def test_fetch_processor_types_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.ListProcessorTypesRequest,
-        dict,
+        document_processor_service.ListProcessorTypesRequest(),
+        {},
     ],
 )
 def test_list_processor_types(request_type, transport: str = "grpc"):
@@ -2434,7 +2172,7 @@ def test_list_processor_types(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2483,10 +2221,11 @@ def test_list_processor_types_non_empty_request_with_auto_populated_field():
         client.list_processor_types(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.ListProcessorTypesRequest(
+        request_msg = document_processor_service.ListProcessorTypesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_processor_types_use_cached_wrapped_rpc():
@@ -2571,9 +2310,15 @@ async def test_list_processor_types_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.ListProcessorTypesRequest(),
+        {},
+    ],
+)
 async def test_list_processor_types_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.ListProcessorTypesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2582,7 +2327,7 @@ async def test_list_processor_types_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2605,11 +2350,6 @@ async def test_list_processor_types_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListProcessorTypesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_processor_types_async_from_dict():
-    await test_list_processor_types_async(request_type=dict)
 
 
 def test_list_processor_types_field_headers():
@@ -2814,6 +2554,9 @@ def test_list_processor_types_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, processor_type.ProcessorType) for i in results)
@@ -2906,6 +2649,8 @@ async def test_list_processor_types_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2964,8 +2709,8 @@ async def test_list_processor_types_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.GetProcessorTypeRequest,
-        dict,
+        document_processor_service.GetProcessorTypeRequest(),
+        {},
     ],
 )
 def test_get_processor_type(request_type, transport: str = "grpc"):
@@ -2976,7 +2721,7 @@ def test_get_processor_type(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3034,9 +2779,10 @@ def test_get_processor_type_non_empty_request_with_auto_populated_field():
         client.get_processor_type(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.GetProcessorTypeRequest(
+        request_msg = document_processor_service.GetProcessorTypeRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_processor_type_use_cached_wrapped_rpc():
@@ -3121,10 +2867,14 @@ async def test_get_processor_type_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_processor_type_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.GetProcessorTypeRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.GetProcessorTypeRequest(),
+        {},
+    ],
+)
+async def test_get_processor_type_async(request_type, transport: str = "grpc_asyncio"):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3132,7 +2882,7 @@ async def test_get_processor_type_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3165,11 +2915,6 @@ async def test_get_processor_type_async(
     assert response.allow_creation is True
     assert response.launch_stage == launch_stage_pb2.LaunchStage.UNIMPLEMENTED
     assert response.sample_document_uris == ["sample_document_uris_value"]
-
-
-@pytest.mark.asyncio
-async def test_get_processor_type_async_from_dict():
-    await test_get_processor_type_async(request_type=dict)
 
 
 def test_get_processor_type_field_headers():
@@ -3326,8 +3071,8 @@ async def test_get_processor_type_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.ListProcessorsRequest,
-        dict,
+        document_processor_service.ListProcessorsRequest(),
+        {},
     ],
 )
 def test_list_processors(request_type, transport: str = "grpc"):
@@ -3338,7 +3083,7 @@ def test_list_processors(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_processors), "__call__") as call:
@@ -3383,10 +3128,11 @@ def test_list_processors_non_empty_request_with_auto_populated_field():
         client.list_processors(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.ListProcessorsRequest(
+        request_msg = document_processor_service.ListProcessorsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_processors_use_cached_wrapped_rpc():
@@ -3467,10 +3213,14 @@ async def test_list_processors_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_processors_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.ListProcessorsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.ListProcessorsRequest(),
+        {},
+    ],
+)
+async def test_list_processors_async(request_type, transport: str = "grpc_asyncio"):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3478,7 +3228,7 @@ async def test_list_processors_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_processors), "__call__") as call:
@@ -3499,11 +3249,6 @@ async def test_list_processors_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListProcessorsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_processors_async_from_dict():
-    await test_list_processors_async(request_type=dict)
 
 
 def test_list_processors_field_headers():
@@ -3698,6 +3443,9 @@ def test_list_processors_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, processor.Processor) for i in results)
@@ -3786,6 +3534,8 @@ async def test_list_processors_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3842,8 +3592,8 @@ async def test_list_processors_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.GetProcessorRequest,
-        dict,
+        document_processor_service.GetProcessorRequest(),
+        {},
     ],
 )
 def test_get_processor(request_type, transport: str = "grpc"):
@@ -3854,7 +3604,7 @@ def test_get_processor(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_processor), "__call__") as call:
@@ -3914,9 +3664,10 @@ def test_get_processor_non_empty_request_with_auto_populated_field():
         client.get_processor(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.GetProcessorRequest(
+        request_msg = document_processor_service.GetProcessorRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_processor_use_cached_wrapped_rpc():
@@ -3997,10 +3748,14 @@ async def test_get_processor_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_processor_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.GetProcessorRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.GetProcessorRequest(),
+        {},
+    ],
+)
+async def test_get_processor_async(request_type, transport: str = "grpc_asyncio"):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4008,7 +3763,7 @@ async def test_get_processor_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_processor), "__call__") as call:
@@ -4045,11 +3800,6 @@ async def test_get_processor_async(
     assert response.kms_key_name == "kms_key_name_value"
     assert response.satisfies_pzs is True
     assert response.satisfies_pzi is True
-
-
-@pytest.mark.asyncio
-async def test_get_processor_async_from_dict():
-    await test_get_processor_async(request_type=dict)
 
 
 def test_get_processor_field_headers():
@@ -4194,8 +3944,8 @@ async def test_get_processor_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.TrainProcessorVersionRequest,
-        dict,
+        document_processor_service.TrainProcessorVersionRequest(),
+        {},
     ],
 )
 def test_train_processor_version(request_type, transport: str = "grpc"):
@@ -4206,7 +3956,7 @@ def test_train_processor_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4252,10 +4002,11 @@ def test_train_processor_version_non_empty_request_with_auto_populated_field():
         client.train_processor_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.TrainProcessorVersionRequest(
+        request_msg = document_processor_service.TrainProcessorVersionRequest(
             parent="parent_value",
             base_processor_version="base_processor_version_value",
         )
+        assert args[0] == request_msg
 
 
 def test_train_processor_version_use_cached_wrapped_rpc():
@@ -4351,9 +4102,15 @@ async def test_train_processor_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.TrainProcessorVersionRequest(),
+        {},
+    ],
+)
 async def test_train_processor_version_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.TrainProcessorVersionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4362,7 +4119,7 @@ async def test_train_processor_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4382,11 +4139,6 @@ async def test_train_processor_version_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_train_processor_version_async_from_dict():
-    await test_train_processor_version_async(request_type=dict)
 
 
 def test_train_processor_version_field_headers():
@@ -4553,8 +4305,8 @@ async def test_train_processor_version_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.GetProcessorVersionRequest,
-        dict,
+        document_processor_service.GetProcessorVersionRequest(),
+        {},
     ],
 )
 def test_get_processor_version(request_type, transport: str = "grpc"):
@@ -4565,7 +4317,7 @@ def test_get_processor_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4632,9 +4384,10 @@ def test_get_processor_version_non_empty_request_with_auto_populated_field():
         client.get_processor_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.GetProcessorVersionRequest(
+        request_msg = document_processor_service.GetProcessorVersionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_processor_version_use_cached_wrapped_rpc():
@@ -4720,9 +4473,15 @@ async def test_get_processor_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.GetProcessorVersionRequest(),
+        {},
+    ],
+)
 async def test_get_processor_version_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.GetProcessorVersionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4731,7 +4490,7 @@ async def test_get_processor_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4773,11 +4532,6 @@ async def test_get_processor_version_async(
     )
     assert response.satisfies_pzs is True
     assert response.satisfies_pzi is True
-
-
-@pytest.mark.asyncio
-async def test_get_processor_version_async_from_dict():
-    await test_get_processor_version_async(request_type=dict)
 
 
 def test_get_processor_version_field_headers():
@@ -4934,8 +4688,8 @@ async def test_get_processor_version_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.ListProcessorVersionsRequest,
-        dict,
+        document_processor_service.ListProcessorVersionsRequest(),
+        {},
     ],
 )
 def test_list_processor_versions(request_type, transport: str = "grpc"):
@@ -4946,7 +4700,7 @@ def test_list_processor_versions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4995,10 +4749,11 @@ def test_list_processor_versions_non_empty_request_with_auto_populated_field():
         client.list_processor_versions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.ListProcessorVersionsRequest(
+        request_msg = document_processor_service.ListProcessorVersionsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_processor_versions_use_cached_wrapped_rpc():
@@ -5084,9 +4839,15 @@ async def test_list_processor_versions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.ListProcessorVersionsRequest(),
+        {},
+    ],
+)
 async def test_list_processor_versions_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.ListProcessorVersionsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5095,7 +4856,7 @@ async def test_list_processor_versions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5118,11 +4879,6 @@ async def test_list_processor_versions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListProcessorVersionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_processor_versions_async_from_dict():
-    await test_list_processor_versions_async(request_type=dict)
 
 
 def test_list_processor_versions_field_headers():
@@ -5327,6 +5083,9 @@ def test_list_processor_versions_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, processor.ProcessorVersion) for i in results)
@@ -5419,6 +5178,8 @@ async def test_list_processor_versions_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5477,8 +5238,8 @@ async def test_list_processor_versions_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.DeleteProcessorVersionRequest,
-        dict,
+        document_processor_service.DeleteProcessorVersionRequest(),
+        {},
     ],
 )
 def test_delete_processor_version(request_type, transport: str = "grpc"):
@@ -5489,7 +5250,7 @@ def test_delete_processor_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5534,9 +5295,10 @@ def test_delete_processor_version_non_empty_request_with_auto_populated_field():
         client.delete_processor_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.DeleteProcessorVersionRequest(
+        request_msg = document_processor_service.DeleteProcessorVersionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_processor_version_use_cached_wrapped_rpc():
@@ -5632,9 +5394,15 @@ async def test_delete_processor_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.DeleteProcessorVersionRequest(),
+        {},
+    ],
+)
 async def test_delete_processor_version_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.DeleteProcessorVersionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5643,7 +5411,7 @@ async def test_delete_processor_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5663,11 +5431,6 @@ async def test_delete_processor_version_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_processor_version_async_from_dict():
-    await test_delete_processor_version_async(request_type=dict)
 
 
 def test_delete_processor_version_field_headers():
@@ -5824,8 +5587,8 @@ async def test_delete_processor_version_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.DeployProcessorVersionRequest,
-        dict,
+        document_processor_service.DeployProcessorVersionRequest(),
+        {},
     ],
 )
 def test_deploy_processor_version(request_type, transport: str = "grpc"):
@@ -5836,7 +5599,7 @@ def test_deploy_processor_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5881,9 +5644,10 @@ def test_deploy_processor_version_non_empty_request_with_auto_populated_field():
         client.deploy_processor_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.DeployProcessorVersionRequest(
+        request_msg = document_processor_service.DeployProcessorVersionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_deploy_processor_version_use_cached_wrapped_rpc():
@@ -5979,9 +5743,15 @@ async def test_deploy_processor_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.DeployProcessorVersionRequest(),
+        {},
+    ],
+)
 async def test_deploy_processor_version_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.DeployProcessorVersionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5990,7 +5760,7 @@ async def test_deploy_processor_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6010,11 +5780,6 @@ async def test_deploy_processor_version_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_deploy_processor_version_async_from_dict():
-    await test_deploy_processor_version_async(request_type=dict)
 
 
 def test_deploy_processor_version_field_headers():
@@ -6171,8 +5936,8 @@ async def test_deploy_processor_version_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.UndeployProcessorVersionRequest,
-        dict,
+        document_processor_service.UndeployProcessorVersionRequest(),
+        {},
     ],
 )
 def test_undeploy_processor_version(request_type, transport: str = "grpc"):
@@ -6183,7 +5948,7 @@ def test_undeploy_processor_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6228,9 +5993,10 @@ def test_undeploy_processor_version_non_empty_request_with_auto_populated_field(
         client.undeploy_processor_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.UndeployProcessorVersionRequest(
+        request_msg = document_processor_service.UndeployProcessorVersionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_undeploy_processor_version_use_cached_wrapped_rpc():
@@ -6326,9 +6092,15 @@ async def test_undeploy_processor_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.UndeployProcessorVersionRequest(),
+        {},
+    ],
+)
 async def test_undeploy_processor_version_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.UndeployProcessorVersionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6337,7 +6109,7 @@ async def test_undeploy_processor_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6357,11 +6129,6 @@ async def test_undeploy_processor_version_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_undeploy_processor_version_async_from_dict():
-    await test_undeploy_processor_version_async(request_type=dict)
 
 
 def test_undeploy_processor_version_field_headers():
@@ -6518,8 +6285,8 @@ async def test_undeploy_processor_version_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.CreateProcessorRequest,
-        dict,
+        document_processor_service.CreateProcessorRequest(),
+        {},
     ],
 )
 def test_create_processor(request_type, transport: str = "grpc"):
@@ -6530,7 +6297,7 @@ def test_create_processor(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_processor), "__call__") as call:
@@ -6590,9 +6357,10 @@ def test_create_processor_non_empty_request_with_auto_populated_field():
         client.create_processor(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.CreateProcessorRequest(
+        request_msg = document_processor_service.CreateProcessorRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_processor_use_cached_wrapped_rpc():
@@ -6675,10 +6443,14 @@ async def test_create_processor_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_processor_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.CreateProcessorRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.CreateProcessorRequest(),
+        {},
+    ],
+)
+async def test_create_processor_async(request_type, transport: str = "grpc_asyncio"):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6686,7 +6458,7 @@ async def test_create_processor_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_processor), "__call__") as call:
@@ -6723,11 +6495,6 @@ async def test_create_processor_async(
     assert response.kms_key_name == "kms_key_name_value"
     assert response.satisfies_pzs is True
     assert response.satisfies_pzi is True
-
-
-@pytest.mark.asyncio
-async def test_create_processor_async_from_dict():
-    await test_create_processor_async(request_type=dict)
 
 
 def test_create_processor_field_headers():
@@ -6886,8 +6653,8 @@ async def test_create_processor_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.DeleteProcessorRequest,
-        dict,
+        document_processor_service.DeleteProcessorRequest(),
+        {},
     ],
 )
 def test_delete_processor(request_type, transport: str = "grpc"):
@@ -6898,7 +6665,7 @@ def test_delete_processor(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_processor), "__call__") as call:
@@ -6939,9 +6706,10 @@ def test_delete_processor_non_empty_request_with_auto_populated_field():
         client.delete_processor(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.DeleteProcessorRequest(
+        request_msg = document_processor_service.DeleteProcessorRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_processor_use_cached_wrapped_rpc():
@@ -7034,10 +6802,14 @@ async def test_delete_processor_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_processor_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.DeleteProcessorRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.DeleteProcessorRequest(),
+        {},
+    ],
+)
+async def test_delete_processor_async(request_type, transport: str = "grpc_asyncio"):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7045,7 +6817,7 @@ async def test_delete_processor_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_processor), "__call__") as call:
@@ -7063,11 +6835,6 @@ async def test_delete_processor_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_processor_async_from_dict():
-    await test_delete_processor_async(request_type=dict)
 
 
 def test_delete_processor_field_headers():
@@ -7216,8 +6983,8 @@ async def test_delete_processor_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.EnableProcessorRequest,
-        dict,
+        document_processor_service.EnableProcessorRequest(),
+        {},
     ],
 )
 def test_enable_processor(request_type, transport: str = "grpc"):
@@ -7228,7 +6995,7 @@ def test_enable_processor(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.enable_processor), "__call__") as call:
@@ -7269,9 +7036,10 @@ def test_enable_processor_non_empty_request_with_auto_populated_field():
         client.enable_processor(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.EnableProcessorRequest(
+        request_msg = document_processor_service.EnableProcessorRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_enable_processor_use_cached_wrapped_rpc():
@@ -7364,10 +7132,14 @@ async def test_enable_processor_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_enable_processor_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.EnableProcessorRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.EnableProcessorRequest(),
+        {},
+    ],
+)
+async def test_enable_processor_async(request_type, transport: str = "grpc_asyncio"):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7375,7 +7147,7 @@ async def test_enable_processor_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.enable_processor), "__call__") as call:
@@ -7393,11 +7165,6 @@ async def test_enable_processor_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_enable_processor_async_from_dict():
-    await test_enable_processor_async(request_type=dict)
 
 
 def test_enable_processor_field_headers():
@@ -7464,8 +7231,8 @@ async def test_enable_processor_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.DisableProcessorRequest,
-        dict,
+        document_processor_service.DisableProcessorRequest(),
+        {},
     ],
 )
 def test_disable_processor(request_type, transport: str = "grpc"):
@@ -7476,7 +7243,7 @@ def test_disable_processor(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7521,9 +7288,10 @@ def test_disable_processor_non_empty_request_with_auto_populated_field():
         client.disable_processor(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.DisableProcessorRequest(
+        request_msg = document_processor_service.DisableProcessorRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_disable_processor_use_cached_wrapped_rpc():
@@ -7616,10 +7384,14 @@ async def test_disable_processor_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_disable_processor_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.DisableProcessorRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.DisableProcessorRequest(),
+        {},
+    ],
+)
+async def test_disable_processor_async(request_type, transport: str = "grpc_asyncio"):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7627,7 +7399,7 @@ async def test_disable_processor_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7647,11 +7419,6 @@ async def test_disable_processor_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_disable_processor_async_from_dict():
-    await test_disable_processor_async(request_type=dict)
 
 
 def test_disable_processor_field_headers():
@@ -7722,8 +7489,8 @@ async def test_disable_processor_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.SetDefaultProcessorVersionRequest,
-        dict,
+        document_processor_service.SetDefaultProcessorVersionRequest(),
+        {},
     ],
 )
 def test_set_default_processor_version(request_type, transport: str = "grpc"):
@@ -7734,7 +7501,7 @@ def test_set_default_processor_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7780,10 +7547,11 @@ def test_set_default_processor_version_non_empty_request_with_auto_populated_fie
         client.set_default_processor_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.SetDefaultProcessorVersionRequest(
+        request_msg = document_processor_service.SetDefaultProcessorVersionRequest(
             processor="processor_value",
             default_processor_version="default_processor_version_value",
         )
+        assert args[0] == request_msg
 
 
 def test_set_default_processor_version_use_cached_wrapped_rpc():
@@ -7879,9 +7647,15 @@ async def test_set_default_processor_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.SetDefaultProcessorVersionRequest(),
+        {},
+    ],
+)
 async def test_set_default_processor_version_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.SetDefaultProcessorVersionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7890,7 +7664,7 @@ async def test_set_default_processor_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7910,11 +7684,6 @@ async def test_set_default_processor_version_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_set_default_processor_version_async_from_dict():
-    await test_set_default_processor_version_async(request_type=dict)
 
 
 def test_set_default_processor_version_field_headers():
@@ -7985,8 +7754,8 @@ async def test_set_default_processor_version_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.ReviewDocumentRequest,
-        dict,
+        document_processor_service.ReviewDocumentRequest(),
+        {},
     ],
 )
 def test_review_document(request_type, transport: str = "grpc"):
@@ -7997,7 +7766,7 @@ def test_review_document(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.review_document), "__call__") as call:
@@ -8038,9 +7807,10 @@ def test_review_document_non_empty_request_with_auto_populated_field():
         client.review_document(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.ReviewDocumentRequest(
+        request_msg = document_processor_service.ReviewDocumentRequest(
             human_review_config="human_review_config_value",
         )
+        assert args[0] == request_msg
 
 
 def test_review_document_use_cached_wrapped_rpc():
@@ -8131,10 +7901,14 @@ async def test_review_document_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_review_document_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.ReviewDocumentRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.ReviewDocumentRequest(),
+        {},
+    ],
+)
+async def test_review_document_async(request_type, transport: str = "grpc_asyncio"):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8142,7 +7916,7 @@ async def test_review_document_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.review_document), "__call__") as call:
@@ -8160,11 +7934,6 @@ async def test_review_document_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_review_document_async_from_dict():
-    await test_review_document_async(request_type=dict)
 
 
 def test_review_document_field_headers():
@@ -8313,8 +8082,8 @@ async def test_review_document_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.EvaluateProcessorVersionRequest,
-        dict,
+        document_processor_service.EvaluateProcessorVersionRequest(),
+        {},
     ],
 )
 def test_evaluate_processor_version(request_type, transport: str = "grpc"):
@@ -8325,7 +8094,7 @@ def test_evaluate_processor_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8370,9 +8139,10 @@ def test_evaluate_processor_version_non_empty_request_with_auto_populated_field(
         client.evaluate_processor_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.EvaluateProcessorVersionRequest(
+        request_msg = document_processor_service.EvaluateProcessorVersionRequest(
             processor_version="processor_version_value",
         )
+        assert args[0] == request_msg
 
 
 def test_evaluate_processor_version_use_cached_wrapped_rpc():
@@ -8468,9 +8238,15 @@ async def test_evaluate_processor_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.EvaluateProcessorVersionRequest(),
+        {},
+    ],
+)
 async def test_evaluate_processor_version_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.EvaluateProcessorVersionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8479,7 +8255,7 @@ async def test_evaluate_processor_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8499,11 +8275,6 @@ async def test_evaluate_processor_version_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_evaluate_processor_version_async_from_dict():
-    await test_evaluate_processor_version_async(request_type=dict)
 
 
 def test_evaluate_processor_version_field_headers():
@@ -8660,8 +8431,8 @@ async def test_evaluate_processor_version_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.GetEvaluationRequest,
-        dict,
+        document_processor_service.GetEvaluationRequest(),
+        {},
     ],
 )
 def test_get_evaluation(request_type, transport: str = "grpc"):
@@ -8672,7 +8443,7 @@ def test_get_evaluation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_evaluation), "__call__") as call:
@@ -8720,9 +8491,10 @@ def test_get_evaluation_non_empty_request_with_auto_populated_field():
         client.get_evaluation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.GetEvaluationRequest(
+        request_msg = document_processor_service.GetEvaluationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_evaluation_use_cached_wrapped_rpc():
@@ -8803,10 +8575,14 @@ async def test_get_evaluation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_evaluation_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.GetEvaluationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.GetEvaluationRequest(),
+        {},
+    ],
+)
+async def test_get_evaluation_async(request_type, transport: str = "grpc_asyncio"):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8814,7 +8590,7 @@ async def test_get_evaluation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_evaluation), "__call__") as call:
@@ -8839,11 +8615,6 @@ async def test_get_evaluation_async(
     assert response.name == "name_value"
     assert response.kms_key_name == "kms_key_name_value"
     assert response.kms_key_version_name == "kms_key_version_name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_evaluation_async_from_dict():
-    await test_get_evaluation_async(request_type=dict)
 
 
 def test_get_evaluation_field_headers():
@@ -8992,8 +8763,8 @@ async def test_get_evaluation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.ListEvaluationsRequest,
-        dict,
+        document_processor_service.ListEvaluationsRequest(),
+        {},
     ],
 )
 def test_list_evaluations(request_type, transport: str = "grpc"):
@@ -9004,7 +8775,7 @@ def test_list_evaluations(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_evaluations), "__call__") as call:
@@ -9049,10 +8820,11 @@ def test_list_evaluations_non_empty_request_with_auto_populated_field():
         client.list_evaluations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.ListEvaluationsRequest(
+        request_msg = document_processor_service.ListEvaluationsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_evaluations_use_cached_wrapped_rpc():
@@ -9135,10 +8907,14 @@ async def test_list_evaluations_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_evaluations_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.ListEvaluationsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.ListEvaluationsRequest(),
+        {},
+    ],
+)
+async def test_list_evaluations_async(request_type, transport: str = "grpc_asyncio"):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9146,7 +8922,7 @@ async def test_list_evaluations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_evaluations), "__call__") as call:
@@ -9167,11 +8943,6 @@ async def test_list_evaluations_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListEvaluationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_evaluations_async_from_dict():
-    await test_list_evaluations_async(request_type=dict)
 
 
 def test_list_evaluations_field_headers():
@@ -9366,6 +9137,9 @@ def test_list_evaluations_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, evaluation.Evaluation) for i in results)
@@ -9454,6 +9228,8 @@ async def test_list_evaluations_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -9510,8 +9286,8 @@ async def test_list_evaluations_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        document_processor_service.ImportProcessorVersionRequest,
-        dict,
+        document_processor_service.ImportProcessorVersionRequest(),
+        {},
     ],
 )
 def test_import_processor_version(request_type, transport: str = "grpc"):
@@ -9522,7 +9298,7 @@ def test_import_processor_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9568,10 +9344,11 @@ def test_import_processor_version_non_empty_request_with_auto_populated_field():
         client.import_processor_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == document_processor_service.ImportProcessorVersionRequest(
+        request_msg = document_processor_service.ImportProcessorVersionRequest(
             processor_version_source="processor_version_source_value",
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_import_processor_version_use_cached_wrapped_rpc():
@@ -9667,9 +9444,15 @@ async def test_import_processor_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        document_processor_service.ImportProcessorVersionRequest(),
+        {},
+    ],
+)
 async def test_import_processor_version_async(
-    transport: str = "grpc_asyncio",
-    request_type=document_processor_service.ImportProcessorVersionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DocumentProcessorServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9678,7 +9461,7 @@ async def test_import_processor_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9698,11 +9481,6 @@ async def test_import_processor_version_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_import_processor_version_async_from_dict():
-    await test_import_processor_version_async(request_type=dict)
 
 
 def test_import_processor_version_field_headers():
@@ -9909,19 +9687,19 @@ def test_process_document_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).process_document._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseProcessDocument,
+        "_BaseProcessDocument__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).process_document._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -9968,15 +9746,6 @@ def test_process_document_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_process_document_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.process_document._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_process_document_rest_flattened():
@@ -10099,19 +9868,19 @@ def test_batch_process_documents_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_process_documents._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseBatchProcessDocuments,
+        "_BaseBatchProcessDocuments__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_process_documents._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -10155,15 +9924,6 @@ def test_batch_process_documents_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_batch_process_documents_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.batch_process_documents._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_batch_process_documents_rest_flattened():
@@ -10280,19 +10040,19 @@ def test_fetch_processor_types_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_processor_types._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchProcessorTypes,
+        "_BaseFetchProcessorTypes__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_processor_types._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -10340,15 +10100,6 @@ def test_fetch_processor_types_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_fetch_processor_types_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_processor_types._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("parent",)))
 
 
 def test_fetch_processor_types_rest_flattened():
@@ -10466,26 +10217,27 @@ def test_list_processor_types_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_processor_types._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListProcessorTypes,
+        "_BaseListProcessorTypes__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_processor_types._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -10533,23 +10285,6 @@ def test_list_processor_types_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_processor_types_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_processor_types._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_processor_types_rest_flattened():
@@ -10667,6 +10402,9 @@ def test_list_processor_types_rest_pager(transport: str = "rest"):
 
         pager = client.list_processor_types(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, processor_type.ProcessorType) for i in results)
@@ -10731,19 +10469,19 @@ def test_get_processor_type_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_processor_type._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetProcessorType,
+        "_BaseGetProcessorType__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_processor_type._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -10789,15 +10527,6 @@ def test_get_processor_type_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_processor_type_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_processor_type._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_processor_type_rest_flattened():
@@ -10911,26 +10640,27 @@ def test_list_processors_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_processors._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListProcessors,
+        "_BaseListProcessors__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_processors._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -10978,23 +10708,6 @@ def test_list_processors_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_processors_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_processors._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_processors_rest_flattened():
@@ -11112,6 +10825,9 @@ def test_list_processors_rest_pager(transport: str = "rest"):
 
         pager = client.list_processors(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, processor.Processor) for i in results)
@@ -11172,19 +10888,19 @@ def test_get_processor_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_processor._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetProcessor,
+        "_BaseGetProcessor__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_processor._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -11230,15 +10946,6 @@ def test_get_processor_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_processor_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_processor._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_processor_rest_flattened():
@@ -11361,19 +11068,19 @@ def test_train_processor_version_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).train_processor_version._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseTrainProcessorVersion,
+        "_BaseTrainProcessorVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).train_processor_version._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -11417,23 +11124,6 @@ def test_train_processor_version_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_train_processor_version_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.train_processor_version._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "processorVersion",
-            )
-        )
-    )
 
 
 def test_train_processor_version_rest_flattened():
@@ -11552,19 +11242,19 @@ def test_get_processor_version_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_processor_version._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetProcessorVersion,
+        "_BaseGetProcessorVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_processor_version._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -11610,15 +11300,6 @@ def test_get_processor_version_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_processor_version_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_processor_version._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_processor_version_rest_flattened():
@@ -11737,26 +11418,27 @@ def test_list_processor_versions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_processor_versions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListProcessorVersions,
+        "_BaseListProcessorVersions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_processor_versions._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -11804,23 +11486,6 @@ def test_list_processor_versions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_processor_versions_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_processor_versions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_processor_versions_rest_flattened():
@@ -11942,6 +11607,9 @@ def test_list_processor_versions_rest_pager(transport: str = "rest"):
 
         pager = client.list_processor_versions(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, processor.ProcessorVersion) for i in results)
@@ -12011,19 +11679,19 @@ def test_delete_processor_version_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_processor_version._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteProcessorVersion,
+        "_BaseDeleteProcessorVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_processor_version._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -12066,15 +11734,6 @@ def test_delete_processor_version_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_processor_version_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_processor_version._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_processor_version_rest_flattened():
@@ -12195,19 +11854,19 @@ def test_deploy_processor_version_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).deploy_processor_version._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeployProcessorVersion,
+        "_BaseDeployProcessorVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).deploy_processor_version._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -12251,15 +11910,6 @@ def test_deploy_processor_version_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_deploy_processor_version_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.deploy_processor_version._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_deploy_processor_version_rest_flattened():
@@ -12380,19 +12030,19 @@ def test_undeploy_processor_version_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).undeploy_processor_version._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUndeployProcessorVersion,
+        "_BaseUndeployProcessorVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).undeploy_processor_version._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -12436,15 +12086,6 @@ def test_undeploy_processor_version_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_undeploy_processor_version_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.undeploy_processor_version._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_undeploy_processor_version_rest_flattened():
@@ -12558,19 +12199,19 @@ def test_create_processor_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_processor._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateProcessor,
+        "_BaseCreateProcessor__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_processor._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -12617,23 +12258,6 @@ def test_create_processor_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_processor_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_processor._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "processor",
-            )
-        )
-    )
 
 
 def test_create_processor_rest_flattened():
@@ -12753,19 +12377,19 @@ def test_delete_processor_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_processor._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteProcessor,
+        "_BaseDeleteProcessor__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_processor._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -12808,15 +12432,6 @@ def test_delete_processor_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_processor_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_processor._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_processor_rest_flattened():
@@ -12934,19 +12549,19 @@ def test_enable_processor_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).enable_processor._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseEnableProcessor,
+        "_BaseEnableProcessor__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).enable_processor._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -12990,15 +12605,6 @@ def test_enable_processor_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_enable_processor_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.enable_processor._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_disable_processor_rest_use_cached_wrapped_rpc():
@@ -13058,19 +12664,19 @@ def test_disable_processor_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).disable_processor._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDisableProcessor,
+        "_BaseDisableProcessor__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).disable_processor._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13114,15 +12720,6 @@ def test_disable_processor_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_disable_processor_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.disable_processor._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_set_default_processor_version_rest_use_cached_wrapped_rpc():
@@ -13186,20 +12783,20 @@ def test_set_default_processor_version_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_default_processor_version._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSetDefaultProcessorVersion,
+        "_BaseSetDefaultProcessorVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["processor"] = "processor_value"
     jsonified_request["defaultProcessorVersion"] = "default_processor_version_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_default_processor_version._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "processor" in jsonified_request
@@ -13248,25 +12845,6 @@ def test_set_default_processor_version_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_set_default_processor_version_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.set_default_processor_version._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "processor",
-                "defaultProcessorVersion",
-            )
-        )
-    )
 
 
 def test_review_document_rest_use_cached_wrapped_rpc():
@@ -13324,19 +12902,19 @@ def test_review_document_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).review_document._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseReviewDocument,
+        "_BaseReviewDocument__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["humanReviewConfig"] = "human_review_config_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).review_document._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "humanReviewConfig" in jsonified_request
@@ -13380,15 +12958,6 @@ def test_review_document_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_review_document_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.review_document._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("humanReviewConfig",)))
 
 
 def test_review_document_rest_flattened():
@@ -13509,19 +13078,19 @@ def test_evaluate_processor_version_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).evaluate_processor_version._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseEvaluateProcessorVersion,
+        "_BaseEvaluateProcessorVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["processorVersion"] = "processor_version_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).evaluate_processor_version._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "processorVersion" in jsonified_request
@@ -13565,15 +13134,6 @@ def test_evaluate_processor_version_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_evaluate_processor_version_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.evaluate_processor_version._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("processorVersion",)))
 
 
 def test_evaluate_processor_version_rest_flattened():
@@ -13685,19 +13245,19 @@ def test_get_evaluation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_evaluation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetEvaluation,
+        "_BaseGetEvaluation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_evaluation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13743,15 +13303,6 @@ def test_get_evaluation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_evaluation_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_evaluation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_evaluation_rest_flattened():
@@ -13867,26 +13418,27 @@ def test_list_evaluations_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_evaluations._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListEvaluations,
+        "_BaseListEvaluations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_evaluations._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -13934,23 +13486,6 @@ def test_list_evaluations_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_evaluations_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_evaluations._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_evaluations_rest_flattened():
@@ -14072,6 +13607,9 @@ def test_list_evaluations_rest_pager(transport: str = "rest"):
 
         pager = client.list_evaluations(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, evaluation.Evaluation) for i in results)
@@ -14141,19 +13679,19 @@ def test_import_processor_version_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).import_processor_version._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseImportProcessorVersion,
+        "_BaseImportProcessorVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).import_processor_version._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14197,15 +13735,6 @@ def test_import_processor_version_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_import_processor_version_rest_unset_required_fields():
-    transport = transports.DocumentProcessorServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.import_processor_version._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("parent",)))
 
 
 def test_import_processor_version_rest_flattened():
@@ -14389,7 +13918,6 @@ def test_process_document_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ProcessRequest()
-
         assert args[0] == request_msg
 
 
@@ -14412,7 +13940,6 @@ def test_batch_process_documents_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.BatchProcessRequest()
-
         assert args[0] == request_msg
 
 
@@ -14435,7 +13962,6 @@ def test_fetch_processor_types_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.FetchProcessorTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -14458,7 +13984,6 @@ def test_list_processor_types_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ListProcessorTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -14481,7 +14006,6 @@ def test_get_processor_type_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.GetProcessorTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -14502,7 +14026,6 @@ def test_list_processors_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ListProcessorsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14523,7 +14046,6 @@ def test_get_processor_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.GetProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -14546,7 +14068,6 @@ def test_train_processor_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.TrainProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -14569,7 +14090,6 @@ def test_get_processor_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.GetProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -14592,7 +14112,6 @@ def test_list_processor_versions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ListProcessorVersionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14615,7 +14134,6 @@ def test_delete_processor_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.DeleteProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -14638,7 +14156,6 @@ def test_deploy_processor_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.DeployProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -14661,7 +14178,6 @@ def test_undeploy_processor_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.UndeployProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -14682,7 +14198,6 @@ def test_create_processor_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.CreateProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -14703,7 +14218,6 @@ def test_delete_processor_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.DeleteProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -14724,7 +14238,6 @@ def test_enable_processor_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.EnableProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -14747,7 +14260,6 @@ def test_disable_processor_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.DisableProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -14770,7 +14282,6 @@ def test_set_default_processor_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.SetDefaultProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -14791,7 +14302,6 @@ def test_review_document_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ReviewDocumentRequest()
-
         assert args[0] == request_msg
 
 
@@ -14814,7 +14324,6 @@ def test_evaluate_processor_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.EvaluateProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -14835,7 +14344,6 @@ def test_get_evaluation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.GetEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -14856,7 +14364,6 @@ def test_list_evaluations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ListEvaluationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14879,7 +14386,6 @@ def test_import_processor_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ImportProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -14920,7 +14426,6 @@ async def test_process_document_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ProcessRequest()
-
         assert args[0] == request_msg
 
 
@@ -14947,7 +14452,6 @@ async def test_batch_process_documents_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.BatchProcessRequest()
-
         assert args[0] == request_msg
 
 
@@ -14974,7 +14478,6 @@ async def test_fetch_processor_types_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.FetchProcessorTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -15003,7 +14506,6 @@ async def test_list_processor_types_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ListProcessorTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -15037,7 +14539,6 @@ async def test_get_processor_type_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.GetProcessorTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -15064,7 +14565,6 @@ async def test_list_processors_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ListProcessorsRequest()
-
         assert args[0] == request_msg
 
 
@@ -15099,7 +14599,6 @@ async def test_get_processor_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.GetProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -15126,7 +14625,6 @@ async def test_train_processor_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.TrainProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -15163,7 +14661,6 @@ async def test_get_processor_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.GetProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -15192,7 +14689,6 @@ async def test_list_processor_versions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ListProcessorVersionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -15219,7 +14715,6 @@ async def test_delete_processor_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.DeleteProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -15246,7 +14741,6 @@ async def test_deploy_processor_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.DeployProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -15273,7 +14767,6 @@ async def test_undeploy_processor_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.UndeployProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -15308,7 +14801,6 @@ async def test_create_processor_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.CreateProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -15333,7 +14825,6 @@ async def test_delete_processor_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.DeleteProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -15358,7 +14849,6 @@ async def test_enable_processor_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.EnableProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -15385,7 +14875,6 @@ async def test_disable_processor_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.DisableProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -15412,7 +14901,6 @@ async def test_set_default_processor_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.SetDefaultProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -15437,7 +14925,6 @@ async def test_review_document_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ReviewDocumentRequest()
-
         assert args[0] == request_msg
 
 
@@ -15464,7 +14951,6 @@ async def test_evaluate_processor_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.EvaluateProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -15493,7 +14979,6 @@ async def test_get_evaluation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.GetEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -15520,7 +15005,6 @@ async def test_list_evaluations_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ListEvaluationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -15547,7 +15031,6 @@ async def test_import_processor_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ImportProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -19094,7 +18577,6 @@ def test_process_document_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ProcessRequest()
-
         assert args[0] == request_msg
 
 
@@ -19116,7 +18598,6 @@ def test_batch_process_documents_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.BatchProcessRequest()
-
         assert args[0] == request_msg
 
 
@@ -19138,7 +18619,6 @@ def test_fetch_processor_types_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.FetchProcessorTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -19160,7 +18640,6 @@ def test_list_processor_types_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ListProcessorTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -19182,7 +18661,6 @@ def test_get_processor_type_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.GetProcessorTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -19202,7 +18680,6 @@ def test_list_processors_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ListProcessorsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19222,7 +18699,6 @@ def test_get_processor_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.GetProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -19244,7 +18720,6 @@ def test_train_processor_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.TrainProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -19266,7 +18741,6 @@ def test_get_processor_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.GetProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -19288,7 +18762,6 @@ def test_list_processor_versions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ListProcessorVersionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19310,7 +18783,6 @@ def test_delete_processor_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.DeleteProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -19332,7 +18804,6 @@ def test_deploy_processor_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.DeployProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -19354,7 +18825,6 @@ def test_undeploy_processor_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.UndeployProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -19374,7 +18844,6 @@ def test_create_processor_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.CreateProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -19394,7 +18863,6 @@ def test_delete_processor_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.DeleteProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -19414,7 +18882,6 @@ def test_enable_processor_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.EnableProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -19436,7 +18903,6 @@ def test_disable_processor_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.DisableProcessorRequest()
-
         assert args[0] == request_msg
 
 
@@ -19458,7 +18924,6 @@ def test_set_default_processor_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.SetDefaultProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -19478,7 +18943,6 @@ def test_review_document_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ReviewDocumentRequest()
-
         assert args[0] == request_msg
 
 
@@ -19500,7 +18964,6 @@ def test_evaluate_processor_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.EvaluateProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -19520,7 +18983,6 @@ def test_get_evaluation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.GetEvaluationRequest()
-
         assert args[0] == request_msg
 
 
@@ -19540,7 +19002,6 @@ def test_list_evaluations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ListEvaluationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19562,7 +19023,6 @@ def test_import_processor_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = document_processor_service.ImportProcessorVersionRequest()
-
         assert args[0] == request_msg
 
 

@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-geo-type/#history
 
+## [0.7.1](https://github.com/googleapis/google-cloud-python/compare/google-geo-type-v0.7.0...google-geo-type-v0.7.1) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [0.7.0](https://github.com/googleapis/google-cloud-python/compare/google-geo-type-v0.6.0...google-geo-type-v0.7.0) (2026-06-02)
+
+
+### Features
+
+* regenerate remaining packages (#17078) ([cc4f36f65e8b29d28f636e082435801b899cbca0](https://github.com/googleapis/google-cloud-python/commit/cc4f36f65e8b29d28f636e082435801b899cbca0))
+
 ## [0.6.0](https://github.com/googleapis/google-cloud-python/compare/google-geo-type-v0.5.0...google-geo-type-v0.6.0) (2026-03-26)
 
 

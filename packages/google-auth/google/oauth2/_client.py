@@ -29,13 +29,16 @@ import json
 import logging
 import urllib
 
-from google.auth import _exponential_backoff
-from google.auth import _helpers
-from google.auth import credentials
-from google.auth import exceptions
-from google.auth import jwt
-from google.auth import metrics
-from google.auth import transport
+from google.auth import (
+    _exponential_backoff,
+    _helpers,
+    credentials,
+    exceptions,
+    iam,
+    jwt,
+    metrics,
+    transport,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -145,7 +148,7 @@ def _token_endpoint_request_no_throw(
     use_json=False,
     can_retry=True,
     headers=None,
-    **kwargs
+    **kwargs,
 ):
     """Makes a request to the OAuth 2.0 authorization server's token endpoint.
     This function doesn't throw on response errors.
@@ -229,7 +232,7 @@ def _token_endpoint_request(
     use_json=False,
     can_retry=True,
     headers=None,
-    **kwargs
+    **kwargs,
 ):
     """Makes a request to the OAuth 2.0 authorization server's token endpoint.
 
@@ -272,7 +275,7 @@ def _token_endpoint_request(
         use_json=use_json,
         can_retry=can_retry,
         headers=headers,
-        **kwargs
+        **kwargs,
     )
     if not response_status_ok:
         _handle_error_response(response_data, retryable_error)
@@ -353,11 +356,16 @@ def call_iam_generate_id_token_endpoint(
     """
     body = {"audience": audience, "includeEmail": "true", "useEmailAzp": "true"}
 
+    if iam_id_token_endpoint == iam._IAM_IDTOKEN_ENDPOINT:
+        endpoint = iam._build_iam_endpoint(
+            signer_email, universe_domain, None, "generateIdToken"
+        )
+    else:
+        endpoint = iam_id_token_endpoint.format(signer_email)
+
     response_data = _token_endpoint_request(
         request,
-        iam_id_token_endpoint.replace(
-            credentials.DEFAULT_UNIVERSE_DOMAIN, universe_domain
-        ).format(signer_email),
+        endpoint,
         body,
         access_token=access_token,
         use_json=True,
@@ -549,7 +557,7 @@ def _lookup_regional_access_boundary(request, url, headers=None, fail_fast=False
         # Error was already logged by _lookup_regional_access_boundary_request
         return None
 
-    if "encodedLocations" not in response_data:
+    if not isinstance(response_data, dict) or "encodedLocations" not in response_data:
         _LOGGER.error(
             "Regional Access Boundary response malformed: missing 'encodedLocations' key in %s",
             response_data,
@@ -582,7 +590,7 @@ def _lookup_regional_access_boundary_request(
         request, url, can_retry=can_retry, headers=headers, fail_fast=fail_fast
     )
     if not response_status_ok:
-        _LOGGER.warning(
+        _LOGGER.debug(
             "Regional Access Boundary HTTP request failed after retries: response_data=%s, retryable_error=%s",
             response_data,
             retryable_error,

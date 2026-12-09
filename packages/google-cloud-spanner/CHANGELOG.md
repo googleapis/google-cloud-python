@@ -4,6 +4,147 @@
 
 [1]: https://pypi.org/project/google-cloud-spanner/#history
 
+## [3.72.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-spanner-v3.72.1...google-cloud-spanner-v3.72.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **spanner:** add checksum iterator and harden DB-API retry error matching ([#19125](https://github.com/googleapis/google-cloud-python/issues/19125)) ([f89a5e8](https://github.com/googleapis/google-cloud-python/commit/f89a5e8a05862ad5165b1f5ef6e92c9a87eb0c99))
+* **spanner:** avoid mutating caller RequestOptions in place ([#19187](https://github.com/googleapis/google-cloud-python/issues/19187)) ([e281fa2](https://github.com/googleapis/google-cloud-python/commit/e281fa26583019abd5e43e31bf401790425742c1))
+* **spanner:** close underlying stream on streamed result set teardown ([#19156](https://github.com/googleapis/google-cloud-python/issues/19156)) ([ea5494c](https://github.com/googleapis/google-cloud-python/commit/ea5494c6a9e86ecb02090dfa5b63f29b1a47ae3e))
+* **spanner:** eliminate silent SQL truncation in DB-API ([#19046](https://github.com/googleapis/google-cloud-python/issues/19046)) ([8dcaede](https://github.com/googleapis/google-cloud-python/commit/8dcaedeac0348bdf9761c006745c9d5e0de71822))
+* **spanner:** escape identifier delimiters and validate table names ([#19052](https://github.com/googleapis/google-cloud-python/issues/19052)) ([8dcaede](https://github.com/googleapis/google-cloud-python/commit/8dcaedeac0348bdf9761c006745c9d5e0de71822))
+* **spanner:** forward client_options in spanner_dbapi.connect() ([#19183](https://github.com/googleapis/google-cloud-python/issues/19183)) ([9529bf8](https://github.com/googleapis/google-cloud-python/commit/9529bf89be84ace6a99bc95a3b4a2ea778819a67))
+* **spanner:** harden identifier escaping in dbapi driver ([#19054](https://github.com/googleapis/google-cloud-python/issues/19054)) ([8dcaede](https://github.com/googleapis/google-cloud-python/commit/8dcaedeac0348bdf9761c006745c9d5e0de71822))
+* **spanner:** honor session and pool database_role when creating sessions ([#19273](https://github.com/googleapis/google-cloud-python/issues/19273)) ([8754c11](https://github.com/googleapis/google-cloud-python/commit/8754c1109d36edf26b96bd539adf3be9f62d838e))
+* **spanner:** preserve client_options, client_info, instance_type, and TLS settings in Client.copy() ([#19193](https://github.com/googleapis/google-cloud-python/issues/19193)) ([6a00b4a](https://github.com/googleapis/google-cloud-python/commit/6a00b4a64500c6cce9b697a88e1f0f26a6d9c535))
+* **spanner:** preserve emulator_host and labels in Instance.copy() ([#19302](https://github.com/googleapis/google-cloud-python/issues/19302)) ([a601f5f](https://github.com/googleapis/google-cloud-python/commit/a601f5feea4b9fc25466559435293bfb07effdc9))
+* **spanner:** preserve explicit DB-API transactions across retries ([#19289](https://github.com/googleapis/google-cloud-python/issues/19289)) ([3c4fc46](https://github.com/googleapis/google-cloud-python/commit/3c4fc4602310780a4b30bde35aba5f0fc1ed948a))
+* **spanner:** propagate mid-stream fetch errors in DB-API cursor ([#19121](https://github.com/googleapis/google-cloud-python/issues/19121)) ([624637b](https://github.com/googleapis/google-cloud-python/commit/624637b1a2cab23f5c3c3cde26464fd9408480fa)), refs [#19079](https://github.com/googleapis/google-cloud-python/issues/19079)
+* **spanner:** quote database names when creating databases ([#19053](https://github.com/googleapis/google-cloud-python/issues/19053)) ([8dcaede](https://github.com/googleapis/google-cloud-python/commit/8dcaedeac0348bdf9761c006745c9d5e0de71822))
+* **spanner:** retry additional transient InternalServerError errors ([#19175](https://github.com/googleapis/google-cloud-python/issues/19175)) ([c7c957d](https://github.com/googleapis/google-cloud-python/commit/c7c957d6674606972d4653bd393a1363fa6e5483))
+* **spanner:** support parameters and preserve safety in partitioned DML ([#19035](https://github.com/googleapis/google-cloud-python/issues/19035)) ([8dcaede](https://github.com/googleapis/google-cloud-python/commit/8dcaedeac0348bdf9761c006745c9d5e0de71822))
+
+
+### Documentation
+
+* **spanner:** document DB-API partition ID contents and trust model ([#19292](https://github.com/googleapis/google-cloud-python/issues/19292)) ([c140818](https://github.com/googleapis/google-cloud-python/commit/c140818577943a159dcded80c38b2095e32c1c6d))
+
+## [3.72.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-spanner-v3.72.0...google-cloud-spanner-v3.72.1) (2026-11-22)
+
+
+### Bug Fixes
+
+* **spanner:** respect universe_domain and client_options in metrics exporter ([#19172](https://github.com/googleapis/google-cloud-python/issues/19172)) ([6160b0d](https://github.com/googleapis/google-cloud-python/commit/6160b0d0fd6ca20d2481859e9c2035ffab2c60a6))
+
+## [3.72.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-spanner-v3.71.0...google-cloud-spanner-v3.72.0) (2026-11-12)
+
+
+### Features
+
+* **dbapi:** wire timeout parameter through Connection to execute_sql ([#18484](https://github.com/googleapis/google-cloud-python/issues/18484)) ([98fc304](https://github.com/googleapis/google-cloud-python/commit/98fc3045ce3e3c5979f7bc7536bc7d0ef8f9a43b))
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+* **spanner:** auth login support for Spanner Omni endpoints ([#18273](https://github.com/googleapis/google-cloud-python/issues/18273)) ([9e0548d](https://github.com/googleapis/google-cloud-python/commit/9e0548de1f8292968e0b0047ea5ddda175830908))
+* update API sources and regenerate ([#18797](https://github.com/googleapis/google-cloud-python/issues/18797)) ([be4d954](https://github.com/googleapis/google-cloud-python/commit/be4d954baf9a27cad04637183047b156afa4784a))
+
+
+### Bug Fixes
+
+* **google-cloud-spanner:** clear buffered DDL statements on rollback and flush on autocommit ([#18636](https://github.com/googleapis/google-cloud-python/issues/18636)) ([15d6a2c](https://github.com/googleapis/google-cloud-python/commit/15d6a2c84ce7303d177e2618284953fcd6aab3b7))
+* **google-cloud-spanner:** do not replay DDL statements on transaction retry ([#18625](https://github.com/googleapis/google-cloud-python/issues/18625)) ([78b9da2](https://github.com/googleapis/google-cloud-python/commit/78b9da2ed66434099f786b6d785d3855e5457075))
+* **spanner:** correctly wrap async streaming calls in metrics interceptor ([#18581](https://github.com/googleapis/google-cloud-python/issues/18581)) ([2d19b0a](https://github.com/googleapis/google-cloud-python/commit/2d19b0a652cbe79005da2b55b553d2c99fe95da9))
+* **spanner:** eliminate duplicate metrics capture and measure full streaming latency ([#18605](https://github.com/googleapis/google-cloud-python/issues/18605)) ([a7678fd](https://github.com/googleapis/google-cloud-python/commit/a7678fd8c797e20d6f1fe0c8af84e7ded451f923))
+* **spanner:** record streaming operation completion when stream finishes ([#18704](https://github.com/googleapis/google-cloud-python/issues/18704)) ([ddeae47](https://github.com/googleapis/google-cloud-python/commit/ddeae47a5e5a18bee826b92eafb2d58d859538ff))
+* **spanner:** release transaction lock if inline begin fails ([#18409](https://github.com/googleapis/google-cloud-python/issues/18409)) ([dd24029](https://github.com/googleapis/google-cloud-python/commit/dd2402999bdaae9b96380486c8bfd7d89c612b31))
+* **spanner:** stop deleting multiplexed sessions on rotation and close ([#18332](https://github.com/googleapis/google-cloud-python/issues/18332)) ([c38e960](https://github.com/googleapis/google-cloud-python/commit/c38e960ae0349f9856c012c668c07fac24f8f0dc))
+
+
+### Performance Improvements
+
+* **spanner:** add fast-path for multiplexed session acquisition ([#18317](https://github.com/googleapis/google-cloud-python/issues/18317)) ([9569b39](https://github.com/googleapis/google-cloud-python/commit/9569b3989e94de9808c9343039535c2492204a72))
+* **spanner:** avoid allocating empty RequestOptions on read and query paths ([#18422](https://github.com/googleapis/google-cloud-python/issues/18422)) ([3743ff0](https://github.com/googleapis/google-cloud-python/commit/3743ff0c65044aa204f29ec8b758f3c60ca93737))
+* **spanner:** build ExecuteSqlRequest on the raw protobuf message ([#18379](https://github.com/googleapis/google-cloud-python/issues/18379)) ([6d91fec](https://github.com/googleapis/google-cloud-python/commit/6d91fecb4009e6abfe5f114645556c5092b14df2))
+* **spanner:** eliminate redundant tracing span in run_in_transaction ([#18357](https://github.com/googleapis/google-cloud-python/issues/18357)) ([181e26a](https://github.com/googleapis/google-cloud-python/commit/181e26a2475a028b2781caa75c10af0a99256431))
+* **spanner:** optimize built-in metrics hot path and harden concurrency ([#18329](https://github.com/googleapis/google-cloud-python/issues/18329)) ([f2a791f](https://github.com/googleapis/google-cloud-python/commit/f2a791f3c30d800ebe637e41ba88e99130142a11))
+* **spanner:** optimize query option merging and prevent in-place mutation ([#18358](https://github.com/googleapis/google-cloud-python/issues/18358)) ([8cb3c6a](https://github.com/googleapis/google-cloud-python/commit/8cb3c6a6556ccac9cef008bf34aee51aa70d8ead))
+* **spanner:** optimize query parameter encoding with direct type dispatch ([#18359](https://github.com/googleapis/google-cloud-python/issues/18359)) ([f06497c](https://github.com/googleapis/google-cloud-python/commit/f06497cdf17f77d87e9f056c428aad20b630b1e1))
+* **spanner:** optimize query result decoding and type resolution ([#18330](https://github.com/googleapis/google-cloud-python/issues/18330)) ([ce72986](https://github.com/googleapis/google-cloud-python/commit/ce72986884938bceeabd251bfd0212f1760f83ff))
+* **spanner:** optimize request ID header generation and retry closures ([#18408](https://github.com/googleapis/google-cloud-python/issues/18408)) ([ad03b95](https://github.com/googleapis/google-cloud-python/commit/ad03b95d16184762176614c5adb556c7f33c654b))
+* **spanner:** optimize row popping in StreamedResultSet ([#18316](https://github.com/googleapis/google-cloud-python/issues/18316)) ([e66103d](https://github.com/googleapis/google-cloud-python/commit/e66103d450af97e8aa51319e1e814e075d3a89c7))
+* **spanner:** optimize single-chunk results and single-row lookups ([#18602](https://github.com/googleapis/google-cloud-python/issues/18602)) ([05b3775](https://github.com/googleapis/google-cloud-python/commit/05b37756b0c4cb43ae978c928e90b1ff40a07ccd))
+* **spanner:** prune lock and begin event allocations on single-use snapshots ([#18420](https://github.com/googleapis/google-cloud-python/issues/18420)) ([ab56473](https://github.com/googleapis/google-cloud-python/commit/ab564738979f07c29ffb5774cdaa47307540ebe0))
+* **spanner:** short-circuit trace_call when tracing is inactive ([#18356](https://github.com/googleapis/google-cloud-python/issues/18356)) ([58031be](https://github.com/googleapis/google-cloud-python/commit/58031bed73f1d759081dbf9ffbe84fb4955c9ff7))
+* **spanner:** support PartialResultSet.last with background stream draining ([#18320](https://github.com/googleapis/google-cloud-python/issues/18320)) ([80efd63](https://github.com/googleapis/google-cloud-python/commit/80efd633fde5480d83c6889f8a3bf2e98a73370c))
+
+
+### Documentation
+
+* fix typos ([#18979](https://github.com/googleapis/google-cloud-python/issues/18979)) ([5c8baeb](https://github.com/googleapis/google-cloud-python/commit/5c8baeb753c29e5bf00428a4471d530179b50649))
+
+## [3.71.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-spanner-v3.70.0...google-cloud-spanner-v3.71.0) (2026-09-03)
+
+
+### Features
+
+* add send and ack mutations Cloud Spanner Queues  ([#17728](https://github.com/googleapis/google-cloud-python/issues/17728)) ([182ff9f](https://github.com/googleapis/google-cloud-python/commit/182ff9f3ad1a1ce34ea0c57ca572c0d397f16ae9)), refs [#17727](https://github.com/googleapis/google-cloud-python/issues/17727)
+
+## [3.70.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-spanner-v3.69.1...google-cloud-spanner-v3.70.0) (2026-08-21)
+
+
+### Features
+
+* check python and dependency versions in spanner packages ([#18177](https://github.com/googleapis/google-cloud-python/issues/18177)) ([b4d9717](https://github.com/googleapis/google-cloud-python/commit/b4d97179f151d5ff37e6c7dbbd190a84c7d936a9))
+* **spanner:** add DataBoost and auto_partition_mode support to DBAPI driver ([#18161](https://github.com/googleapis/google-cloud-python/issues/18161)) ([5bc3899](https://github.com/googleapis/google-cloud-python/commit/5bc3899be81702b50efc2b4b67fe7f80c7506242))
+
+
+### Bug Fixes
+
+* **spanner:** buffer returned rows in autocommit DML statements ([#18152](https://github.com/googleapis/google-cloud-python/issues/18152)) ([7f8a552](https://github.com/googleapis/google-cloud-python/commit/7f8a552e3201dcb75ca8f4b8861fa940d95ecd2f))
+
+
+### Documentation
+
+* **handwritten:** centralize CONTRIBUTING.rst pointers ([#17642](https://github.com/googleapis/google-cloud-python/issues/17642)) ([23b9499](https://github.com/googleapis/google-cloud-python/commit/23b94994bd5251493b81d91657d1f79a5d3c4b97))
+
+## [3.69.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-spanner-v3.69.0...google-cloud-spanner-v3.69.1) (2026-08-06)
+
+
+### Bug Fixes
+
+* bump grpcio to 1.59.0; require Python 3.10+ ([#17351](https://github.com/googleapis/google-cloud-python/issues/17351)) ([a53487a](https://github.com/googleapis/google-cloud-python/commit/a53487a009c21912ea6c99fe3a5e0e52a26b31ef))
+* **metrics:** fix GFE and AFE metrics publishing ([#17561](https://github.com/googleapis/google-cloud-python/issues/17561)) ([abf1178](https://github.com/googleapis/google-cloud-python/commit/abf117892eac3e973749f94fc7a225f1d122fd20))
+* **spanner:** escape embedded backticks in dbapi escape_name ([#17810](https://github.com/googleapis/google-cloud-python/issues/17810)) ([c8b0b28](https://github.com/googleapis/google-cloud-python/commit/c8b0b2841d424ad24228d8b537d7920de078dd23))
+* **spanner:** implement dict protocol and nested unwrapping for JsonObject ([#17915](https://github.com/googleapis/google-cloud-python/issues/17915)) ([06c1f05](https://github.com/googleapis/google-cloud-python/commit/06c1f052147c1b69a8d858d17df87bbab3dfdda6)), refs [#15870](https://github.com/googleapis/google-cloud-python/issues/15870)
+
+## [3.69.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-spanner-v3.68.0...google-cloud-spanner-v3.69.0) (2026-06-25)
+
+
+### Features
+
+* regenerate google-cloud-spanner ([#17578](https://github.com/googleapis/google-cloud-python/issues/17578)) ([39b252f](https://github.com/googleapis/google-cloud-python/commit/39b252f4effe7e8915efa8796d90fd29f356bf96))
+
+## [3.68.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-spanner-v3.67.0...google-cloud-spanner-v3.68.0) (2026-06-11)
+
+
+### Features
+
+* add asynchronous code snippets and minor cleanup changes (#17337) ([d6aaf610fa97b76077cacade2fca306dbe1e8c80](https://github.com/googleapis/google-cloud-python/commit/d6aaf610fa97b76077cacade2fca306dbe1e8c80))
+
+## [3.67.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-spanner-v3.66.0...google-cloud-spanner-v3.67.0) (2026-06-02)
+
+
+### Features
+
+* drop Python 3.7-3.9 support and regenerate (#17169) ([2408166fec2fac7fc19f15d89f1b7bbb329c5ace](https://github.com/googleapis/google-cloud-python/commit/2408166fec2fac7fc19f15d89f1b7bbb329c5ace))
+* log client configuration at startup (#17040) ([a830a78547c4fba545f8789fecfac97107ca799f](https://github.com/googleapis/google-cloud-python/commit/a830a78547c4fba545f8789fecfac97107ca799f))
+* drop python runtime 3.9  (#17070) ([cddabc0f48c198f7866756fc1f8e45b5b208731d](https://github.com/googleapis/google-cloud-python/commit/cddabc0f48c198f7866756fc1f8e45b5b208731d))
+* update API sources and regenerate (#16998) ([cef659d8207939aab3834a32c99a3a2738cb3015](https://github.com/googleapis/google-cloud-python/commit/cef659d8207939aab3834a32c99a3a2738cb3015))
+
+
+### Bug Fixes
+
+* replace insecure pickle with json for partition deserialization (#17014) ([86e57cb9b6ec4266773e99e8a5f60eda78cd1e11](https://github.com/googleapis/google-cloud-python/commit/86e57cb9b6ec4266773e99e8a5f60eda78cd1e11))
+
 ## [3.66.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-spanner-v3.65.0...google-cloud-spanner-v3.66.0) (2026-05-06)
 
 

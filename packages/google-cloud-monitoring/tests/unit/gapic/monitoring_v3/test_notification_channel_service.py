@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -75,6 +76,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -115,230 +128,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert NotificationChannelServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        NotificationChannelServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        NotificationChannelServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        NotificationChannelServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        NotificationChannelServiceClient._get_default_mtls_endpoint(
-            sandbox_mtls_endpoint
-        )
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        NotificationChannelServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        NotificationChannelServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert NotificationChannelServiceClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert NotificationChannelServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert NotificationChannelServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                NotificationChannelServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert NotificationChannelServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert NotificationChannelServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert NotificationChannelServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert NotificationChannelServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            NotificationChannelServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert NotificationChannelServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert NotificationChannelServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert (
-                NotificationChannelServiceClient._use_client_cert_effective() is False
-            )
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert NotificationChannelServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert (
-                NotificationChannelServiceClient._use_client_cert_effective() is False
-            )
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert NotificationChannelServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert (
-                NotificationChannelServiceClient._use_client_cert_effective() is False
-            )
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert NotificationChannelServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert (
-                NotificationChannelServiceClient._use_client_cert_effective() is False
-            )
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert (
-                NotificationChannelServiceClient._use_client_cert_effective() is False
-            )
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                NotificationChannelServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert (
-                NotificationChannelServiceClient._use_client_cert_effective() is False
-            )
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert (
-                    NotificationChannelServiceClient._use_client_cert_effective()
-                    is False
-                )
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -376,107 +178,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    NotificationChannelServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(NotificationChannelServiceClient),
-)
-@mock.patch.object(
-    NotificationChannelServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(NotificationChannelServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = NotificationChannelServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = (
-        NotificationChannelServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-            UNIVERSE_DOMAIN=default_universe
-        )
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = NotificationChannelServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        NotificationChannelServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        NotificationChannelServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == NotificationChannelServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        NotificationChannelServiceClient._get_api_endpoint(
-            None, None, default_universe, "auto"
-        )
-        == default_endpoint
-    )
-    assert (
-        NotificationChannelServiceClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == NotificationChannelServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        NotificationChannelServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == NotificationChannelServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        NotificationChannelServiceClient._get_api_endpoint(
-            None, None, mock_universe, "never"
-        )
-        == mock_endpoint
-    )
-    assert (
-        NotificationChannelServiceClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        NotificationChannelServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        NotificationChannelServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        NotificationChannelServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        NotificationChannelServiceClient._get_universe_domain(None, None)
-        == NotificationChannelServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        NotificationChannelServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -990,11 +691,19 @@ def test_notification_channel_service_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1037,11 +746,19 @@ def test_notification_channel_service_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1373,8 +1090,8 @@ def test_notification_channel_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        notification_service.ListNotificationChannelDescriptorsRequest,
-        dict,
+        notification_service.ListNotificationChannelDescriptorsRequest(),
+        {},
     ],
 )
 def test_list_notification_channel_descriptors(request_type, transport: str = "grpc"):
@@ -1385,7 +1102,7 @@ def test_list_notification_channel_descriptors(request_type, transport: str = "g
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1436,12 +1153,11 @@ def test_list_notification_channel_descriptors_non_empty_request_with_auto_popul
         client.list_notification_channel_descriptors(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == notification_service.ListNotificationChannelDescriptorsRequest(
+        request_msg = notification_service.ListNotificationChannelDescriptorsRequest(
             name="name_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_notification_channel_descriptors_use_cached_wrapped_rpc():
@@ -1527,9 +1243,15 @@ async def test_list_notification_channel_descriptors_async_use_cached_wrapped_rp
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        notification_service.ListNotificationChannelDescriptorsRequest(),
+        {},
+    ],
+)
 async def test_list_notification_channel_descriptors_async(
-    transport: str = "grpc_asyncio",
-    request_type=notification_service.ListNotificationChannelDescriptorsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NotificationChannelServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1538,7 +1260,7 @@ async def test_list_notification_channel_descriptors_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1561,11 +1283,6 @@ async def test_list_notification_channel_descriptors_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListNotificationChannelDescriptorsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_notification_channel_descriptors_async_from_dict():
-    await test_list_notification_channel_descriptors_async(request_type=dict)
 
 
 def test_list_notification_channel_descriptors_field_headers():
@@ -1778,6 +1495,9 @@ def test_list_notification_channel_descriptors_pager(transport_name: str = "grpc
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -1872,6 +1592,8 @@ async def test_list_notification_channel_descriptors_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1934,8 +1656,8 @@ async def test_list_notification_channel_descriptors_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        notification_service.GetNotificationChannelDescriptorRequest,
-        dict,
+        notification_service.GetNotificationChannelDescriptorRequest(),
+        {},
     ],
 )
 def test_get_notification_channel_descriptor(request_type, transport: str = "grpc"):
@@ -1946,7 +1668,7 @@ def test_get_notification_channel_descriptor(request_type, transport: str = "grp
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2004,9 +1726,10 @@ def test_get_notification_channel_descriptor_non_empty_request_with_auto_populat
         client.get_notification_channel_descriptor(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == notification_service.GetNotificationChannelDescriptorRequest(
+        request_msg = notification_service.GetNotificationChannelDescriptorRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_notification_channel_descriptor_use_cached_wrapped_rpc():
@@ -2092,9 +1815,15 @@ async def test_get_notification_channel_descriptor_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        notification_service.GetNotificationChannelDescriptorRequest(),
+        {},
+    ],
+)
 async def test_get_notification_channel_descriptor_async(
-    transport: str = "grpc_asyncio",
-    request_type=notification_service.GetNotificationChannelDescriptorRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NotificationChannelServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2103,7 +1832,7 @@ async def test_get_notification_channel_descriptor_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2136,11 +1865,6 @@ async def test_get_notification_channel_descriptor_async(
     assert response.description == "description_value"
     assert response.supported_tiers == [common.ServiceTier.SERVICE_TIER_BASIC]
     assert response.launch_stage == launch_stage_pb2.LaunchStage.UNIMPLEMENTED
-
-
-@pytest.mark.asyncio
-async def test_get_notification_channel_descriptor_async_from_dict():
-    await test_get_notification_channel_descriptor_async(request_type=dict)
 
 
 def test_get_notification_channel_descriptor_field_headers():
@@ -2297,8 +2021,8 @@ async def test_get_notification_channel_descriptor_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        notification_service.ListNotificationChannelsRequest,
-        dict,
+        notification_service.ListNotificationChannelsRequest(),
+        {},
     ],
 )
 def test_list_notification_channels(request_type, transport: str = "grpc"):
@@ -2309,7 +2033,7 @@ def test_list_notification_channels(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2362,12 +2086,13 @@ def test_list_notification_channels_non_empty_request_with_auto_populated_field(
         client.list_notification_channels(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == notification_service.ListNotificationChannelsRequest(
+        request_msg = notification_service.ListNotificationChannelsRequest(
             name="name_value",
             filter="filter_value",
             order_by="order_by_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_notification_channels_use_cached_wrapped_rpc():
@@ -2453,9 +2178,15 @@ async def test_list_notification_channels_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        notification_service.ListNotificationChannelsRequest(),
+        {},
+    ],
+)
 async def test_list_notification_channels_async(
-    transport: str = "grpc_asyncio",
-    request_type=notification_service.ListNotificationChannelsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NotificationChannelServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2464,7 +2195,7 @@ async def test_list_notification_channels_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2489,11 +2220,6 @@ async def test_list_notification_channels_async(
     assert isinstance(response, pagers.ListNotificationChannelsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.total_size == 1086
-
-
-@pytest.mark.asyncio
-async def test_list_notification_channels_async_from_dict():
-    await test_list_notification_channels_async(request_type=dict)
 
 
 def test_list_notification_channels_field_headers():
@@ -2700,6 +2426,9 @@ def test_list_notification_channels_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, notification.NotificationChannel) for i in results)
@@ -2792,6 +2521,8 @@ async def test_list_notification_channels_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2850,8 +2581,8 @@ async def test_list_notification_channels_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        notification_service.GetNotificationChannelRequest,
-        dict,
+        notification_service.GetNotificationChannelRequest(),
+        {},
     ],
 )
 def test_get_notification_channel(request_type, transport: str = "grpc"):
@@ -2862,7 +2593,7 @@ def test_get_notification_channel(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2921,9 +2652,10 @@ def test_get_notification_channel_non_empty_request_with_auto_populated_field():
         client.get_notification_channel(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == notification_service.GetNotificationChannelRequest(
+        request_msg = notification_service.GetNotificationChannelRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_notification_channel_use_cached_wrapped_rpc():
@@ -3009,9 +2741,15 @@ async def test_get_notification_channel_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        notification_service.GetNotificationChannelRequest(),
+        {},
+    ],
+)
 async def test_get_notification_channel_async(
-    transport: str = "grpc_asyncio",
-    request_type=notification_service.GetNotificationChannelRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NotificationChannelServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3020,7 +2758,7 @@ async def test_get_notification_channel_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3054,11 +2792,6 @@ async def test_get_notification_channel_async(
         response.verification_status
         == notification.NotificationChannel.VerificationStatus.UNVERIFIED
     )
-
-
-@pytest.mark.asyncio
-async def test_get_notification_channel_async_from_dict():
-    await test_get_notification_channel_async(request_type=dict)
 
 
 def test_get_notification_channel_field_headers():
@@ -3215,8 +2948,8 @@ async def test_get_notification_channel_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        notification_service.CreateNotificationChannelRequest,
-        dict,
+        notification_service.CreateNotificationChannelRequest(),
+        {},
     ],
 )
 def test_create_notification_channel(request_type, transport: str = "grpc"):
@@ -3227,7 +2960,7 @@ def test_create_notification_channel(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3286,9 +3019,10 @@ def test_create_notification_channel_non_empty_request_with_auto_populated_field
         client.create_notification_channel(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == notification_service.CreateNotificationChannelRequest(
+        request_msg = notification_service.CreateNotificationChannelRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_notification_channel_use_cached_wrapped_rpc():
@@ -3374,9 +3108,15 @@ async def test_create_notification_channel_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        notification_service.CreateNotificationChannelRequest(),
+        {},
+    ],
+)
 async def test_create_notification_channel_async(
-    transport: str = "grpc_asyncio",
-    request_type=notification_service.CreateNotificationChannelRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NotificationChannelServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3385,7 +3125,7 @@ async def test_create_notification_channel_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3419,11 +3159,6 @@ async def test_create_notification_channel_async(
         response.verification_status
         == notification.NotificationChannel.VerificationStatus.UNVERIFIED
     )
-
-
-@pytest.mark.asyncio
-async def test_create_notification_channel_async_from_dict():
-    await test_create_notification_channel_async(request_type=dict)
 
 
 def test_create_notification_channel_field_headers():
@@ -3590,8 +3325,8 @@ async def test_create_notification_channel_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        notification_service.UpdateNotificationChannelRequest,
-        dict,
+        notification_service.UpdateNotificationChannelRequest(),
+        {},
     ],
 )
 def test_update_notification_channel(request_type, transport: str = "grpc"):
@@ -3602,7 +3337,7 @@ def test_update_notification_channel(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3659,7 +3394,8 @@ def test_update_notification_channel_non_empty_request_with_auto_populated_field
         client.update_notification_channel(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == notification_service.UpdateNotificationChannelRequest()
+        request_msg = notification_service.UpdateNotificationChannelRequest()
+        assert args[0] == request_msg
 
 
 def test_update_notification_channel_use_cached_wrapped_rpc():
@@ -3745,9 +3481,15 @@ async def test_update_notification_channel_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        notification_service.UpdateNotificationChannelRequest(),
+        {},
+    ],
+)
 async def test_update_notification_channel_async(
-    transport: str = "grpc_asyncio",
-    request_type=notification_service.UpdateNotificationChannelRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NotificationChannelServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3756,7 +3498,7 @@ async def test_update_notification_channel_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3790,11 +3532,6 @@ async def test_update_notification_channel_async(
         response.verification_status
         == notification.NotificationChannel.VerificationStatus.UNVERIFIED
     )
-
-
-@pytest.mark.asyncio
-async def test_update_notification_channel_async_from_dict():
-    await test_update_notification_channel_async(request_type=dict)
 
 
 def test_update_notification_channel_field_headers():
@@ -3961,8 +3698,8 @@ async def test_update_notification_channel_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        notification_service.DeleteNotificationChannelRequest,
-        dict,
+        notification_service.DeleteNotificationChannelRequest(),
+        {},
     ],
 )
 def test_delete_notification_channel(request_type, transport: str = "grpc"):
@@ -3973,7 +3710,7 @@ def test_delete_notification_channel(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4018,9 +3755,10 @@ def test_delete_notification_channel_non_empty_request_with_auto_populated_field
         client.delete_notification_channel(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == notification_service.DeleteNotificationChannelRequest(
+        request_msg = notification_service.DeleteNotificationChannelRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_notification_channel_use_cached_wrapped_rpc():
@@ -4106,9 +3844,15 @@ async def test_delete_notification_channel_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        notification_service.DeleteNotificationChannelRequest(),
+        {},
+    ],
+)
 async def test_delete_notification_channel_async(
-    transport: str = "grpc_asyncio",
-    request_type=notification_service.DeleteNotificationChannelRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NotificationChannelServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4117,7 +3861,7 @@ async def test_delete_notification_channel_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4135,11 +3879,6 @@ async def test_delete_notification_channel_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_notification_channel_async_from_dict():
-    await test_delete_notification_channel_async(request_type=dict)
 
 
 def test_delete_notification_channel_field_headers():
@@ -4302,8 +4041,8 @@ async def test_delete_notification_channel_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        notification_service.SendNotificationChannelVerificationCodeRequest,
-        dict,
+        notification_service.SendNotificationChannelVerificationCodeRequest(),
+        {},
     ],
 )
 def test_send_notification_channel_verification_code(
@@ -4316,7 +4055,7 @@ def test_send_notification_channel_verification_code(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4361,11 +4100,12 @@ def test_send_notification_channel_verification_code_non_empty_request_with_auto
         client.send_notification_channel_verification_code(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == notification_service.SendNotificationChannelVerificationCodeRequest(
-            name="name_value",
+        request_msg = (
+            notification_service.SendNotificationChannelVerificationCodeRequest(
+                name="name_value",
+            )
         )
+        assert args[0] == request_msg
 
 
 def test_send_notification_channel_verification_code_use_cached_wrapped_rpc():
@@ -4451,9 +4191,15 @@ async def test_send_notification_channel_verification_code_async_use_cached_wrap
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        notification_service.SendNotificationChannelVerificationCodeRequest(),
+        {},
+    ],
+)
 async def test_send_notification_channel_verification_code_async(
-    transport: str = "grpc_asyncio",
-    request_type=notification_service.SendNotificationChannelVerificationCodeRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NotificationChannelServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4462,7 +4208,7 @@ async def test_send_notification_channel_verification_code_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4480,11 +4226,6 @@ async def test_send_notification_channel_verification_code_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_send_notification_channel_verification_code_async_from_dict():
-    await test_send_notification_channel_verification_code_async(request_type=dict)
 
 
 def test_send_notification_channel_verification_code_field_headers():
@@ -4637,8 +4378,8 @@ async def test_send_notification_channel_verification_code_flattened_error_async
 @pytest.mark.parametrize(
     "request_type",
     [
-        notification_service.GetNotificationChannelVerificationCodeRequest,
-        dict,
+        notification_service.GetNotificationChannelVerificationCodeRequest(),
+        {},
     ],
 )
 def test_get_notification_channel_verification_code(
@@ -4651,7 +4392,7 @@ def test_get_notification_channel_verification_code(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4703,11 +4444,12 @@ def test_get_notification_channel_verification_code_non_empty_request_with_auto_
         client.get_notification_channel_verification_code(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == notification_service.GetNotificationChannelVerificationCodeRequest(
-            name="name_value",
+        request_msg = (
+            notification_service.GetNotificationChannelVerificationCodeRequest(
+                name="name_value",
+            )
         )
+        assert args[0] == request_msg
 
 
 def test_get_notification_channel_verification_code_use_cached_wrapped_rpc():
@@ -4793,9 +4535,15 @@ async def test_get_notification_channel_verification_code_async_use_cached_wrapp
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        notification_service.GetNotificationChannelVerificationCodeRequest(),
+        {},
+    ],
+)
 async def test_get_notification_channel_verification_code_async(
-    transport: str = "grpc_asyncio",
-    request_type=notification_service.GetNotificationChannelVerificationCodeRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NotificationChannelServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4804,7 +4552,7 @@ async def test_get_notification_channel_verification_code_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4829,11 +4577,6 @@ async def test_get_notification_channel_verification_code_async(
         response, notification_service.GetNotificationChannelVerificationCodeResponse
     )
     assert response.code == "code_value"
-
-
-@pytest.mark.asyncio
-async def test_get_notification_channel_verification_code_async_from_dict():
-    await test_get_notification_channel_verification_code_async(request_type=dict)
 
 
 def test_get_notification_channel_verification_code_field_headers():
@@ -4996,8 +4739,8 @@ async def test_get_notification_channel_verification_code_flattened_error_async(
 @pytest.mark.parametrize(
     "request_type",
     [
-        notification_service.VerifyNotificationChannelRequest,
-        dict,
+        notification_service.VerifyNotificationChannelRequest(),
+        {},
     ],
 )
 def test_verify_notification_channel(request_type, transport: str = "grpc"):
@@ -5008,7 +4751,7 @@ def test_verify_notification_channel(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5068,10 +4811,11 @@ def test_verify_notification_channel_non_empty_request_with_auto_populated_field
         client.verify_notification_channel(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == notification_service.VerifyNotificationChannelRequest(
+        request_msg = notification_service.VerifyNotificationChannelRequest(
             name="name_value",
             code="code_value",
         )
+        assert args[0] == request_msg
 
 
 def test_verify_notification_channel_use_cached_wrapped_rpc():
@@ -5157,9 +4901,15 @@ async def test_verify_notification_channel_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        notification_service.VerifyNotificationChannelRequest(),
+        {},
+    ],
+)
 async def test_verify_notification_channel_async(
-    transport: str = "grpc_asyncio",
-    request_type=notification_service.VerifyNotificationChannelRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NotificationChannelServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5168,7 +4918,7 @@ async def test_verify_notification_channel_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5202,11 +4952,6 @@ async def test_verify_notification_channel_async(
         response.verification_status
         == notification.NotificationChannel.VerificationStatus.UNVERIFIED
     )
-
-
-@pytest.mark.asyncio
-async def test_verify_notification_channel_async_from_dict():
-    await test_verify_notification_channel_async(request_type=dict)
 
 
 def test_verify_notification_channel_field_headers():
@@ -5496,7 +5241,6 @@ def test_list_notification_channel_descriptors_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.ListNotificationChannelDescriptorsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5519,7 +5263,6 @@ def test_get_notification_channel_descriptor_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.GetNotificationChannelDescriptorRequest()
-
         assert args[0] == request_msg
 
 
@@ -5542,7 +5285,6 @@ def test_list_notification_channels_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.ListNotificationChannelsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5565,7 +5307,6 @@ def test_get_notification_channel_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.GetNotificationChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -5588,7 +5329,6 @@ def test_create_notification_channel_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.CreateNotificationChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -5611,7 +5351,6 @@ def test_update_notification_channel_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.UpdateNotificationChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -5634,7 +5373,6 @@ def test_delete_notification_channel_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.DeleteNotificationChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -5659,7 +5397,6 @@ def test_send_notification_channel_verification_code_empty_call_grpc():
         request_msg = (
             notification_service.SendNotificationChannelVerificationCodeRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -5686,7 +5423,6 @@ def test_get_notification_channel_verification_code_empty_call_grpc():
         request_msg = (
             notification_service.GetNotificationChannelVerificationCodeRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -5709,7 +5445,6 @@ def test_verify_notification_channel_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.VerifyNotificationChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -5752,7 +5487,6 @@ async def test_list_notification_channel_descriptors_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.ListNotificationChannelDescriptorsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5786,7 +5520,6 @@ async def test_get_notification_channel_descriptor_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.GetNotificationChannelDescriptorRequest()
-
         assert args[0] == request_msg
 
 
@@ -5816,7 +5549,6 @@ async def test_list_notification_channels_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.ListNotificationChannelsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5849,7 +5581,6 @@ async def test_get_notification_channel_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.GetNotificationChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -5882,7 +5613,6 @@ async def test_create_notification_channel_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.CreateNotificationChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -5915,7 +5645,6 @@ async def test_update_notification_channel_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.UpdateNotificationChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -5940,7 +5669,6 @@ async def test_delete_notification_channel_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.DeleteNotificationChannelRequest()
-
         assert args[0] == request_msg
 
 
@@ -5967,7 +5695,6 @@ async def test_send_notification_channel_verification_code_empty_call_grpc_async
         request_msg = (
             notification_service.SendNotificationChannelVerificationCodeRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -5998,7 +5725,6 @@ async def test_get_notification_channel_verification_code_empty_call_grpc_asynci
         request_msg = (
             notification_service.GetNotificationChannelVerificationCodeRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -6031,7 +5757,6 @@ async def test_verify_notification_channel_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = notification_service.VerifyNotificationChannelRequest()
-
         assert args[0] == request_msg
 
 

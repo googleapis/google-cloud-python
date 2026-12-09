@@ -35,6 +35,7 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.cloud.dataplex_v1._compat import transcode_request
 from google.cloud.dataplex_v1.types import catalog
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -60,8 +61,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class CatalogServiceRestInterceptor:
@@ -312,6 +312,14 @@ class CatalogServiceRestInterceptor:
                 return request, metadata
 
             def post_lookup_entry_links(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_modify_entry(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_modify_entry(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -1727,6 +1735,48 @@ class CatalogServiceRestInterceptor:
         """
         return response, metadata
 
+    def pre_modify_entry(
+        self,
+        request: catalog.ModifyEntryRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[catalog.ModifyEntryRequest, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Pre-rpc interceptor for modify_entry
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the CatalogService server.
+        """
+        return request, metadata
+
+    def post_modify_entry(self, response: catalog.Entry) -> catalog.Entry:
+        """Post-rpc interceptor for modify_entry
+
+        DEPRECATED. Please use the `post_modify_entry_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the CatalogService server but before
+        it is returned to user code. This `post_modify_entry` interceptor runs
+        before the `post_modify_entry_with_metadata` interceptor.
+        """
+        return response
+
+    def post_modify_entry_with_metadata(
+        self, response: catalog.Entry, metadata: Sequence[Tuple[str, Union[str, bytes]]]
+    ) -> Tuple[catalog.Entry, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for modify_entry
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the CatalogService server but before it is returned to user code.
+
+        We recommend only using this `post_modify_entry_with_metadata`
+        interceptor in new development instead of the `post_modify_entry` interceptor.
+        When both interceptors are used, this `post_modify_entry_with_metadata` interceptor runs after the
+        `post_modify_entry` interceptor. The (possibly modified) response returned by
+        `post_modify_entry` will be passed to
+        `post_modify_entry_with_metadata`.
+        """
+        return response, metadata
+
     def pre_search_entries(
         self,
         request: catalog.SearchEntriesRequest,
@@ -2489,21 +2539,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseCancelMetadataJob._get_http_options()
-
             request, metadata = self._interceptor.pre_cancel_metadata_job(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseCancelMetadataJob._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseCancelMetadataJob._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseCancelMetadataJob._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseCancelMetadataJob,
+                    "_BaseCancelMetadataJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2608,21 +2655,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseCreateAspectType._get_http_options()
-
             request, metadata = self._interceptor.pre_create_aspect_type(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseCreateAspectType._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseCreateAspectType._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseCreateAspectType._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseCreateAspectType,
+                    "_BaseCreateAspectType__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2761,19 +2805,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseCreateEntry._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_entry(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseCreateEntry._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseCreateEntry._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseCreateEntry._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseCreateEntry,
+                    "_BaseCreateEntry__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2912,21 +2953,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseCreateEntryGroup._get_http_options()
-
             request, metadata = self._interceptor.pre_create_entry_group(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseCreateEntryGroup._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseCreateEntryGroup._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseCreateEntryGroup._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseCreateEntryGroup,
+                    "_BaseCreateEntryGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3062,21 +3100,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseCreateEntryLink._get_http_options()
-
             request, metadata = self._interceptor.pre_create_entry_link(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseCreateEntryLink._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseCreateEntryLink._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseCreateEntryLink._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseCreateEntryLink,
+                    "_BaseCreateEntryLink__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3215,21 +3250,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseCreateEntryType._get_http_options()
-
             request, metadata = self._interceptor.pre_create_entry_type(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseCreateEntryType._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseCreateEntryType._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseCreateEntryType._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseCreateEntryType,
+                    "_BaseCreateEntryType__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3367,21 +3399,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseCreateMetadataFeed._get_http_options()
-
             request, metadata = self._interceptor.pre_create_metadata_feed(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseCreateMetadataFeed._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseCreateMetadataFeed._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseCreateMetadataFeed._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseCreateMetadataFeed,
+                    "_BaseCreateMetadataFeed__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3518,21 +3547,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseCreateMetadataJob._get_http_options()
-
             request, metadata = self._interceptor.pre_create_metadata_job(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseCreateMetadataJob._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseCreateMetadataJob._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseCreateMetadataJob._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseCreateMetadataJob,
+                    "_BaseCreateMetadataJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3668,17 +3694,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseDeleteAspectType._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_aspect_type(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseDeleteAspectType._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseDeleteAspectType._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseDeleteAspectType,
+                    "_BaseDeleteAspectType__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3815,15 +3842,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseDeleteEntry._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_entry(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseDeleteEntry._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseDeleteEntry._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseDeleteEntry,
+                    "_BaseDeleteEntry__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3960,17 +3988,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseDeleteEntryGroup._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_entry_group(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseDeleteEntryGroup._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseDeleteEntryGroup._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseDeleteEntryGroup,
+                    "_BaseDeleteEntryGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4104,17 +4133,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseDeleteEntryLink._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_entry_link(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseDeleteEntryLink._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseDeleteEntryLink._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseDeleteEntryLink,
+                    "_BaseDeleteEntryLink__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4251,17 +4281,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseDeleteEntryType._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_entry_type(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseDeleteEntryType._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseDeleteEntryType._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseDeleteEntryType,
+                    "_BaseDeleteEntryType__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4397,17 +4428,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseDeleteMetadataFeed._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_metadata_feed(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseDeleteMetadataFeed._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseDeleteMetadataFeed._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseDeleteMetadataFeed,
+                    "_BaseDeleteMetadataFeed__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4545,15 +4577,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseGetAspectType._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_aspect_type(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseGetAspectType._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseGetAspectType._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseGetAspectType,
+                    "_BaseGetAspectType__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4692,19 +4725,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseGetEntry._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_entry(request, metadata)
-            transcoded_request = (
-                _BaseCatalogServiceRestTransport._BaseGetEntry._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseCatalogServiceRestTransport._BaseGetEntry._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseGetEntry,
+                    "_BaseGetEntry__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4842,15 +4872,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseGetEntryGroup._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_entry_group(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseGetEntryGroup._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseGetEntryGroup._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseGetEntryGroup,
+                    "_BaseGetEntryGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4988,15 +5019,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseGetEntryLink._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_entry_link(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseGetEntryLink._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseGetEntryLink._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseGetEntryLink,
+                    "_BaseGetEntryLink__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5134,15 +5166,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseGetEntryType._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_entry_type(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseGetEntryType._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseGetEntryType._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseGetEntryType,
+                    "_BaseGetEntryType__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5278,17 +5311,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseGetMetadataFeed._get_http_options()
-
             request, metadata = self._interceptor.pre_get_metadata_feed(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseGetMetadataFeed._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseGetMetadataFeed._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseGetMetadataFeed,
+                    "_BaseGetMetadataFeed__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5424,17 +5458,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseGetMetadataJob._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_metadata_job(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseGetMetadataJob._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseGetMetadataJob._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseGetMetadataJob,
+                    "_BaseGetMetadataJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5568,17 +5603,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseListAspectTypes._get_http_options()
-
             request, metadata = self._interceptor.pre_list_aspect_types(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseListAspectTypes._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseListAspectTypes._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseListAspectTypes,
+                    "_BaseListAspectTypes__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5714,15 +5750,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseListEntries._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_entries(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseListEntries._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseListEntries._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseListEntries,
+                    "_BaseListEntries__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5856,17 +5893,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseListEntryGroups._get_http_options()
-
             request, metadata = self._interceptor.pre_list_entry_groups(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseListEntryGroups._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseListEntryGroups._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseListEntryGroups,
+                    "_BaseListEntryGroups__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6002,17 +6040,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseListEntryTypes._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_entry_types(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseListEntryTypes._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseListEntryTypes._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseListEntryTypes,
+                    "_BaseListEntryTypes__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6149,17 +6188,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseListMetadataFeeds._get_http_options()
-
             request, metadata = self._interceptor.pre_list_metadata_feeds(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseListMetadataFeeds._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseListMetadataFeeds._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseListMetadataFeeds,
+                    "_BaseListMetadataFeeds__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6295,17 +6335,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseListMetadataJobs._get_http_options()
-
             request, metadata = self._interceptor.pre_list_metadata_jobs(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseListMetadataJobs._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseListMetadataJobs._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseListMetadataJobs,
+                    "_BaseListMetadataJobs__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6445,19 +6486,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseLookupContext._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_lookup_context(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseLookupContext._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseLookupContext._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseLookupContext._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseLookupContext,
+                    "_BaseLookupContext__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6598,15 +6636,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseLookupEntry._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_lookup_entry(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseLookupEntry._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseLookupEntry._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseLookupEntry,
+                    "_BaseLookupEntry__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6742,17 +6781,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseLookupEntryLinks._get_http_options()
-
             request, metadata = self._interceptor.pre_lookup_entry_links(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseLookupEntryLinks._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseLookupEntryLinks._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseLookupEntryLinks,
+                    "_BaseLookupEntryLinks__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6833,6 +6873,157 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
                 )
             return resp
 
+    class _ModifyEntry(
+        _BaseCatalogServiceRestTransport._BaseModifyEntry, CatalogServiceRestStub
+    ):
+        def __hash__(self):
+            return hash("CatalogServiceRestTransport.ModifyEntry")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: catalog.ModifyEntryRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> catalog.Entry:
+            r"""Call the modify entry method over HTTP.
+
+            Args:
+                request (~.catalog.ModifyEntryRequest):
+                    The request object. Modify Entry request using
+                permissions in the source system.
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.catalog.Entry:
+                    An entry is a representation of a
+                data resource that can be described by
+                various metadata.
+
+            """
+
+            http_options = (
+                _BaseCatalogServiceRestTransport._BaseModifyEntry._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_modify_entry(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseModifyEntry,
+                    "_BaseModifyEntry__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataplex_v1.CatalogServiceClient.ModifyEntry",
+                    extra={
+                        "serviceName": "google.cloud.dataplex.v1.CatalogService",
+                        "rpcName": "ModifyEntry",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = CatalogServiceRestTransport._ModifyEntry._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = catalog.Entry()
+            pb_resp = catalog.Entry.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_modify_entry(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_modify_entry_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = catalog.Entry.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataplex_v1.CatalogServiceClient.modify_entry",
+                    extra={
+                        "serviceName": "google.cloud.dataplex.v1.CatalogService",
+                        "rpcName": "ModifyEntry",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _SearchEntries(
         _BaseCatalogServiceRestTransport._BaseSearchEntries, CatalogServiceRestStub
     ):
@@ -6890,15 +7081,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseSearchEntries._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_search_entries(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseSearchEntries._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseSearchEntries._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseSearchEntries,
+                    "_BaseSearchEntries__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -7036,21 +7228,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseUpdateAspectType._get_http_options()
-
             request, metadata = self._interceptor.pre_update_aspect_type(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseUpdateAspectType._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseUpdateAspectType._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseUpdateAspectType._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseUpdateAspectType,
+                    "_BaseUpdateAspectType__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -7189,19 +7378,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseUpdateEntry._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_update_entry(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseUpdateEntry._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseUpdateEntry._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseUpdateEntry._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseUpdateEntry,
+                    "_BaseUpdateEntry__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -7340,21 +7526,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseUpdateEntryGroup._get_http_options()
-
             request, metadata = self._interceptor.pre_update_entry_group(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseUpdateEntryGroup._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseUpdateEntryGroup._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseUpdateEntryGroup._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseUpdateEntryGroup,
+                    "_BaseUpdateEntryGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -7491,21 +7674,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseUpdateEntryLink._get_http_options()
-
             request, metadata = self._interceptor.pre_update_entry_link(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseUpdateEntryLink._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseUpdateEntryLink._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseUpdateEntryLink._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseUpdateEntryLink,
+                    "_BaseUpdateEntryLink__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -7644,21 +7824,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseUpdateEntryType._get_http_options()
-
             request, metadata = self._interceptor.pre_update_entry_type(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseUpdateEntryType._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseUpdateEntryType._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseUpdateEntryType._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseUpdateEntryType,
+                    "_BaseUpdateEntryType__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -7796,21 +7973,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseUpdateMetadataFeed._get_http_options()
-
             request, metadata = self._interceptor.pre_update_metadata_feed(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseUpdateMetadataFeed._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseUpdateMetadataFeed._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseUpdateMetadataFeed._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseUpdateMetadataFeed,
+                    "_BaseUpdateMetadataFeed__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -8123,6 +8297,12 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
         return self._LookupEntryLinks(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def modify_entry(self) -> Callable[[catalog.ModifyEntryRequest], catalog.Entry]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ModifyEntry(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def search_entries(
         self,
     ) -> Callable[[catalog.SearchEntriesRequest], catalog.SearchEntriesResponse]:
@@ -8236,15 +8416,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseGetLocation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_location(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseGetLocation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseGetLocation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseGetLocation,
+                    "_BaseGetLocation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -8376,15 +8557,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseListLocations._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_locations(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseListLocations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseListLocations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseListLocations,
+                    "_BaseListLocations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -8516,15 +8698,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseGetIamPolicy._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_iam_policy(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseGetIamPolicy._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseGetIamPolicy._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseGetIamPolicy,
+                    "_BaseGetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -8657,19 +8840,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseSetIamPolicy._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_set_iam_policy(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseSetIamPolicy._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseSetIamPolicy._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseSetIamPolicy._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseSetIamPolicy,
+                    "_BaseSetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -8801,21 +8981,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseTestIamPermissions._get_http_options()
-
             request, metadata = self._interceptor.pre_test_iam_permissions(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseTestIamPermissions._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseTestIamPermissions._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseTestIamPermissions._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseTestIamPermissions,
+                    "_BaseTestIamPermissions__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -8944,21 +9121,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseCancelOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_cancel_operation(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseCancelOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseCatalogServiceRestTransport._BaseCancelOperation._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseCancelOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseCancelOperation,
+                    "_BaseCancelOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -9061,17 +9235,18 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             """
 
             http_options = _BaseCatalogServiceRestTransport._BaseDeleteOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_operation(
                 request, metadata
             )
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseDeleteOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseDeleteOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseDeleteOperation,
+                    "_BaseDeleteOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -9178,15 +9353,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseGetOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_operation(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseGetOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseGetOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseGetOperation,
+                    "_BaseGetOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -9318,15 +9494,16 @@ class CatalogServiceRestTransport(_BaseCatalogServiceRestTransport):
             http_options = (
                 _BaseCatalogServiceRestTransport._BaseListOperations._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_operations(request, metadata)
-            transcoded_request = _BaseCatalogServiceRestTransport._BaseListOperations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseCatalogServiceRestTransport._BaseListOperations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseCatalogServiceRestTransport._BaseListOperations,
+                    "_BaseListOperations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(

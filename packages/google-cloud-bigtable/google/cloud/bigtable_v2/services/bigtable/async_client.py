@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -383,7 +383,7 @@ class BigtableAsyncClient:
             self._client._transport.read_rows
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^(?P<table_name>projects/[^/]+/instances/[^/]+/tables/[^/]+)$"
@@ -438,11 +438,13 @@ class BigtableAsyncClient:
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> Awaitable[AsyncIterable[bigtable.SampleRowKeysResponse]]:
-        r"""Returns a sample of row keys in the table. The
-        returned row keys will delimit contiguous sections of
-        the table of approximately equal size, which can be used
-        to break up the data for distributed tasks like
-        mapreduces.
+        r"""Returns a sample of row keys in the table. The returned row keys
+        will delimit contiguous sections of the table of approximately
+        equal size, which can be used to break up the data for
+        distributed tasks like mapreduces.
+
+        If a ``row_range`` is provided in the request, the returned
+        samples will be restricted to the specified range.
 
         Args:
             request (Optional[Union[google.cloud.bigtable_v2.types.SampleRowKeysRequest, dict]]):
@@ -512,7 +514,7 @@ class BigtableAsyncClient:
             self._client._transport.sample_row_keys
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^(?P<table_name>projects/[^/]+/instances/[^/]+/tables/[^/]+)$"
@@ -662,7 +664,7 @@ class BigtableAsyncClient:
             self._client._transport.mutate_row
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^(?P<table_name>projects/[^/]+/instances/[^/]+/tables/[^/]+)$"
@@ -799,7 +801,7 @@ class BigtableAsyncClient:
             self._client._transport.mutate_rows
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^(?P<table_name>projects/[^/]+/instances/[^/]+/tables/[^/]+)$"
@@ -977,7 +979,7 @@ class BigtableAsyncClient:
             self._client._transport.check_and_mutate_row
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^(?P<table_name>projects/[^/]+/instances/[^/]+/tables/[^/]+)$"
@@ -1096,7 +1098,7 @@ class BigtableAsyncClient:
             self._client._transport.ping_and_warm
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile("^(?P<name>projects/[^/]+/instances/[^/]+)$")
         regex_match = routing_param_regex.match(request.name)
@@ -1238,7 +1240,7 @@ class BigtableAsyncClient:
             self._client._transport.read_modify_write_row
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^(?P<table_name>projects/[^/]+/instances/[^/]+/tables/[^/]+)$"
@@ -1589,7 +1591,7 @@ class BigtableAsyncClient:
             self._client._transport.prepare_query
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile("^(?P<name>projects/[^/]+/instances/[^/]+)$")
         regex_match = routing_param_regex.match(request.instance_name)
@@ -1709,7 +1711,7 @@ class BigtableAsyncClient:
             self._client._transport.execute_query
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile("^(?P<name>projects/[^/]+/instances/[^/]+)$")
         regex_match = routing_param_regex.match(request.instance_name)
@@ -1748,9 +1750,7 @@ class BigtableAsyncClient:
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 __all__ = ("BigtableAsyncClient",)

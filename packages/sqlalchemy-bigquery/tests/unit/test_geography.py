@@ -32,7 +32,7 @@ def test_geoalchemy2_core(faux_conn, last_query):
 
     from sqlalchemy import Column, String
 
-    from sqlalchemy_bigquery import GEOGRAPHY
+    from sqlalchemy_bigquery import GEOGRAPHY, WKT
 
     lake_table = setup_table(
         conn, "lake", Column("name", String), Column("geog", GEOGRAPHY)
@@ -81,7 +81,7 @@ def test_geoalchemy2_core(faux_conn, last_query):
     except Exception:
         pass  # sqlite had no special functions :)
     last_query(
-        "SELECT `lake`.`name`, ST_AsBinary(`lake`.`geog`) AS `geog` \n" "FROM `lake`"
+        "SELECT `lake`.`name`, ST_AsBinary(`lake`.`geog`) AS `geog` \nFROM `lake`"
     )
 
     # Spatial query
@@ -91,7 +91,7 @@ def test_geoalchemy2_core(faux_conn, last_query):
     try:
         conn.execute(
             select(lake_table.c.name).where(
-                func.ST_Contains(lake_table.c.geog, "POINT(4 1)")
+                func.ST_Contains(lake_table.c.geog, WKT("POINT(4 1)"))
             )
         )
     except Exception:
@@ -99,8 +99,8 @@ def test_geoalchemy2_core(faux_conn, last_query):
     last_query(
         "SELECT `lake`.`name` \n"
         "FROM `lake` \n"
-        "WHERE ST_Contains(`lake`.`geog`, %(ST_Contains_1:geography)s)",
-        {"ST_Contains_1": "POINT(4 1)"},
+        "WHERE ST_Contains(`lake`.`geog`, ST_GeogFromText(%(ST_GeogFromText_1:STRING)s))",
+        {"ST_GeogFromText_1": "POINT(4 1)"},
     )
 
     try:
@@ -180,4 +180,70 @@ def test_calling_st_functions_that_dont_take_geographies(faux_conn, last_query):
         "SELECT ST_AsBinary(ST_GeogFromText(%(ST_GeogFromText_2:STRING)s))"
         " AS `ST_GeogFromText_1`",
         dict(ST_GeogFromText_2="point(0 0)"),
+    )
+
+
+def test_fixup_st_arguments():
+    import sqlalchemy.types
+    from geoalchemy2.functions import GenericFunction, ST_Area
+    from sqlalchemy.sql.elements import BindParameter
+
+    from sqlalchemy_bigquery.geography import GEOGRAPHY, _fixup_st_arguments
+
+    class DummyCompiler:
+        def visit_function(self, element, **kw):
+            return "func(param)"
+
+    # Case 1: argument.type is not yet GEOGRAPHY
+    func_element = ST_Area(BindParameter("param", "point(0 0)"))
+    res = _fixup_st_arguments(func_element, DummyCompiler())
+    assert res == "func(param)"
+    assert isinstance(func_element.clauses.clauses[0].type, GEOGRAPHY)
+
+    # Case 2: argument.type is ALREADY GEOGRAPHY
+    func_element2 = ST_Area(BindParameter("param", "point(0 0)", type_=GEOGRAPHY()))
+    _fixup_st_arguments(func_element2, DummyCompiler())
+
+    # Case 3: function without specified argument types coerces NullType str to String
+    class ST_Unknown(GenericFunction):
+        name = "ST_Unknown"
+
+    func_element3 = ST_Unknown(
+        BindParameter("param", "point(0 0)", type_=sqlalchemy.types.NullType())
+    )
+    _fixup_st_arguments(func_element3, DummyCompiler())
+    assert isinstance(func_element3.clauses.clauses[0].type, sqlalchemy.types.String)
+
+    # Case 4: NullType with non-str value (e.g. None) remains NullType
+    func_element4 = ST_Unknown(
+        BindParameter("param", None, type_=sqlalchemy.types.NullType())
+    )
+    _fixup_st_arguments(func_element4, DummyCompiler())
+    assert isinstance(func_element4.clauses.clauses[0].type, sqlalchemy.types.NullType)
+
+
+def test_nested_generic_function_subclasses_register_compiler():
+    """Verify that multi-tier GenericFunction subclasses register the bigquery compiler handler."""
+    from geoalchemy2.functions import GenericFunction
+
+    from sqlalchemy_bigquery.geography import _get_all_subclasses
+
+    # Intermediate base class inheriting directly from GenericFunction
+    class ST_BaseFunction(GenericFunction):
+        name = "ST_BaseFunction"
+
+    # Multi-tier / nested subclass inheriting through the intermediate base
+    class ST_NestedFunction(ST_BaseFunction):
+        name = "ST_NestedFunction"
+
+    # Step 1: Ensure the recursive discovery function resolves transitive descendants
+    discovered_classes = _get_all_subclasses(GenericFunction)
+    assert ST_NestedFunction in discovered_classes, (
+        "ST_NestedFunction must be discovered by recursive subclass collection."
+    )
+
+    # Step 2: Ensure the BigQuery compiler dispatcher hook is registered on the nested class
+    dispatcher = getattr(ST_NestedFunction, "_compiler_dispatcher", None)
+    assert dispatcher is not None and "bigquery" in dispatcher.specs, (
+        "Nested GenericFunction subclasses must have the 'bigquery' compiler handler registered."
     )

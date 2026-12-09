@@ -25,6 +25,11 @@
                 "create_managed_folder"
               ]
             },
+            "CreateRapidCache": {
+              "methods": [
+                "create_rapid_cache"
+              ]
+            },
             "DeleteFolder": {
               "methods": [
                 "delete_folder"
@@ -43,6 +48,11 @@
             "DisableAnywhereCache": {
               "methods": [
                 "disable_anywhere_cache"
+              ]
+            },
+            "DisableRapidCache": {
+              "methods": [
+                "disable_rapid_cache"
               ]
             },
             "GetAnywhereCache": {
@@ -65,6 +75,16 @@
                 "get_iam_policy"
               ]
             },
+            "GetIntelligenceFinding": {
+              "methods": [
+                "get_intelligence_finding"
+              ]
+            },
+            "GetIntelligenceFindingRevision": {
+              "methods": [
+                "get_intelligence_finding_revision"
+              ]
+            },
             "GetManagedFolder": {
               "methods": [
                 "get_managed_folder"
@@ -78,6 +98,11 @@
             "GetProjectIntelligenceConfig": {
               "methods": [
                 "get_project_intelligence_config"
+              ]
+            },
+            "GetRapidCache": {
+              "methods": [
+                "get_rapid_cache"
               ]
             },
             "GetStorageLayout": {
@@ -95,9 +120,24 @@
                 "list_folders"
               ]
             },
+            "ListIntelligenceFindingRevisions": {
+              "methods": [
+                "list_intelligence_finding_revisions"
+              ]
+            },
+            "ListIntelligenceFindings": {
+              "methods": [
+                "list_intelligence_findings"
+              ]
+            },
             "ListManagedFolders": {
               "methods": [
                 "list_managed_folders"
+              ]
+            },
+            "ListRapidCaches": {
+              "methods": [
+                "list_rapid_caches"
               ]
             },
             "PauseAnywhereCache": {
@@ -120,6 +160,11 @@
                 "set_iam_policy"
               ]
             },
+            "SummarizeIntelligenceFindings": {
+              "methods": [
+                "summarize_intelligence_findings"
+              ]
+            },
             "TestIamPermissions": {
               "methods": [
                 "test_iam_permissions"
@@ -135,6 +180,11 @@
                 "update_folder_intelligence_config"
               ]
             },
+            "UpdateManagedFolder": {
+              "methods": [
+                "update_managed_folder"
+              ]
+            },
             "UpdateOrganizationIntelligenceConfig": {
               "methods": [
                 "update_organization_intelligence_config"
@@ -143,6 +193,16 @@
             "UpdateProjectIntelligenceConfig": {
               "methods": [
                 "update_project_intelligence_config"
+              ]
+            },
+            "UpdateRapidCache": {
+              "methods": [
+                "update_rapid_cache"
+              ]
+            },
+            "ViewObjectFullContext": {
+              "methods": [
+                "view_object_full_context"
               ]
             }
           }
@@ -165,6 +225,11 @@
                 "create_managed_folder"
               ]
             },
+            "CreateRapidCache": {
+              "methods": [
+                "create_rapid_cache"
+              ]
+            },
             "DeleteFolder": {
               "methods": [
                 "delete_folder"
@@ -183,6 +248,11 @@
             "DisableAnywhereCache": {
               "methods": [
                 "disable_anywhere_cache"
+              ]
+            },
+            "DisableRapidCache": {
+              "methods": [
+                "disable_rapid_cache"
               ]
             },
             "GetAnywhereCache": {
@@ -205,6 +275,16 @@
                 "get_iam_policy"
               ]
             },
+            "GetIntelligenceFinding": {
+              "methods": [
+                "get_intelligence_finding"
+              ]
+            },
+            "GetIntelligenceFindingRevision": {
+              "methods": [
+                "get_intelligence_finding_revision"
+              ]
+            },
             "GetManagedFolder": {
               "methods": [
                 "get_managed_folder"
@@ -218,6 +298,11 @@
             "GetProjectIntelligenceConfig": {
               "methods": [
                 "get_project_intelligence_config"
+              ]
+            },
+            "GetRapidCache": {
+              "methods": [
+                "get_rapid_cache"
               ]
             },
             "GetStorageLayout": {
@@ -235,9 +320,24 @@
                 "list_folders"
               ]
             },
+            "ListIntelligenceFindingRevisions": {
+              "methods": [
+                "list_intelligence_finding_revisions"
+              ]
+            },
+            "ListIntelligenceFindings": {
+              "methods": [
+                "list_intelligence_findings"
+              ]
+            },
             "ListManagedFolders": {
               "methods": [
                 "list_managed_folders"
+              ]
+            },
+            "ListRapidCaches": {
+              "methods": [
+                "list_rapid_caches"
               ]
             },
             "PauseAnywhereCache": {
@@ -260,6 +360,11 @@
                 "set_iam_policy"
               ]
             },
+            "SummarizeIntelligenceFindings": {
+              "methods": [
+                "summarize_intelligence_findings"
+              ]
+            },
             "TestIamPermissions": {
               "methods": [
                 "test_iam_permissions"
@@ -275,6 +380,11 @@
                 "update_folder_intelligence_config"
               ]
             },
+            "UpdateManagedFolder": {
+              "methods": [
+                "update_managed_folder"
+              ]
+            },
             "UpdateOrganizationIntelligenceConfig": {
               "methods": [
                 "update_organization_intelligence_config"
@@ -283,6 +393,16 @@
             "UpdateProjectIntelligenceConfig": {
               "methods": [
                 "update_project_intelligence_config"
+              ]
+            },
+            "UpdateRapidCache": {
+              "methods": [
+                "update_rapid_cache"
+              ]
+            },
+            "ViewObjectFullContext": {
+              "methods": [
+                "view_object_full_context"
               ]
             }
           }
@@ -305,6 +425,11 @@
                 "create_managed_folder"
               ]
             },
+            "CreateRapidCache": {
+              "methods": [
+                "create_rapid_cache"
+              ]
+            },
             "DeleteFolder": {
               "methods": [
                 "delete_folder"
@@ -323,6 +448,11 @@
             "DisableAnywhereCache": {
               "methods": [
                 "disable_anywhere_cache"
+              ]
+            },
+            "DisableRapidCache": {
+              "methods": [
+                "disable_rapid_cache"
               ]
             },
             "GetAnywhereCache": {
@@ -345,6 +475,16 @@
                 "get_iam_policy"
               ]
             },
+            "GetIntelligenceFinding": {
+              "methods": [
+                "get_intelligence_finding"
+              ]
+            },
+            "GetIntelligenceFindingRevision": {
+              "methods": [
+                "get_intelligence_finding_revision"
+              ]
+            },
             "GetManagedFolder": {
               "methods": [
                 "get_managed_folder"
@@ -358,6 +498,11 @@
             "GetProjectIntelligenceConfig": {
               "methods": [
                 "get_project_intelligence_config"
+              ]
+            },
+            "GetRapidCache": {
+              "methods": [
+                "get_rapid_cache"
               ]
             },
             "GetStorageLayout": {
@@ -375,9 +520,24 @@
                 "list_folders"
               ]
             },
+            "ListIntelligenceFindingRevisions": {
+              "methods": [
+                "list_intelligence_finding_revisions"
+              ]
+            },
+            "ListIntelligenceFindings": {
+              "methods": [
+                "list_intelligence_findings"
+              ]
+            },
             "ListManagedFolders": {
               "methods": [
                 "list_managed_folders"
+              ]
+            },
+            "ListRapidCaches": {
+              "methods": [
+                "list_rapid_caches"
               ]
             },
             "PauseAnywhereCache": {
@@ -400,6 +560,11 @@
                 "set_iam_policy"
               ]
             },
+            "SummarizeIntelligenceFindings": {
+              "methods": [
+                "summarize_intelligence_findings"
+              ]
+            },
             "TestIamPermissions": {
               "methods": [
                 "test_iam_permissions"
@@ -415,6 +580,11 @@
                 "update_folder_intelligence_config"
               ]
             },
+            "UpdateManagedFolder": {
+              "methods": [
+                "update_managed_folder"
+              ]
+            },
             "UpdateOrganizationIntelligenceConfig": {
               "methods": [
                 "update_organization_intelligence_config"
@@ -423,6 +593,16 @@
             "UpdateProjectIntelligenceConfig": {
               "methods": [
                 "update_project_intelligence_config"
+              ]
+            },
+            "UpdateRapidCache": {
+              "methods": [
+                "update_rapid_cache"
+              ]
+            },
+            "ViewObjectFullContext": {
+              "methods": [
+                "view_object_full_context"
               ]
             }
           }

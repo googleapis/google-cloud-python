@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -50,6 +50,7 @@ from google.cloud.bigtable_admin_v2.types.bigtable_instance_admin import (
     GetInstanceRequest,
     GetLogicalViewRequest,
     GetMaterializedViewRequest,
+    GetMemoryLayerRequest,
     ListAppProfilesRequest,
     ListAppProfilesResponse,
     ListClustersRequest,
@@ -62,6 +63,8 @@ from google.cloud.bigtable_admin_v2.types.bigtable_instance_admin import (
     ListLogicalViewsResponse,
     ListMaterializedViewsRequest,
     ListMaterializedViewsResponse,
+    ListMemoryLayersRequest,
+    ListMemoryLayersResponse,
     PartialUpdateClusterMetadata,
     PartialUpdateClusterRequest,
     PartialUpdateInstanceRequest,
@@ -73,6 +76,8 @@ from google.cloud.bigtable_admin_v2.types.bigtable_instance_admin import (
     UpdateLogicalViewRequest,
     UpdateMaterializedViewMetadata,
     UpdateMaterializedViewRequest,
+    UpdateMemoryLayerMetadata,
+    UpdateMemoryLayerRequest,
 )
 from google.cloud.bigtable_admin_v2.types.bigtable_table_admin import (
     CheckConsistencyRequest,
@@ -139,9 +144,11 @@ from google.cloud.bigtable_admin_v2.types.instance import (
     Instance,
     LogicalView,
     MaterializedView,
+    MemoryLayer,
 )
 from google.cloud.bigtable_admin_v2.types.table import (
     AuthorizedView,
+    AvroSchema,
     Backup,
     BackupInfo,
     ChangeStreamConfig,
@@ -183,6 +190,7 @@ __all__ = (
     "GetInstanceRequest",
     "GetLogicalViewRequest",
     "GetMaterializedViewRequest",
+    "GetMemoryLayerRequest",
     "ListAppProfilesRequest",
     "ListAppProfilesResponse",
     "ListClustersRequest",
@@ -195,6 +203,8 @@ __all__ = (
     "ListLogicalViewsResponse",
     "ListMaterializedViewsRequest",
     "ListMaterializedViewsResponse",
+    "ListMemoryLayersRequest",
+    "ListMemoryLayersResponse",
     "PartialUpdateClusterMetadata",
     "PartialUpdateClusterRequest",
     "PartialUpdateInstanceRequest",
@@ -206,6 +216,8 @@ __all__ = (
     "UpdateLogicalViewRequest",
     "UpdateMaterializedViewMetadata",
     "UpdateMaterializedViewRequest",
+    "UpdateMemoryLayerMetadata",
+    "UpdateMemoryLayerRequest",
     "CheckConsistencyRequest",
     "CheckConsistencyResponse",
     "CopyBackupMetadata",
@@ -269,7 +281,9 @@ __all__ = (
     "Instance",
     "LogicalView",
     "MaterializedView",
+    "MemoryLayer",
     "AuthorizedView",
+    "AvroSchema",
     "Backup",
     "BackupInfo",
     "ChangeStreamConfig",

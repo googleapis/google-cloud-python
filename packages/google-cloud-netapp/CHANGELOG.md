@@ -4,6 +4,27 @@
 
 [1]: https://pypi.org/project/google-cloud-netapp/#history
 
+## [0.10.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-netapp-v0.10.2...google-cloud-netapp-v0.10.3) (2026-10-08)
+
+
+### Features
+
+* update API sources and regenerate ([#18593](https://github.com/googleapis/google-cloud-python/issues/18593)) ([d0505e8](https://github.com/googleapis/google-cloud-python/commit/d0505e8bc7615f2c649d3e25ebc7e3ccca45f22b))
+
+## [0.10.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-netapp-v0.10.1...google-cloud-netapp-v0.10.2) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [0.10.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-netapp-v0.10.0...google-cloud-netapp-v0.10.1) (2026-06-22)
+
+
+### Features
+
+* regenerate google-cloud-[k-n] packages ([#17074](https://github.com/googleapis/google-cloud-python/issues/17074)) ([ec54f78](https://github.com/googleapis/google-cloud-python/commit/ec54f78e37bb3b48e0794d544784b99fa13d6f85))
+
 ## [0.10.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-netapp-v0.9.0...google-cloud-netapp-v0.10.0) (2026-05-06)
 
 ## [0.9.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-netapp-v0.8.0...google-cloud-netapp-v0.9.0) (2026-04-02)

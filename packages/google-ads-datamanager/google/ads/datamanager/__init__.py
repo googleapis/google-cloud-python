@@ -36,6 +36,12 @@ from google.ads.datamanager_v1.services.partner_link_service.async_client import
 from google.ads.datamanager_v1.services.partner_link_service.client import (
     PartnerLinkServiceClient,
 )
+from google.ads.datamanager_v1.services.reporting_service.async_client import (
+    ReportingServiceAsyncClient,
+)
+from google.ads.datamanager_v1.services.reporting_service.client import (
+    ReportingServiceClient,
+)
 from google.ads.datamanager_v1.services.user_list_direct_license_service.async_client import (
     UserListDirectLicenseServiceAsyncClient,
 )
@@ -54,14 +60,29 @@ from google.ads.datamanager_v1.services.user_list_service.async_client import (
 from google.ads.datamanager_v1.services.user_list_service.client import (
     UserListServiceClient,
 )
+from google.ads.datamanager_v1.types.ad_event import (
+    AdEvent,
+    AdFormat,
+    AdPlacement,
+    AdType,
+    AttributionHint,
+    Platform,
+    PlatformType,
+    TargetingType,
+)
 from google.ads.datamanager_v1.types.age_range import AgeRange
 from google.ads.datamanager_v1.types.audience import (
     AudienceMember,
+    CompositeData,
+    GoogleUserIdData,
+    IpData,
     MobileData,
     PairData,
+    PartnerProvidedIdData,
     PpidData,
     UserIdData,
 )
+from google.ads.datamanager_v1.types.call_info import CallInfo
 from google.ads.datamanager_v1.types.cart_data import CartData, Item, ItemCustomVariable
 from google.ads.datamanager_v1.types.consent import Consent, ConsentStatus
 from google.ads.datamanager_v1.types.destination import (
@@ -70,8 +91,10 @@ from google.ads.datamanager_v1.types.destination import (
     ProductAccount,
 )
 from google.ads.datamanager_v1.types.device_info import DeviceInfo
+from google.ads.datamanager_v1.types.encrypted_user_id import EncryptedUserId
 from google.ads.datamanager_v1.types.encryption_info import (
     AwsWrappedKeyInfo,
+    CoordinatorKeyInfo,
     EncryptionInfo,
     GcpWrappedKeyInfo,
 )
@@ -88,12 +111,20 @@ from google.ads.datamanager_v1.types.experimental_field import ExperimentalField
 from google.ads.datamanager_v1.types.gender import Gender
 from google.ads.datamanager_v1.types.ingestion_service import (
     Encoding,
+    IngestAdEventsRequest,
+    IngestAdEventsResponse,
     IngestAudienceMembersRequest,
     IngestAudienceMembersResponse,
     IngestEventsRequest,
     IngestEventsResponse,
+    IngestUsersRequest,
+    IngestUsersResponse,
+    RemoveAllAudienceMembersRequest,
+    RemoveAllAudienceMembersResponse,
     RemoveAudienceMembersRequest,
     RemoveAudienceMembersResponse,
+    RemoveUsersRequest,
+    RemoveUsersResponse,
     RetrieveRequestStatusRequest,
     RetrieveRequestStatusResponse,
 )
@@ -107,17 +138,34 @@ from google.ads.datamanager_v1.types.match_rate import MatchRateRange
 from google.ads.datamanager_v1.types.partner_link_service import (
     CreatePartnerLinkRequest,
     DeletePartnerLinkRequest,
+    FeatureSet,
+    PartnerCustomerAccount,
     PartnerLink,
+    PartnerLinkMetadata,
     SearchPartnerLinksRequest,
     SearchPartnerLinksResponse,
+)
+from google.ads.datamanager_v1.types.partner_match_report_entry import (
+    PartnerMatchAdGroup,
+    PartnerMatchAdvertiserAccount,
+    PartnerMatchCampaign,
+    PartnerMatchLineItem,
+    PartnerMatchReportEntry,
+    PartnerMatchUserList,
 )
 from google.ads.datamanager_v1.types.processing_errors import (
     ErrorCount,
     ErrorInfo,
+    FieldWarning,
     ProcessingErrorReason,
     ProcessingWarningReason,
     WarningCount,
     WarningInfo,
+    WarningReason,
+)
+from google.ads.datamanager_v1.types.reporting_service import (
+    RetrievePartnerMatchReportRequest,
+    RetrievePartnerMatchReportResponse,
 )
 from google.ads.datamanager_v1.types.request_status_per_destination import (
     RequestStatusPerDestination,
@@ -126,6 +174,7 @@ from google.ads.datamanager_v1.types.terms_of_service import (
     TermsOfService,
     TermsOfServiceStatus,
 )
+from google.ads.datamanager_v1.types.user import User
 from google.ads.datamanager_v1.types.user_data import (
     AddressInfo,
     UserData,
@@ -196,6 +245,11 @@ from google.ads.datamanager_v1.types.user_properties import (
     UserProperties,
     UserProperty,
 )
+from google.ads.datamanager_v1.types.viewability_info import (
+    MediaQuartile,
+    ViewabilityInfo,
+    ViewType,
+)
 
 __all__ = (
     "IngestionServiceClient",
@@ -204,18 +258,33 @@ __all__ = (
     "MarketingDataInsightsServiceAsyncClient",
     "PartnerLinkServiceClient",
     "PartnerLinkServiceAsyncClient",
+    "ReportingServiceClient",
+    "ReportingServiceAsyncClient",
     "UserListDirectLicenseServiceClient",
     "UserListDirectLicenseServiceAsyncClient",
     "UserListGlobalLicenseServiceClient",
     "UserListGlobalLicenseServiceAsyncClient",
     "UserListServiceClient",
     "UserListServiceAsyncClient",
+    "AdEvent",
+    "AdFormat",
+    "AdPlacement",
+    "AdType",
+    "AttributionHint",
+    "Platform",
+    "PlatformType",
+    "TargetingType",
     "AgeRange",
     "AudienceMember",
+    "CompositeData",
+    "GoogleUserIdData",
+    "IpData",
     "MobileData",
     "PairData",
+    "PartnerProvidedIdData",
     "PpidData",
     "UserIdData",
+    "CallInfo",
     "CartData",
     "Item",
     "ItemCustomVariable",
@@ -225,7 +294,9 @@ __all__ = (
     "ProductAccount",
     "Product",
     "DeviceInfo",
+    "EncryptedUserId",
     "AwsWrappedKeyInfo",
+    "CoordinatorKeyInfo",
     "EncryptionInfo",
     "GcpWrappedKeyInfo",
     "ErrorReason",
@@ -237,12 +308,20 @@ __all__ = (
     "EventSource",
     "ExperimentalField",
     "Gender",
+    "IngestAdEventsRequest",
+    "IngestAdEventsResponse",
     "IngestAudienceMembersRequest",
     "IngestAudienceMembersResponse",
     "IngestEventsRequest",
     "IngestEventsResponse",
+    "IngestUsersRequest",
+    "IngestUsersResponse",
+    "RemoveAllAudienceMembersRequest",
+    "RemoveAllAudienceMembersResponse",
     "RemoveAudienceMembersRequest",
     "RemoveAudienceMembersResponse",
+    "RemoveUsersRequest",
+    "RemoveUsersResponse",
     "RetrieveRequestStatusRequest",
     "RetrieveRequestStatusResponse",
     "Encoding",
@@ -253,18 +332,32 @@ __all__ = (
     "MatchRateRange",
     "CreatePartnerLinkRequest",
     "DeletePartnerLinkRequest",
+    "PartnerCustomerAccount",
     "PartnerLink",
+    "PartnerLinkMetadata",
     "SearchPartnerLinksRequest",
     "SearchPartnerLinksResponse",
+    "FeatureSet",
+    "PartnerMatchAdGroup",
+    "PartnerMatchAdvertiserAccount",
+    "PartnerMatchCampaign",
+    "PartnerMatchLineItem",
+    "PartnerMatchReportEntry",
+    "PartnerMatchUserList",
     "ErrorCount",
     "ErrorInfo",
+    "FieldWarning",
     "WarningCount",
     "WarningInfo",
     "ProcessingErrorReason",
     "ProcessingWarningReason",
+    "WarningReason",
+    "RetrievePartnerMatchReportRequest",
+    "RetrievePartnerMatchReportResponse",
     "RequestStatusPerDestination",
     "TermsOfService",
     "TermsOfServiceStatus",
+    "User",
     "AddressInfo",
     "UserData",
     "UserIdentifier",
@@ -309,4 +402,7 @@ __all__ = (
     "UserProperty",
     "CustomerType",
     "CustomerValueBucket",
+    "ViewabilityInfo",
+    "MediaQuartile",
+    "ViewType",
 )

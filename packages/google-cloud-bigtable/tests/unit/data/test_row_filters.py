@@ -831,6 +831,18 @@ def test_value_regex_filter___repr__():
     assert eval(repr(row_filter)) == row_filter
 
 
+def test_value_regex_filter_not_equal_to_literal_value_filter():
+    from google.cloud.bigtable.data.row_filters import (
+        LiteralValueFilter,
+        ValueRegexFilter,
+    )
+
+    vrf = ValueRegexFilter(b"abc")
+    lvf = LiteralValueFilter(b"abc")
+    assert vrf != lvf
+    assert lvf != vrf
+
+
 def test_literal_value_filter_to_pb_w_bytes():
     from google.cloud.bigtable.data.row_filters import LiteralValueFilter
 
@@ -1985,6 +1997,26 @@ def test_literal_value__write_literal_regex(input_arg, expected_bytes):
 
     filter_ = LiteralValueFilter(input_arg)
     assert filter_.regex == expected_bytes
+
+
+class TestValueBitmaskFilter:
+    @staticmethod
+    def _target_class():
+        from google.cloud.bigtable.data.row_filters import ValueBitmaskFilter
+
+        return ValueBitmaskFilter
+
+    def test_to_dict(self):
+        mask = b"\xaa" * 8
+        row_filter = self._target_class()(mask)
+        expected = {"value_bitmask_filter": {"mask": mask}}
+        assert row_filter._to_dict() == expected
+
+    def test_to_pb(self):
+        mask = b"\xaa" * 8
+        row_filter = self._target_class()(mask)
+        pb = row_filter._to_pb()
+        assert pb.value_bitmask_filter.mask == mask
 
 
 def _ColumnRangePB(*args, **kw):

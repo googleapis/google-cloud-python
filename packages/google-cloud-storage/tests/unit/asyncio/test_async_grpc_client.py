@@ -12,22 +12,40 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
 from unittest import mock
 
+import grpc
 import pytest
 from google.api_core import client_info as client_info_lib
-from google.api_core import client_options
+from google.api_core import client_options, exceptions
 from google.auth import credentials as auth_credentials
 from google.auth.credentials import AnonymousCredentials
 
+from google.cloud import _storage_v2
 from google.cloud.storage import __version__
 from google.cloud.storage.asyncio import async_grpc_client
+from google.cloud.storage.asyncio.async_read_object_stream import (
+    _AsyncReadObjectStream,
+)
+
+_EXPECTED_KEEPALIVE_OPTIONS = (
+    ("grpc.keepalive_time_ms", 30000),
+    ("grpc.keepalive_timeout_ms", 20000),
+    ("grpc.http2.ping_timeout_ms", 20000),
+)
 
 
-def _make_credentials(spec=None):
-    if spec is None:
-        return mock.Mock(spec=auth_credentials.Credentials)
-    return mock.Mock(spec=spec)
+@pytest.fixture(autouse=True)
+def _hermetic_env(monkeypatch):
+    """Keeps the runner's environment from changing host or DirectPath resolution."""
+    monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+
+
+def _make_credentials():
+    return mock.Mock(
+        spec=auth_credentials.Credentials, universe_domain="googleapis.com"
+    )
 
 
 class TestAsyncGrpcClient:
@@ -50,7 +68,9 @@ class TestAsyncGrpcClient:
         agent_version = f"gcloud-python/{__version__}"
         assert agent_version in client_info.user_agent
         primary_user_agent = client_info.to_user_agent()
-        expected_options = (("grpc.primary_user_agent", primary_user_agent),)
+        expected_options = (
+            ("grpc.primary_user_agent", primary_user_agent),
+        ) + _EXPECTED_KEEPALIVE_OPTIONS
 
         mock_transport_cls.create_channel.assert_called_once_with(
             host="storage.googleapis.com",
@@ -60,7 +80,9 @@ class TestAsyncGrpcClient:
             options=expected_options,
         )
         mock_channel = mock_transport_cls.create_channel.return_value
-        mock_transport_cls.assert_called_once_with(channel=mock_channel)
+        mock_transport_cls.assert_called_once_with(
+            host="storage.googleapis.com", channel=mock_channel
+        )
         mock_transport = mock_transport_cls.return_value
         assert kwargs["transport"] is mock_transport
         assert kwargs["client_options"] is None
@@ -81,7 +103,9 @@ class TestAsyncGrpcClient:
         agent_version = f"gcloud-python/{__version__}"
         assert agent_version in client_info.user_agent
         primary_user_agent = client_info.to_user_agent()
-        expected_options = (("grpc.primary_user_agent", primary_user_agent),)
+        expected_options = (
+            ("grpc.primary_user_agent", primary_user_agent),
+        ) + _EXPECTED_KEEPALIVE_OPTIONS
 
         mock_transport_cls.create_channel.assert_called_once_with(
             host="storage.googleapis.com",
@@ -112,7 +136,9 @@ class TestAsyncGrpcClient:
         kwargs = mock_async_storage_client.call_args.kwargs
         client_info = kwargs["client_info"]
         primary_user_agent = client_info.to_user_agent()
-        expected_options = (("grpc.primary_user_agent", primary_user_agent),)
+        expected_options = (
+            ("grpc.primary_user_agent", primary_user_agent),
+        ) + _EXPECTED_KEEPALIVE_OPTIONS
 
         mock_transport_cls.create_channel.assert_called_once_with(
             host="custom-endpoint.com",
@@ -137,7 +163,9 @@ class TestAsyncGrpcClient:
         agent_version = f"gcloud-python/{__version__}"
         assert agent_version in client_info.user_agent
         primary_user_agent = client_info.to_user_agent()
-        expected_options = (("grpc.primary_user_agent", primary_user_agent),)
+        expected_options = (
+            ("grpc.primary_user_agent", primary_user_agent),
+        ) + _EXPECTED_KEEPALIVE_OPTIONS
 
         mock_transport_cls.create_channel.assert_called_once_with(
             host="storage.googleapis.com",
@@ -147,7 +175,9 @@ class TestAsyncGrpcClient:
             options=expected_options,
         )
         mock_channel = mock_transport_cls.create_channel.return_value
-        mock_transport_cls.assert_called_once_with(channel=mock_channel)
+        mock_transport_cls.assert_called_once_with(
+            host="storage.googleapis.com", channel=mock_channel
+        )
 
     @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
     def test_grpc_client_property(self, mock_grpc_gapic_client):
@@ -181,7 +211,9 @@ class TestAsyncGrpcClient:
         assert "test-user-agent" in client_info.user_agent
 
         primary_user_agent = client_info.to_user_agent()
-        expected_options = (("grpc.primary_user_agent", primary_user_agent),)
+        expected_options = (
+            ("grpc.primary_user_agent", primary_user_agent),
+        ) + _EXPECTED_KEEPALIVE_OPTIONS
 
         mock_transport_cls.create_channel.assert_called_once_with(
             host="storage.googleapis.com",
@@ -190,7 +222,9 @@ class TestAsyncGrpcClient:
             credentials=mock_creds,
             options=expected_options,
         )
-        mock_transport_cls.assert_called_once_with(channel=channel_sentinel)
+        mock_transport_cls.assert_called_once_with(
+            host="storage.googleapis.com", channel=channel_sentinel
+        )
         mock_grpc_gapic_client.assert_called_once_with(
             transport=mock_transport_instance,
             client_info=client_info,
@@ -285,6 +319,11 @@ class TestAsyncGrpcClient:
         if_metageneration_match = 111
         if_metageneration_not_match = 222
 
+        # New parameters
+        metadata = (("x-goog-api-client", "test-ua"),)
+        timeout = 10.0
+        retry = mock.Mock()
+
         # Act
         await client.delete_object(
             bucket_name,
@@ -294,6 +333,9 @@ class TestAsyncGrpcClient:
             if_generation_not_match=if_generation_not_match,
             if_metageneration_match=if_metageneration_match,
             if_metageneration_not_match=if_metageneration_not_match,
+            metadata=metadata,
+            timeout=timeout,
+            retry=retry,
         )
 
         # Assert
@@ -306,6 +348,9 @@ class TestAsyncGrpcClient:
         assert request.if_generation_not_match == if_generation_not_match
         assert request.if_metageneration_match == if_metageneration_match
         assert request.if_metageneration_not_match == if_metageneration_not_match
+        assert call_kwargs["metadata"] == metadata
+        assert call_kwargs["timeout"] == timeout
+        assert call_kwargs["retry"] == retry
 
     @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
     @pytest.mark.asyncio
@@ -354,6 +399,11 @@ class TestAsyncGrpcClient:
         if_metageneration_not_match = 222
         soft_deleted = True
 
+        # New parameters
+        metadata = (("x-goog-api-client", "test-ua"),)
+        timeout = 10.0
+        retry = mock.Mock()
+
         # Act
         await client.get_object(
             bucket_name,
@@ -364,6 +414,9 @@ class TestAsyncGrpcClient:
             if_metageneration_match=if_metageneration_match,
             if_metageneration_not_match=if_metageneration_not_match,
             soft_deleted=soft_deleted,
+            metadata=metadata,
+            timeout=timeout,
+            retry=retry,
         )
 
         # Assert
@@ -377,3 +430,356 @@ class TestAsyncGrpcClient:
         assert request.if_metageneration_match == if_metageneration_match
         assert request.if_metageneration_not_match == if_metageneration_not_match
         assert request.soft_deleted is True
+        assert call_kwargs["metadata"] == metadata
+        assert call_kwargs["timeout"] == timeout
+        assert call_kwargs["retry"] == retry
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "invalid_metadata, expected_exc",
+        [
+            ("not-a-sequence", TypeError),
+            ([("key_only",)], ValueError),
+            ([("too", "many", "items")], ValueError),
+            ([(123, "val")], TypeError),
+            ([("key", 456)], TypeError),
+        ],
+    )
+    async def test_delete_object_invalid_metadata(self, invalid_metadata, expected_exc):
+        client = async_grpc_client.AsyncGrpcClient(credentials=_make_credentials())
+        with pytest.raises(expected_exc):
+            await client.delete_object("bucket", "object", metadata=invalid_metadata)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "invalid_metadata, expected_exc",
+        [
+            ("not-a-sequence", TypeError),
+            ([("key_only",)], ValueError),
+            ([("too", "many", "items")], ValueError),
+            ([(123, "val")], TypeError),
+            ([("key", 456)], TypeError),
+        ],
+    )
+    async def test_get_object_invalid_metadata(self, invalid_metadata, expected_exc):
+        client = async_grpc_client.AsyncGrpcClient(credentials=_make_credentials())
+        with pytest.raises(expected_exc):
+            await client.get_object("bucket", "object", metadata=invalid_metadata)
+
+    @pytest.mark.parametrize(
+        "env,opts,expected_host",
+        [
+            (
+                {},
+                {"universe_domain": "example.com"},
+                "storage.example.com",
+            ),
+            (
+                {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com"},
+                None,
+                "storage.example.com",
+            ),
+            (
+                {},
+                client_options.ClientOptions(
+                    universe_domain="example.com", api_endpoint="custom.example.com:443"
+                ),
+                "custom.example.com:443",
+            ),
+        ],
+    )
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_universe_domain_routing_and_direct_path_disabled(
+        self, mock_async_storage_client, env, opts, expected_host
+    ):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        mock_creds = _make_credentials()
+        mock_creds.universe_domain = "example.com"
+
+        with mock.patch.dict("os.environ", env):
+            client = async_grpc_client.AsyncGrpcClient(
+                credentials=mock_creds,
+                client_options=opts,
+                attempt_direct_path=True,
+            )
+
+        assert client.universe_domain == "example.com"
+        primary_ua = mock_async_storage_client.call_args.kwargs[
+            "client_info"
+        ].to_user_agent()
+        expected_options = (
+            ("grpc.primary_user_agent", primary_ua),
+        ) + _EXPECTED_KEEPALIVE_OPTIONS
+        mock_transport_cls.create_channel.assert_called_once_with(
+            host=expected_host,
+            quota_project_id=None,
+            attempt_direct_path=False,
+            credentials=mock_creds,
+            options=expected_options,
+        )
+        mock_transport_cls.assert_called_once_with(
+            host=expected_host,
+            channel=mock_transport_cls.create_channel.return_value,
+        )
+
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_empty_universe_domain_error(self, mock_async_storage_client):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+
+        with pytest.raises(
+            ValueError, match="Universe Domain cannot be an empty string"
+        ):
+            async_grpc_client.AsyncGrpcClient(
+                credentials=_make_credentials(),
+                client_options=client_options.ClientOptions(universe_domain=""),
+            )
+        mock_transport_cls.create_channel.assert_not_called()
+
+    @mock.patch("google.auth.default")
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_universe_domain_validation_errors(
+        self, mock_async_storage_client, mock_auth_default
+    ):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        other_creds = _make_credentials()
+        other_creds.universe_domain = "example.com"
+        mock_auth_default.return_value = (other_creds, "test-project")
+
+        with pytest.raises(ValueError, match="example.com"):
+            async_grpc_client.AsyncGrpcClient(credentials=other_creds)
+        with pytest.raises(ValueError, match="example.com"):
+            async_grpc_client.AsyncGrpcClient()
+        mock_transport_cls.create_channel.assert_not_called()
+
+    @pytest.mark.parametrize("creds_universe", ["__missing__", None, 123])
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_universe_domain_validation_unusable_creds(
+        self, mock_async_storage_client, creds_universe
+    ):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        creds = _make_credentials()
+        if creds_universe == "__missing__":
+            del creds.universe_domain
+        else:
+            creds.universe_domain = creds_universe
+
+        with pytest.raises(ValueError, match="does not match"):
+            async_grpc_client.AsyncGrpcClient(
+                credentials=creds,
+                client_options={"universe_domain": "example.com"},
+            )
+        mock_transport_cls.create_channel.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "creds_factory",
+        [mock.Mock, lambda: mock.Mock(spec=auth_credentials.Credentials)],
+    )
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_unconfigured_mock_credentials_allowed(
+        self, mock_async_storage_client, creds_factory
+    ):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        mock_creds = creds_factory()
+
+        client = async_grpc_client.AsyncGrpcClient(credentials=mock_creds)
+
+        assert client.universe_domain == "googleapis.com"
+        primary_ua = mock_async_storage_client.call_args.kwargs[
+            "client_info"
+        ].to_user_agent()
+        expected_options = (
+            ("grpc.primary_user_agent", primary_ua),
+        ) + _EXPECTED_KEEPALIVE_OPTIONS
+        mock_transport_cls.create_channel.assert_called_once_with(
+            host="storage.googleapis.com",
+            quota_project_id=None,
+            attempt_direct_path=True,
+            credentials=mock_creds,
+            options=expected_options,
+        )
+
+    @pytest.mark.parametrize(
+        "env,universe_opt,expected",
+        [
+            ({}, "example.com", "example.com"),
+            ({"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com"}, None, "example.com"),
+            ({}, None, "googleapis.com"),
+        ],
+    )
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    @mock.patch(
+        "google.cloud.storage.asyncio.async_grpc_client.grpc.aio.insecure_channel"
+    )
+    def test_anonymous_credentials_universe_domain(
+        self,
+        mock_insecure_channel,
+        mock_async_storage_client,
+        env,
+        universe_opt,
+        expected,
+    ):
+        with mock.patch.dict("os.environ", env):
+            client = async_grpc_client.AsyncGrpcClient(
+                client_options=client_options.ClientOptions(
+                    api_endpoint="localhost:8888", universe_domain=universe_opt
+                ),
+                credentials=AnonymousCredentials(),
+            )
+
+        assert client.universe_domain == expected
+        mock_insecure_channel.assert_called_once_with("localhost:8888")
+
+    @mock.patch("google.api_core.grpc_helpers_async.create_channel")
+    def test_real_gapic_client_integration_non_default_universe(
+        self, mock_create_channel
+    ):
+        import grpc.aio
+
+        mock_channel = mock.MagicMock(spec=grpc.aio.Channel)
+        mock_channel._unary_unary_interceptors = []
+        mock_create_channel.return_value = mock_channel
+        mock_creds = _make_credentials()
+        mock_creds.universe_domain = "example.com"
+        client = async_grpc_client.AsyncGrpcClient(
+            credentials=mock_creds,
+            client_options=client_options.ClientOptions(universe_domain="example.com"),
+        )
+        assert client.universe_domain == "example.com"
+        assert client.grpc_client.universe_domain == "example.com"
+        assert client.grpc_client.api_endpoint == "storage.example.com:443"
+        assert mock_create_channel.call_args.args[0] == "storage.example.com"
+        assert mock_create_channel.call_args.kwargs["attempt_direct_path"] is False
+
+    @mock.patch("google.cloud._storage_v2.StorageAsyncClient")
+    def test_channel_options_include_keepalive(
+        self,
+        mock_async_storage_client,
+    ):
+        mock_transport_cls = mock.MagicMock()
+        mock_async_storage_client.get_transport_class.return_value = mock_transport_cls
+        mock_creds = _make_credentials()
+
+        async_grpc_client.AsyncGrpcClient(credentials=mock_creds)
+
+        raw_options = mock_transport_cls.create_channel.call_args.kwargs["options"]
+        # gRPC uses the first occurrence of a duplicated key; dict() keeps the last.
+        assert len({key for key, _ in raw_options}) == len(raw_options)
+        options = dict(raw_options)
+        assert options["grpc.keepalive_time_ms"] == 30000
+        assert options["grpc.keepalive_timeout_ms"] == 20000
+        assert options["grpc.http2.ping_timeout_ms"] == 20000
+        assert "grpc.keepalive_permit_without_calls" not in options
+
+    @pytest.mark.asyncio
+    async def test_keepalive_fails_blackholed_bidi_stream(self):
+        """A real gRPC channel fails a silently dropped bidi stream instead of hanging.
+
+        gRPC ignores unknown channel option keys, so this catches misspelled
+        keepalive options that a mocked ``create_channel`` cannot.
+        """
+
+        async def bidi_read(request_iterator, context):
+            await request_iterator.__anext__()
+            yield _storage_v2.BidiReadObjectResponse(
+                metadata=_storage_v2.Object(
+                    bucket="projects/_/buckets/b", name="o", generation=1
+                )
+            )
+            await asyncio.Event().wait()  # Keep the stream open.
+
+        server = grpc.aio.server()
+        server.add_generic_rpc_handlers(
+            [
+                grpc.method_handlers_generic_handler(
+                    "google.storage.v2.Storage",
+                    {
+                        "BidiReadObject": grpc.stream_stream_rpc_method_handler(
+                            bidi_read,
+                            request_deserializer=_storage_v2.BidiReadObjectRequest.deserialize,
+                            response_serializer=_storage_v2.BidiReadObjectResponse.serialize,
+                        )
+                    },
+                )
+            ]
+        )
+        backend_port = server.add_insecure_port("127.0.0.1:0")
+        await server.start()
+
+        # TCP relay that keeps both sockets open but drops all bytes once
+        # `blackhole` is set, like a path that silently stops forwarding.
+        blackhole = asyncio.Event()
+        writers = []
+
+        async def pipe(reader, writer):
+            try:
+                while data := await reader.read(65536):
+                    if not blackhole.is_set():
+                        writer.write(data)
+                        await writer.drain()
+            except OSError:
+                pass
+
+        async def on_connect(client_reader, client_writer):
+            backend_reader, backend_writer = await asyncio.open_connection(
+                "127.0.0.1", backend_port
+            )
+            writers.extend([client_writer, backend_writer])
+            await asyncio.gather(
+                pipe(client_reader, backend_writer),
+                pipe(backend_reader, client_writer),
+            )
+
+        relay = await asyncio.start_server(on_connect, "127.0.0.1", 0)
+        relay_port = relay.sockets[0].getsockname()[1]
+        # Reuse the production keys so a typo there is caught; only shrink values.
+        fast_keepalive = tuple(
+            (key, 100) for key, _ in async_grpc_client._KEEPALIVE_CHANNEL_OPTIONS
+        )
+
+        def insecure_channel(target, credentials=None, **kwargs):
+            return grpc.aio.insecure_channel(target, options=kwargs.get("options"))
+
+        try:
+            with (
+                mock.patch.object(
+                    async_grpc_client, "_KEEPALIVE_CHANNEL_OPTIONS", fast_keepalive
+                ),
+                mock.patch(
+                    "google.api_core.grpc_helpers_async.create_channel",
+                    side_effect=insecure_channel,
+                ),
+            ):
+                client = async_grpc_client.AsyncGrpcClient(
+                    credentials=_make_credentials(),
+                    client_options=client_options.ClientOptions(
+                        api_endpoint=f"127.0.0.1:{relay_port}"
+                    ),
+                    attempt_direct_path=False,
+                )
+            try:
+                stream = _AsyncReadObjectStream(
+                    client=client.grpc_client, bucket_name="b", object_name="o"
+                )
+                await stream.open()
+                blackhole.set()
+                # Usually fails in ~0.1 s. If a ping was ACKed just before the
+                # blackhole, gRPC waits 1 s before the next ping, so allow ~5x.
+                with pytest.raises(exceptions.ServiceUnavailable):
+                    await asyncio.wait_for(stream.recv(), timeout=5)
+            finally:
+                await client.grpc_client.transport.close()
+        finally:
+            relay.close()
+            for writer in writers:
+                writer.close()
+            await asyncio.gather(
+                relay.wait_closed(),
+                *(writer.wait_closed() for writer in writers),
+                return_exceptions=True,
+            )
+            await server.stop(0)

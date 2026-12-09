@@ -17,12 +17,12 @@
 # IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 # CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-from sqlalchemy.sql import operators
 import sqlalchemy.sql.coercions
 import sqlalchemy.sql.default_comparator
 import sqlalchemy.sql.roles
 import sqlalchemy.sql.sqltypes
 import sqlalchemy.types
+from sqlalchemy.sql import operators
 
 # from . import base  # Moved to _get_subtype_col_spec to break circular import
 
@@ -91,6 +91,11 @@ class STRUCT(sqlalchemy.sql.sqltypes.Indexable, sqlalchemy.types.UserDefinedType
             subtype = self.expr.type._STRUCT_byname.get(name.lower())
             if subtype is None:
                 raise KeyError(name)
+            # Reuse `operators.json_getitem_op` to represent STRUCT subfield
+            # access. `BigQueryCompiler.visit_json_getitem_op_binary` in
+            # `base.py` checks whether the left operand is a `STRUCT` (vs. a
+            # `sqlalchemy.JSON` column) and compiles STRUCT subfields as
+            # backtick-quoted SQL identifiers (`struct_col.`field``).
             operator = operators.json_getitem_op
             index = _field_index(self, name, operator)
             return operator, index, subtype
@@ -112,9 +117,3 @@ def _field_index(self, name, operator):
         operator=operator,
         bindparam_type=sqlalchemy.types.String(),
     )
-
-
-# class SQLCompiler:
-#     def visit_json_getitem_op_binary(self, binary, operator_, **kw):
-#         left = self.process(binary.left, **kw)
-#         return f"{left}.{binary.right.value}"

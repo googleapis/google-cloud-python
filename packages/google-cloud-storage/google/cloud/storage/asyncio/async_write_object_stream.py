@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
+import logging
 from typing import List, Optional, Tuple
 
 import grpc
@@ -24,6 +26,8 @@ from google.cloud.storage.asyncio.async_abstract_object_stream import (
     _AsyncAbstractObjectStream,
 )
 from google.cloud.storage.asyncio.async_grpc_client import AsyncGrpcClient
+
+logger = logging.getLogger(__name__)
 
 
 class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
@@ -58,6 +62,9 @@ class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
     :type write_handle: _storage_v2.BidiWriteHandle
     :param write_handle: (Optional) An existing handle for writing the object.
                         If provided, opening the bidi-gRPC connection will be faster.
+
+    :type storage_class: Optional[str]
+    :param storage_class: (Optional) The storage class of the object.
     """
 
     def __init__(
@@ -69,6 +76,7 @@ class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
         write_handle: Optional[_storage_v2.BidiWriteHandle] = None,
         routing_token: Optional[str] = None,
         blob: Optional[Blob] = None,
+        storage_class: Optional[str] = None,
     ) -> None:
         if client is None:
             raise ValueError("client must be provided")
@@ -86,6 +94,7 @@ class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
         self.write_handle: Optional[_storage_v2.BidiWriteHandle] = write_handle
         self.routing_token: Optional[str] = routing_token
         self.blob: Optional[Blob] = blob
+        self.storage_class: Optional[str] = storage_class
         self._full_bucket_name = f"projects/_/buckets/{self.bucket_name}"
 
         self.rpc = self.client._client._transport._wrapped_methods[
@@ -124,7 +133,9 @@ class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
                 resource = _grpc_conversions.blob_to_proto(self.blob)
             else:
                 resource = _storage_v2.Object(
-                    name=self.object_name, bucket=self._full_bucket_name
+                    name=self.object_name,
+                    bucket=self._full_bucket_name,
+                    storage_class=self.storage_class,
                 )
             self.first_bidi_write_req = _storage_v2.BidiWriteObjectRequest(
                 write_object_spec=_storage_v2.WriteObjectSpec(
@@ -161,8 +172,14 @@ class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
             metadata=final_metadata,
         )
 
-        await self.socket_like_rpc.open()  # this is actually 1 send
-        response = await self.socket_like_rpc.recv()
+        try:
+            await self.socket_like_rpc.open()  # this is actually 1 send
+            response = await self.socket_like_rpc.recv()
+        except (asyncio.CancelledError, Exception):
+            # The open failed, for example on a redirect or a failed
+            # precondition. Close the RPC so its request task doesn't leak.
+            await self._close_socket_like_rpc()
+            raise
         self._is_stream_open = True
 
         if response.persisted_size:
@@ -180,13 +197,21 @@ class _AsyncWriteObjectStream(_AsyncAbstractObjectStream):
         if response.write_handle:
             self.write_handle = response.write_handle
 
+    async def _close_socket_like_rpc(self) -> None:
+        try:
+            await self.socket_like_rpc.close()
+        except Exception as exc:
+            logger.debug("Error while closing the write bidi-gRPC stream: %s", exc)
+
     async def close(self) -> None:
         """Closes the bidi-gRPC connection."""
         if not self._is_stream_open:
             raise ValueError("Stream is not open")
-        await self.requests_done()
-        await self.socket_like_rpc.close()
-        self._is_stream_open = False
+        try:
+            await self.requests_done()
+        finally:
+            self._is_stream_open = False
+            await self._close_socket_like_rpc()
 
     async def requests_done(self):
         """Signals that all requests have been sent."""

@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -74,6 +75,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -114,208 +127,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert ProjectServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        ProjectServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ProjectServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ProjectServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ProjectServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ProjectServiceClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    )
-    assert (
-        ProjectServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert ProjectServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert ProjectServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert ProjectServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                ProjectServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert ProjectServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert ProjectServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert ProjectServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert ProjectServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            ProjectServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert ProjectServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert ProjectServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert ProjectServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert ProjectServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert ProjectServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert ProjectServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert ProjectServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert ProjectServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert ProjectServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert ProjectServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                ProjectServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert ProjectServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert ProjectServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -349,97 +173,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    ProjectServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ProjectServiceClient),
-)
-@mock.patch.object(
-    ProjectServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ProjectServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = ProjectServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = ProjectServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = ProjectServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        ProjectServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        ProjectServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == ProjectServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ProjectServiceClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        ProjectServiceClient._get_api_endpoint(None, None, default_universe, "always")
-        == ProjectServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ProjectServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == ProjectServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ProjectServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        ProjectServiceClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        ProjectServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        ProjectServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        ProjectServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        ProjectServiceClient._get_universe_domain(None, None)
-        == ProjectServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        ProjectServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -943,11 +676,19 @@ def test_project_service_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -990,11 +731,19 @@ def test_project_service_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1317,8 +1066,8 @@ def test_project_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        project_service.GetProjectRequest,
-        dict,
+        project_service.GetProjectRequest(),
+        {},
     ],
 )
 def test_get_project(request_type, transport: str = "grpc"):
@@ -1329,7 +1078,7 @@ def test_get_project(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_project), "__call__") as call:
@@ -1373,9 +1122,10 @@ def test_get_project_non_empty_request_with_auto_populated_field():
         client.get_project(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == project_service.GetProjectRequest(
+        request_msg = project_service.GetProjectRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_project_use_cached_wrapped_rpc():
@@ -1456,9 +1206,14 @@ async def test_get_project_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_project_async(
-    transport: str = "grpc_asyncio", request_type=project_service.GetProjectRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        project_service.GetProjectRequest(),
+        {},
+    ],
+)
+async def test_get_project_async(request_type, transport: str = "grpc_asyncio"):
     client = ProjectServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1466,7 +1221,7 @@ async def test_get_project_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_project), "__call__") as call:
@@ -1487,11 +1242,6 @@ async def test_get_project_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, project.Project)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_project_async_from_dict():
-    await test_get_project_async(request_type=dict)
 
 
 def test_get_project_field_headers():
@@ -1636,8 +1386,8 @@ async def test_get_project_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        project_service.ProvisionProjectRequest,
-        dict,
+        project_service.ProvisionProjectRequest(),
+        {},
     ],
 )
 def test_provision_project(request_type, transport: str = "grpc"):
@@ -1648,7 +1398,7 @@ def test_provision_project(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1694,10 +1444,11 @@ def test_provision_project_non_empty_request_with_auto_populated_field():
         client.provision_project(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == project_service.ProvisionProjectRequest(
+        request_msg = project_service.ProvisionProjectRequest(
             name="name_value",
             data_use_terms_version="data_use_terms_version_value",
         )
+        assert args[0] == request_msg
 
 
 def test_provision_project_use_cached_wrapped_rpc():
@@ -1790,10 +1541,14 @@ async def test_provision_project_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_provision_project_async(
-    transport: str = "grpc_asyncio",
-    request_type=project_service.ProvisionProjectRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        project_service.ProvisionProjectRequest(),
+        {},
+    ],
+)
+async def test_provision_project_async(request_type, transport: str = "grpc_asyncio"):
     client = ProjectServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1801,7 +1556,7 @@ async def test_provision_project_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1821,11 +1576,6 @@ async def test_provision_project_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_provision_project_async_from_dict():
-    await test_provision_project_async(request_type=dict)
 
 
 def test_provision_project_field_headers():
@@ -1982,8 +1732,8 @@ async def test_provision_project_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        project_service.ReportConsentChangeRequest,
-        dict,
+        project_service.ReportConsentChangeRequest(),
+        {},
     ],
 )
 def test_report_consent_change(request_type, transport: str = "grpc"):
@@ -1994,7 +1744,7 @@ def test_report_consent_change(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2044,11 +1794,12 @@ def test_report_consent_change_non_empty_request_with_auto_populated_field():
         client.report_consent_change(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == project_service.ReportConsentChangeRequest(
+        request_msg = project_service.ReportConsentChangeRequest(
             project="project_value",
             service_term_id="service_term_id_value",
             service_term_version="service_term_version_value",
         )
+        assert args[0] == request_msg
 
 
 def test_report_consent_change_use_cached_wrapped_rpc():
@@ -2134,9 +1885,15 @@ async def test_report_consent_change_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        project_service.ReportConsentChangeRequest(),
+        {},
+    ],
+)
 async def test_report_consent_change_async(
-    transport: str = "grpc_asyncio",
-    request_type=project_service.ReportConsentChangeRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ProjectServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2145,7 +1902,7 @@ async def test_report_consent_change_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2168,11 +1925,6 @@ async def test_report_consent_change_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, gcd_project.Project)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_report_consent_change_async_from_dict():
-    await test_report_consent_change_async(request_type=dict)
 
 
 def test_report_consent_change_field_headers():
@@ -2403,19 +2155,19 @@ def test_get_project_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_project._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetProject,
+        "_BaseGetProject__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_project._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -2461,15 +2213,6 @@ def test_get_project_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_project_rest_unset_required_fields():
-    transport = transports.ProjectServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_project._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_project_rest_flattened():
@@ -2587,9 +2330,14 @@ def test_provision_project_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).provision_project._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseProvisionProject,
+        "_BaseProvisionProject__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -2597,11 +2345,6 @@ def test_provision_project_rest_required_fields(
     jsonified_request["name"] = "name_value"
     jsonified_request["acceptDataUseTerms"] = True
     jsonified_request["dataUseTermsVersion"] = "data_use_terms_version_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).provision_project._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -2649,24 +2392,6 @@ def test_provision_project_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_provision_project_rest_unset_required_fields():
-    transport = transports.ProjectServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.provision_project._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "acceptDataUseTerms",
-                "dataUseTermsVersion",
-            )
-        )
-    )
 
 
 def test_provision_project_rest_flattened():
@@ -2781,9 +2506,14 @@ def test_report_consent_change_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).report_consent_change._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseReportConsentChange,
+        "_BaseReportConsentChange__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -2791,11 +2521,6 @@ def test_report_consent_change_rest_required_fields(
     jsonified_request["project"] = "project_value"
     jsonified_request["serviceTermId"] = "service_term_id_value"
     jsonified_request["serviceTermVersion"] = "service_term_version_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).report_consent_change._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "project" in jsonified_request
@@ -2846,25 +2571,6 @@ def test_report_consent_change_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_report_consent_change_rest_unset_required_fields():
-    transport = transports.ProjectServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.report_consent_change._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "consentChangeAction",
-                "project",
-                "serviceTermId",
-                "serviceTermVersion",
-            )
-        )
-    )
 
 
 def test_report_consent_change_rest_flattened():
@@ -3054,7 +2760,6 @@ def test_get_project_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = project_service.GetProjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -3077,7 +2782,6 @@ def test_provision_project_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = project_service.ProvisionProjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -3100,7 +2804,6 @@ def test_report_consent_change_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = project_service.ReportConsentChangeRequest()
-
         assert args[0] == request_msg
 
 
@@ -3141,7 +2844,6 @@ async def test_get_project_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = project_service.GetProjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -3168,7 +2870,6 @@ async def test_provision_project_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = project_service.ProvisionProjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -3197,7 +2898,6 @@ async def test_report_consent_change_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = project_service.ReportConsentChangeRequest()
-
         assert args[0] == request_msg
 
 
@@ -3820,7 +3520,6 @@ def test_get_project_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = project_service.GetProjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -3842,7 +3541,6 @@ def test_provision_project_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = project_service.ProvisionProjectRequest()
-
         assert args[0] == request_msg
 
 
@@ -3864,7 +3562,6 @@ def test_report_consent_change_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = project_service.ReportConsentChangeRequest()
-
         assert args[0] == request_msg
 
 

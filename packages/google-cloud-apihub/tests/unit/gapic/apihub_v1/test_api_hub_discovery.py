@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -70,6 +71,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -110,208 +123,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert ApiHubDiscoveryClient._get_default_mtls_endpoint(None) is None
-    assert (
-        ApiHubDiscoveryClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ApiHubDiscoveryClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ApiHubDiscoveryClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ApiHubDiscoveryClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ApiHubDiscoveryClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    )
-    assert (
-        ApiHubDiscoveryClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert ApiHubDiscoveryClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert ApiHubDiscoveryClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert ApiHubDiscoveryClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                ApiHubDiscoveryClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert ApiHubDiscoveryClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert ApiHubDiscoveryClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert ApiHubDiscoveryClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert ApiHubDiscoveryClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            ApiHubDiscoveryClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert ApiHubDiscoveryClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert ApiHubDiscoveryClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert ApiHubDiscoveryClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert ApiHubDiscoveryClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert ApiHubDiscoveryClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert ApiHubDiscoveryClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert ApiHubDiscoveryClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert ApiHubDiscoveryClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert ApiHubDiscoveryClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert ApiHubDiscoveryClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                ApiHubDiscoveryClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert ApiHubDiscoveryClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert ApiHubDiscoveryClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -345,97 +169,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    ApiHubDiscoveryClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ApiHubDiscoveryClient),
-)
-@mock.patch.object(
-    ApiHubDiscoveryAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ApiHubDiscoveryAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = ApiHubDiscoveryClient._DEFAULT_UNIVERSE
-    default_endpoint = ApiHubDiscoveryClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = ApiHubDiscoveryClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        ApiHubDiscoveryClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        ApiHubDiscoveryClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == ApiHubDiscoveryClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ApiHubDiscoveryClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        ApiHubDiscoveryClient._get_api_endpoint(None, None, default_universe, "always")
-        == ApiHubDiscoveryClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ApiHubDiscoveryClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == ApiHubDiscoveryClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ApiHubDiscoveryClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        ApiHubDiscoveryClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        ApiHubDiscoveryClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        ApiHubDiscoveryClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        ApiHubDiscoveryClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        ApiHubDiscoveryClient._get_universe_domain(None, None)
-        == ApiHubDiscoveryClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        ApiHubDiscoveryClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -963,11 +696,19 @@ def test_api_hub_discovery_client_get_mtls_endpoint_and_cert_source(client_class
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1010,11 +751,19 @@ def test_api_hub_discovery_client_get_mtls_endpoint_and_cert_source(client_class
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1323,7 +1072,11 @@ def test_api_hub_discovery_client_create_channel_credentials_file(
             credentials=file_creds,
             credentials_file=None,
             quota_project_id=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             scopes=None,
             default_host="apihub.googleapis.com",
             ssl_credentials=None,
@@ -1337,8 +1090,8 @@ def test_api_hub_discovery_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        discovery_service.ListDiscoveredApiObservationsRequest,
-        dict,
+        discovery_service.ListDiscoveredApiObservationsRequest(),
+        {},
     ],
 )
 def test_list_discovered_api_observations(request_type, transport: str = "grpc"):
@@ -1349,7 +1102,7 @@ def test_list_discovered_api_observations(request_type, transport: str = "grpc")
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1398,10 +1151,11 @@ def test_list_discovered_api_observations_non_empty_request_with_auto_populated_
         client.list_discovered_api_observations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == discovery_service.ListDiscoveredApiObservationsRequest(
+        request_msg = discovery_service.ListDiscoveredApiObservationsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_discovered_api_observations_use_cached_wrapped_rpc():
@@ -1487,9 +1241,15 @@ async def test_list_discovered_api_observations_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        discovery_service.ListDiscoveredApiObservationsRequest(),
+        {},
+    ],
+)
 async def test_list_discovered_api_observations_async(
-    transport: str = "grpc_asyncio",
-    request_type=discovery_service.ListDiscoveredApiObservationsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ApiHubDiscoveryAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1498,7 +1258,7 @@ async def test_list_discovered_api_observations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1521,11 +1281,6 @@ async def test_list_discovered_api_observations_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListDiscoveredApiObservationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_discovered_api_observations_async_from_dict():
-    await test_list_discovered_api_observations_async(request_type=dict)
 
 
 def test_list_discovered_api_observations_field_headers():
@@ -1732,6 +1487,9 @@ def test_list_discovered_api_observations_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -1826,6 +1584,8 @@ async def test_list_discovered_api_observations_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1888,8 +1648,8 @@ async def test_list_discovered_api_observations_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        discovery_service.GetDiscoveredApiObservationRequest,
-        dict,
+        discovery_service.GetDiscoveredApiObservationRequest(),
+        {},
     ],
 )
 def test_get_discovered_api_observation(request_type, transport: str = "grpc"):
@@ -1900,7 +1660,7 @@ def test_get_discovered_api_observation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1968,9 +1728,10 @@ def test_get_discovered_api_observation_non_empty_request_with_auto_populated_fi
         client.get_discovered_api_observation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == discovery_service.GetDiscoveredApiObservationRequest(
+        request_msg = discovery_service.GetDiscoveredApiObservationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_discovered_api_observation_use_cached_wrapped_rpc():
@@ -2056,9 +1817,15 @@ async def test_get_discovered_api_observation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        discovery_service.GetDiscoveredApiObservationRequest(),
+        {},
+    ],
+)
 async def test_get_discovered_api_observation_async(
-    transport: str = "grpc_asyncio",
-    request_type=discovery_service.GetDiscoveredApiObservationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ApiHubDiscoveryAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2067,7 +1834,7 @@ async def test_get_discovered_api_observation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2112,11 +1879,6 @@ async def test_get_discovered_api_observation_async(
     ]
     assert response.known_operations_count == 2392
     assert response.unknown_operations_count == 2619
-
-
-@pytest.mark.asyncio
-async def test_get_discovered_api_observation_async_from_dict():
-    await test_get_discovered_api_observation_async(request_type=dict)
 
 
 def test_get_discovered_api_observation_field_headers():
@@ -2273,8 +2035,8 @@ async def test_get_discovered_api_observation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        discovery_service.ListDiscoveredApiOperationsRequest,
-        dict,
+        discovery_service.ListDiscoveredApiOperationsRequest(),
+        {},
     ],
 )
 def test_list_discovered_api_operations(request_type, transport: str = "grpc"):
@@ -2285,7 +2047,7 @@ def test_list_discovered_api_operations(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2334,10 +2096,11 @@ def test_list_discovered_api_operations_non_empty_request_with_auto_populated_fi
         client.list_discovered_api_operations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == discovery_service.ListDiscoveredApiOperationsRequest(
+        request_msg = discovery_service.ListDiscoveredApiOperationsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_discovered_api_operations_use_cached_wrapped_rpc():
@@ -2423,9 +2186,15 @@ async def test_list_discovered_api_operations_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        discovery_service.ListDiscoveredApiOperationsRequest(),
+        {},
+    ],
+)
 async def test_list_discovered_api_operations_async(
-    transport: str = "grpc_asyncio",
-    request_type=discovery_service.ListDiscoveredApiOperationsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ApiHubDiscoveryAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2434,7 +2203,7 @@ async def test_list_discovered_api_operations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2457,11 +2226,6 @@ async def test_list_discovered_api_operations_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListDiscoveredApiOperationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_discovered_api_operations_async_from_dict():
-    await test_list_discovered_api_operations_async(request_type=dict)
 
 
 def test_list_discovered_api_operations_field_headers():
@@ -2668,6 +2432,9 @@ def test_list_discovered_api_operations_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, common_fields.DiscoveredApiOperation) for i in results)
@@ -2760,6 +2527,8 @@ async def test_list_discovered_api_operations_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2822,8 +2591,8 @@ async def test_list_discovered_api_operations_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        discovery_service.GetDiscoveredApiOperationRequest,
-        dict,
+        discovery_service.GetDiscoveredApiOperationRequest(),
+        {},
     ],
 )
 def test_get_discovered_api_operation(request_type, transport: str = "grpc"):
@@ -2834,7 +2603,7 @@ def test_get_discovered_api_operation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2889,9 +2658,10 @@ def test_get_discovered_api_operation_non_empty_request_with_auto_populated_fiel
         client.get_discovered_api_operation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == discovery_service.GetDiscoveredApiOperationRequest(
+        request_msg = discovery_service.GetDiscoveredApiOperationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_discovered_api_operation_use_cached_wrapped_rpc():
@@ -2977,9 +2747,15 @@ async def test_get_discovered_api_operation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        discovery_service.GetDiscoveredApiOperationRequest(),
+        {},
+    ],
+)
 async def test_get_discovered_api_operation_async(
-    transport: str = "grpc_asyncio",
-    request_type=discovery_service.GetDiscoveredApiOperationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ApiHubDiscoveryAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2988,7 +2764,7 @@ async def test_get_discovered_api_operation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3018,11 +2794,6 @@ async def test_get_discovered_api_operation_async(
         response.classification
         == common_fields.DiscoveredApiOperation.Classification.KNOWN
     )
-
-
-@pytest.mark.asyncio
-async def test_get_discovered_api_operation_async_from_dict():
-    await test_get_discovered_api_operation_async(request_type=dict)
 
 
 def test_get_discovered_api_operation_field_headers():
@@ -3232,26 +3003,27 @@ def test_list_discovered_api_observations_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_discovered_api_observations._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDiscoveredApiObservations,
+        "_BaseListDiscoveredApiObservations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_discovered_api_observations._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -3299,25 +3071,6 @@ def test_list_discovered_api_observations_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_discovered_api_observations_rest_unset_required_fields():
-    transport = transports.ApiHubDiscoveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.list_discovered_api_observations._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_discovered_api_observations_rest_flattened():
@@ -3435,6 +3188,9 @@ def test_list_discovered_api_observations_rest_pager(transport: str = "rest"):
 
         pager = client.list_discovered_api_observations(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -3504,19 +3260,19 @@ def test_get_discovered_api_observation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_discovered_api_observation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDiscoveredApiObservation,
+        "_BaseGetDiscoveredApiObservation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_discovered_api_observation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -3562,17 +3318,6 @@ def test_get_discovered_api_observation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_discovered_api_observation_rest_unset_required_fields():
-    transport = transports.ApiHubDiscoveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_discovered_api_observation._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_discovered_api_observation_rest_flattened():
@@ -3691,26 +3436,27 @@ def test_list_discovered_api_operations_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_discovered_api_operations._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDiscoveredApiOperations,
+        "_BaseListDiscoveredApiOperations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_discovered_api_operations._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -3758,25 +3504,6 @@ def test_list_discovered_api_operations_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_discovered_api_operations_rest_unset_required_fields():
-    transport = transports.ApiHubDiscoveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_discovered_api_operations._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_discovered_api_operations_rest_flattened():
@@ -3898,6 +3625,9 @@ def test_list_discovered_api_operations_rest_pager(transport: str = "rest"):
 
         pager = client.list_discovered_api_operations(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, common_fields.DiscoveredApiOperation) for i in results)
@@ -3965,19 +3695,19 @@ def test_get_discovered_api_operation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_discovered_api_operation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDiscoveredApiOperation,
+        "_BaseGetDiscoveredApiOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_discovered_api_operation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -4023,15 +3753,6 @@ def test_get_discovered_api_operation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_discovered_api_operation_rest_unset_required_fields():
-    transport = transports.ApiHubDiscoveryRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_discovered_api_operation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_discovered_api_operation_rest_flattened():
@@ -4219,7 +3940,6 @@ def test_list_discovered_api_observations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = discovery_service.ListDiscoveredApiObservationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -4242,7 +3962,6 @@ def test_get_discovered_api_observation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = discovery_service.GetDiscoveredApiObservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -4265,7 +3984,6 @@ def test_list_discovered_api_operations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = discovery_service.ListDiscoveredApiOperationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -4288,7 +4006,6 @@ def test_get_discovered_api_operation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = discovery_service.GetDiscoveredApiOperationRequest()
-
         assert args[0] == request_msg
 
 
@@ -4331,7 +4048,6 @@ async def test_list_discovered_api_observations_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = discovery_service.ListDiscoveredApiObservationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -4371,7 +4087,6 @@ async def test_get_discovered_api_observation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = discovery_service.GetDiscoveredApiObservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -4400,7 +4115,6 @@ async def test_list_discovered_api_operations_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = discovery_service.ListDiscoveredApiOperationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -4431,7 +4145,6 @@ async def test_get_discovered_api_operation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = discovery_service.GetDiscoveredApiOperationRequest()
-
         assert args[0] == request_msg
 
 
@@ -5436,7 +5149,6 @@ def test_list_discovered_api_observations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = discovery_service.ListDiscoveredApiObservationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5458,7 +5170,6 @@ def test_get_discovered_api_observation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = discovery_service.GetDiscoveredApiObservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -5480,7 +5191,6 @@ def test_list_discovered_api_operations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = discovery_service.ListDiscoveredApiOperationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5502,7 +5212,6 @@ def test_get_discovered_api_operation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = discovery_service.GetDiscoveredApiOperationRequest()
-
         assert args[0] == request_msg
 
 
@@ -5585,7 +5294,11 @@ def test_api_hub_discovery_base_transport_with_credentials_file():
         load_creds.assert_called_once_with(
             "credentials.json",
             scopes=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             quota_project_id="octopus",
         )
 
@@ -5611,7 +5324,11 @@ def test_api_hub_discovery_auth_adc():
         ApiHubDiscoveryClient()
         adc.assert_called_once_with(
             scopes=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             quota_project_id=None,
         )
 
@@ -5631,7 +5348,11 @@ def test_api_hub_discovery_transport_auth_adc(transport_class):
         transport_class(quota_project_id="octopus", scopes=["1", "2"])
         adc.assert_called_once_with(
             scopes=["1", "2"],
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             quota_project_id="octopus",
         )
 
@@ -5684,7 +5405,11 @@ def test_api_hub_discovery_transport_create_channel(transport_class, grpc_helper
             credentials=creds,
             credentials_file=None,
             quota_project_id="octopus",
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             scopes=["1", "2"],
             default_host="apihub.googleapis.com",
             ssl_credentials=None,

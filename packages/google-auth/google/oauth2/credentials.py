@@ -31,18 +31,20 @@ Authorization Code grant flow.
 .. _rfc6749 section 4.1: https://tools.ietf.org/html/rfc6749#section-4.1
 """
 
-from datetime import datetime
 import io
 import json
 import logging
 import warnings
+from datetime import datetime
 
-from google.auth import _cloud_sdk
-from google.auth import _helpers
-from google.auth import _regional_access_boundary_utils
-from google.auth import credentials
-from google.auth import exceptions
-from google.auth import metrics
+from google.auth import (
+    _cloud_sdk,
+    _helpers,
+    _regional_access_boundary_utils,
+    credentials,
+    exceptions,
+    metrics,
+)
 from google.oauth2 import reauth
 
 _LOGGER = logging.getLogger(__name__)
@@ -93,7 +95,7 @@ class Credentials(
         enable_reauth_refresh=False,
         granted_scopes=None,
         trust_boundary=None,
-        universe_domain=credentials.DEFAULT_UNIVERSE_DOMAIN,
+        universe_domain=None,
         account=None,
     ):
         """
@@ -160,14 +162,14 @@ class Credentials(
         self.refresh_handler = refresh_handler
         self._enable_reauth_refresh = enable_reauth_refresh
         self._trust_boundary = trust_boundary
-        self._universe_domain = universe_domain or credentials.DEFAULT_UNIVERSE_DOMAIN
+        self._universe_domain = universe_domain or None
         self._account = account or ""
         self._cred_file_path = None
 
     def __getstate__(self):
         """A __getstate__ method must exist for the __setstate__ to be called
         This is identical to the default implementation.
-        See https://docs.python.org/3.7/library/pickle.html#object.__setstate__
+        See https://docs.python.org/3/library/pickle.html#object.__setstate__
         """
         state_dict = self.__dict__.copy()
         # Remove _refresh_handler function as there are limitations pickling and
@@ -198,9 +200,7 @@ class Credentials(
         self._rapt_token = d.get("_rapt_token")
         self._enable_reauth_refresh = d.get("_enable_reauth_refresh")
         self._trust_boundary = d.get("_trust_boundary")
-        self._universe_domain = (
-            d.get("_universe_domain") or credentials.DEFAULT_UNIVERSE_DOMAIN
-        )
+        self._universe_domain = d.get("_universe_domain") or None
         self._cred_file_path = d.get("_cred_file_path")
         # The refresh_handler setter should be used to repopulate this.
         self._refresh_handler = None
@@ -378,14 +378,14 @@ class Credentials(
         return False
 
     def _perform_refresh_token(self, request):
-        if self._universe_domain != credentials.DEFAULT_UNIVERSE_DOMAIN:
+        if self.universe_domain != credentials.DEFAULT_UNIVERSE_DOMAIN:
             raise exceptions.RefreshError(
                 "User credential refresh is only supported in the default "
                 "googleapis.com universe domain, but the current universe "
                 "domain is {}. If you created the credential with an access "
                 "token, it's likely that the provided token is expired now, "
                 "please update your code with a valid token.".format(
-                    self._universe_domain
+                    self.universe_domain
                 )
             )
 
@@ -563,7 +563,7 @@ class Credentials(
             "client_secret": self.client_secret,
             "scopes": self.scopes,
             "rapt_token": self.rapt_token,
-            "universe_domain": self._universe_domain,
+            "universe_domain": self.universe_domain,
             "account": self._account,
         }
         if self.expiry:  # flatten expiry timestamp

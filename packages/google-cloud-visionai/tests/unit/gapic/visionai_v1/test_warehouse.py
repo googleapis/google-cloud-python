@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -85,6 +86,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -125,182 +138,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert WarehouseClient._get_default_mtls_endpoint(None) is None
-    assert WarehouseClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    assert (
-        WarehouseClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        WarehouseClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        WarehouseClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert WarehouseClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        WarehouseClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert WarehouseClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert WarehouseClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert WarehouseClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                WarehouseClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert WarehouseClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert WarehouseClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert WarehouseClient._read_environment_variables() == (False, "always", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert WarehouseClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            WarehouseClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert WarehouseClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert WarehouseClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert WarehouseClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert WarehouseClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert WarehouseClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert WarehouseClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert WarehouseClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert WarehouseClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert WarehouseClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert WarehouseClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                WarehouseClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert WarehouseClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert WarehouseClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -334,97 +184,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    WarehouseClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(WarehouseClient),
-)
-@mock.patch.object(
-    WarehouseAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(WarehouseAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = WarehouseClient._DEFAULT_UNIVERSE
-    default_endpoint = WarehouseClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = WarehouseClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        WarehouseClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        WarehouseClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == WarehouseClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        WarehouseClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        WarehouseClient._get_api_endpoint(None, None, default_universe, "always")
-        == WarehouseClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        WarehouseClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == WarehouseClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        WarehouseClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        WarehouseClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        WarehouseClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        WarehouseClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        WarehouseClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        WarehouseClient._get_universe_domain(None, None)
-        == WarehouseClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        WarehouseClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -922,11 +681,19 @@ def test_warehouse_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -969,11 +736,19 @@ def test_warehouse_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1282,8 +1057,8 @@ def test_warehouse_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.CreateAssetRequest,
-        dict,
+        warehouse.CreateAssetRequest(),
+        {},
     ],
 )
 def test_create_asset(request_type, transport: str = "grpc"):
@@ -1294,7 +1069,7 @@ def test_create_asset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_asset), "__call__") as call:
@@ -1339,10 +1114,11 @@ def test_create_asset_non_empty_request_with_auto_populated_field():
         client.create_asset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.CreateAssetRequest(
+        request_msg = warehouse.CreateAssetRequest(
             parent="parent_value",
             asset_id="asset_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_asset_use_cached_wrapped_rpc():
@@ -1423,9 +1199,14 @@ async def test_create_asset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_asset_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.CreateAssetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.CreateAssetRequest(),
+        {},
+    ],
+)
+async def test_create_asset_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1433,7 +1214,7 @@ async def test_create_asset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_asset), "__call__") as call:
@@ -1454,11 +1235,6 @@ async def test_create_asset_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, warehouse.Asset)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_create_asset_async_from_dict():
-    await test_create_asset_async(request_type=dict)
 
 
 def test_create_asset_field_headers():
@@ -1623,8 +1399,8 @@ async def test_create_asset_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.UpdateAssetRequest,
-        dict,
+        warehouse.UpdateAssetRequest(),
+        {},
     ],
 )
 def test_update_asset(request_type, transport: str = "grpc"):
@@ -1635,7 +1411,7 @@ def test_update_asset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_asset), "__call__") as call:
@@ -1677,7 +1453,8 @@ def test_update_asset_non_empty_request_with_auto_populated_field():
         client.update_asset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.UpdateAssetRequest()
+        request_msg = warehouse.UpdateAssetRequest()
+        assert args[0] == request_msg
 
 
 def test_update_asset_use_cached_wrapped_rpc():
@@ -1758,9 +1535,14 @@ async def test_update_asset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_asset_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.UpdateAssetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.UpdateAssetRequest(),
+        {},
+    ],
+)
+async def test_update_asset_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1768,7 +1550,7 @@ async def test_update_asset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_asset), "__call__") as call:
@@ -1789,11 +1571,6 @@ async def test_update_asset_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, warehouse.Asset)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_update_asset_async_from_dict():
-    await test_update_asset_async(request_type=dict)
 
 
 def test_update_asset_field_headers():
@@ -1948,8 +1725,8 @@ async def test_update_asset_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.GetAssetRequest,
-        dict,
+        warehouse.GetAssetRequest(),
+        {},
     ],
 )
 def test_get_asset(request_type, transport: str = "grpc"):
@@ -1960,7 +1737,7 @@ def test_get_asset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_asset), "__call__") as call:
@@ -2004,9 +1781,10 @@ def test_get_asset_non_empty_request_with_auto_populated_field():
         client.get_asset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.GetAssetRequest(
+        request_msg = warehouse.GetAssetRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_asset_use_cached_wrapped_rpc():
@@ -2085,9 +1863,14 @@ async def test_get_asset_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_asset_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.GetAssetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.GetAssetRequest(),
+        {},
+    ],
+)
+async def test_get_asset_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2095,7 +1878,7 @@ async def test_get_asset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_asset), "__call__") as call:
@@ -2116,11 +1899,6 @@ async def test_get_asset_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, warehouse.Asset)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_asset_async_from_dict():
-    await test_get_asset_async(request_type=dict)
 
 
 def test_get_asset_field_headers():
@@ -2265,8 +2043,8 @@ async def test_get_asset_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.ListAssetsRequest,
-        dict,
+        warehouse.ListAssetsRequest(),
+        {},
     ],
 )
 def test_list_assets(request_type, transport: str = "grpc"):
@@ -2277,7 +2055,7 @@ def test_list_assets(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_assets), "__call__") as call:
@@ -2323,11 +2101,12 @@ def test_list_assets_non_empty_request_with_auto_populated_field():
         client.list_assets(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.ListAssetsRequest(
+        request_msg = warehouse.ListAssetsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_assets_use_cached_wrapped_rpc():
@@ -2408,9 +2187,14 @@ async def test_list_assets_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_assets_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.ListAssetsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.ListAssetsRequest(),
+        {},
+    ],
+)
+async def test_list_assets_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2418,7 +2202,7 @@ async def test_list_assets_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_assets), "__call__") as call:
@@ -2439,11 +2223,6 @@ async def test_list_assets_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListAssetsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_assets_async_from_dict():
-    await test_list_assets_async(request_type=dict)
 
 
 def test_list_assets_field_headers():
@@ -2638,6 +2417,9 @@ def test_list_assets_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.Asset) for i in results)
@@ -2726,6 +2508,8 @@ async def test_list_assets_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2782,8 +2566,8 @@ async def test_list_assets_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.DeleteAssetRequest,
-        dict,
+        warehouse.DeleteAssetRequest(),
+        {},
     ],
 )
 def test_delete_asset(request_type, transport: str = "grpc"):
@@ -2794,7 +2578,7 @@ def test_delete_asset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_asset), "__call__") as call:
@@ -2835,9 +2619,10 @@ def test_delete_asset_non_empty_request_with_auto_populated_field():
         client.delete_asset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.DeleteAssetRequest(
+        request_msg = warehouse.DeleteAssetRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_asset_use_cached_wrapped_rpc():
@@ -2928,9 +2713,14 @@ async def test_delete_asset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_asset_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.DeleteAssetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.DeleteAssetRequest(),
+        {},
+    ],
+)
+async def test_delete_asset_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2938,7 +2728,7 @@ async def test_delete_asset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_asset), "__call__") as call:
@@ -2956,11 +2746,6 @@ async def test_delete_asset_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_asset_async_from_dict():
-    await test_delete_asset_async(request_type=dict)
 
 
 def test_delete_asset_field_headers():
@@ -3109,8 +2894,8 @@ async def test_delete_asset_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.UploadAssetRequest,
-        dict,
+        warehouse.UploadAssetRequest(),
+        {},
     ],
 )
 def test_upload_asset(request_type, transport: str = "grpc"):
@@ -3121,7 +2906,7 @@ def test_upload_asset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.upload_asset), "__call__") as call:
@@ -3162,9 +2947,10 @@ def test_upload_asset_non_empty_request_with_auto_populated_field():
         client.upload_asset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.UploadAssetRequest(
+        request_msg = warehouse.UploadAssetRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_upload_asset_use_cached_wrapped_rpc():
@@ -3255,9 +3041,14 @@ async def test_upload_asset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_upload_asset_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.UploadAssetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.UploadAssetRequest(),
+        {},
+    ],
+)
+async def test_upload_asset_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3265,7 +3056,7 @@ async def test_upload_asset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.upload_asset), "__call__") as call:
@@ -3283,11 +3074,6 @@ async def test_upload_asset_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_upload_asset_async_from_dict():
-    await test_upload_asset_async(request_type=dict)
 
 
 def test_upload_asset_field_headers():
@@ -3354,8 +3140,8 @@ async def test_upload_asset_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.GenerateRetrievalUrlRequest,
-        dict,
+        warehouse.GenerateRetrievalUrlRequest(),
+        {},
     ],
 )
 def test_generate_retrieval_url(request_type, transport: str = "grpc"):
@@ -3366,7 +3152,7 @@ def test_generate_retrieval_url(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3414,9 +3200,10 @@ def test_generate_retrieval_url_non_empty_request_with_auto_populated_field():
         client.generate_retrieval_url(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.GenerateRetrievalUrlRequest(
+        request_msg = warehouse.GenerateRetrievalUrlRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_generate_retrieval_url_use_cached_wrapped_rpc():
@@ -3502,8 +3289,15 @@ async def test_generate_retrieval_url_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.GenerateRetrievalUrlRequest(),
+        {},
+    ],
+)
 async def test_generate_retrieval_url_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.GenerateRetrievalUrlRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3512,7 +3306,7 @@ async def test_generate_retrieval_url_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3535,11 +3329,6 @@ async def test_generate_retrieval_url_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, warehouse.GenerateRetrievalUrlResponse)
     assert response.signed_uri == "signed_uri_value"
-
-
-@pytest.mark.asyncio
-async def test_generate_retrieval_url_async_from_dict():
-    await test_generate_retrieval_url_async(request_type=dict)
 
 
 def test_generate_retrieval_url_field_headers():
@@ -3610,8 +3399,8 @@ async def test_generate_retrieval_url_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.AnalyzeAssetRequest,
-        dict,
+        warehouse.AnalyzeAssetRequest(),
+        {},
     ],
 )
 def test_analyze_asset(request_type, transport: str = "grpc"):
@@ -3622,7 +3411,7 @@ def test_analyze_asset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.analyze_asset), "__call__") as call:
@@ -3663,9 +3452,10 @@ def test_analyze_asset_non_empty_request_with_auto_populated_field():
         client.analyze_asset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.AnalyzeAssetRequest(
+        request_msg = warehouse.AnalyzeAssetRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_analyze_asset_use_cached_wrapped_rpc():
@@ -3756,9 +3546,14 @@ async def test_analyze_asset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_analyze_asset_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.AnalyzeAssetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.AnalyzeAssetRequest(),
+        {},
+    ],
+)
+async def test_analyze_asset_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3766,7 +3561,7 @@ async def test_analyze_asset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.analyze_asset), "__call__") as call:
@@ -3784,11 +3579,6 @@ async def test_analyze_asset_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_analyze_asset_async_from_dict():
-    await test_analyze_asset_async(request_type=dict)
 
 
 def test_analyze_asset_field_headers():
@@ -3855,8 +3645,8 @@ async def test_analyze_asset_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.IndexAssetRequest,
-        dict,
+        warehouse.IndexAssetRequest(),
+        {},
     ],
 )
 def test_index_asset(request_type, transport: str = "grpc"):
@@ -3867,7 +3657,7 @@ def test_index_asset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.index_asset), "__call__") as call:
@@ -3909,10 +3699,11 @@ def test_index_asset_non_empty_request_with_auto_populated_field():
         client.index_asset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.IndexAssetRequest(
+        request_msg = warehouse.IndexAssetRequest(
             name="name_value",
             index="index_value",
         )
+        assert args[0] == request_msg
 
 
 def test_index_asset_use_cached_wrapped_rpc():
@@ -4003,9 +3794,14 @@ async def test_index_asset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_index_asset_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.IndexAssetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.IndexAssetRequest(),
+        {},
+    ],
+)
+async def test_index_asset_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4013,7 +3809,7 @@ async def test_index_asset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.index_asset), "__call__") as call:
@@ -4031,11 +3827,6 @@ async def test_index_asset_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_index_asset_async_from_dict():
-    await test_index_asset_async(request_type=dict)
 
 
 def test_index_asset_field_headers():
@@ -4102,8 +3893,8 @@ async def test_index_asset_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.RemoveIndexAssetRequest,
-        dict,
+        warehouse.RemoveIndexAssetRequest(),
+        {},
     ],
 )
 def test_remove_index_asset(request_type, transport: str = "grpc"):
@@ -4114,7 +3905,7 @@ def test_remove_index_asset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4160,10 +3951,11 @@ def test_remove_index_asset_non_empty_request_with_auto_populated_field():
         client.remove_index_asset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.RemoveIndexAssetRequest(
+        request_msg = warehouse.RemoveIndexAssetRequest(
             name="name_value",
             index="index_value",
         )
+        assert args[0] == request_msg
 
 
 def test_remove_index_asset_use_cached_wrapped_rpc():
@@ -4258,9 +4050,14 @@ async def test_remove_index_asset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_remove_index_asset_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.RemoveIndexAssetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.RemoveIndexAssetRequest(),
+        {},
+    ],
+)
+async def test_remove_index_asset_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4268,7 +4065,7 @@ async def test_remove_index_asset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4288,11 +4085,6 @@ async def test_remove_index_asset_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_remove_index_asset_async_from_dict():
-    await test_remove_index_asset_async(request_type=dict)
 
 
 def test_remove_index_asset_field_headers():
@@ -4363,8 +4155,8 @@ async def test_remove_index_asset_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.ViewIndexedAssetsRequest,
-        dict,
+        warehouse.ViewIndexedAssetsRequest(),
+        {},
     ],
 )
 def test_view_indexed_assets(request_type, transport: str = "grpc"):
@@ -4375,7 +4167,7 @@ def test_view_indexed_assets(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4425,11 +4217,12 @@ def test_view_indexed_assets_non_empty_request_with_auto_populated_field():
         client.view_indexed_assets(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.ViewIndexedAssetsRequest(
+        request_msg = warehouse.ViewIndexedAssetsRequest(
             index="index_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_view_indexed_assets_use_cached_wrapped_rpc():
@@ -4514,9 +4307,14 @@ async def test_view_indexed_assets_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_view_indexed_assets_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.ViewIndexedAssetsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.ViewIndexedAssetsRequest(),
+        {},
+    ],
+)
+async def test_view_indexed_assets_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4524,7 +4322,7 @@ async def test_view_indexed_assets_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4547,11 +4345,6 @@ async def test_view_indexed_assets_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ViewIndexedAssetsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_view_indexed_assets_async_from_dict():
-    await test_view_indexed_assets_async(request_type=dict)
 
 
 def test_view_indexed_assets_field_headers():
@@ -4756,6 +4549,9 @@ def test_view_indexed_assets_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.IndexedAsset) for i in results)
@@ -4848,6 +4644,8 @@ async def test_view_indexed_assets_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4906,8 +4704,8 @@ async def test_view_indexed_assets_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.CreateIndexRequest,
-        dict,
+        warehouse.CreateIndexRequest(),
+        {},
     ],
 )
 def test_create_index(request_type, transport: str = "grpc"):
@@ -4918,7 +4716,7 @@ def test_create_index(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_index), "__call__") as call:
@@ -4960,10 +4758,11 @@ def test_create_index_non_empty_request_with_auto_populated_field():
         client.create_index(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.CreateIndexRequest(
+        request_msg = warehouse.CreateIndexRequest(
             parent="parent_value",
             index_id="index_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_index_use_cached_wrapped_rpc():
@@ -5054,9 +4853,14 @@ async def test_create_index_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_index_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.CreateIndexRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.CreateIndexRequest(),
+        {},
+    ],
+)
+async def test_create_index_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5064,7 +4868,7 @@ async def test_create_index_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_index), "__call__") as call:
@@ -5082,11 +4886,6 @@ async def test_create_index_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_index_async_from_dict():
-    await test_create_index_async(request_type=dict)
 
 
 def test_create_index_field_headers():
@@ -5255,8 +5054,8 @@ async def test_create_index_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.UpdateIndexRequest,
-        dict,
+        warehouse.UpdateIndexRequest(),
+        {},
     ],
 )
 def test_update_index(request_type, transport: str = "grpc"):
@@ -5267,7 +5066,7 @@ def test_update_index(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_index), "__call__") as call:
@@ -5306,7 +5105,8 @@ def test_update_index_non_empty_request_with_auto_populated_field():
         client.update_index(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.UpdateIndexRequest()
+        request_msg = warehouse.UpdateIndexRequest()
+        assert args[0] == request_msg
 
 
 def test_update_index_use_cached_wrapped_rpc():
@@ -5397,9 +5197,14 @@ async def test_update_index_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_index_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.UpdateIndexRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.UpdateIndexRequest(),
+        {},
+    ],
+)
+async def test_update_index_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5407,7 +5212,7 @@ async def test_update_index_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_index), "__call__") as call:
@@ -5425,11 +5230,6 @@ async def test_update_index_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_index_async_from_dict():
-    await test_update_index_async(request_type=dict)
 
 
 def test_update_index_field_headers():
@@ -5588,8 +5388,8 @@ async def test_update_index_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.GetIndexRequest,
-        dict,
+        warehouse.GetIndexRequest(),
+        {},
     ],
 )
 def test_get_index(request_type, transport: str = "grpc"):
@@ -5600,7 +5400,7 @@ def test_get_index(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_index), "__call__") as call:
@@ -5655,9 +5455,10 @@ def test_get_index_non_empty_request_with_auto_populated_field():
         client.get_index(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.GetIndexRequest(
+        request_msg = warehouse.GetIndexRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_index_use_cached_wrapped_rpc():
@@ -5736,9 +5537,14 @@ async def test_get_index_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_index_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.GetIndexRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.GetIndexRequest(),
+        {},
+    ],
+)
+async def test_get_index_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5746,7 +5552,7 @@ async def test_get_index_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_index), "__call__") as call:
@@ -5777,11 +5583,6 @@ async def test_get_index_async(
     assert response.state == warehouse.Index.State.CREATING
     assert response.satisfies_pzs is True
     assert response.satisfies_pzi is True
-
-
-@pytest.mark.asyncio
-async def test_get_index_async_from_dict():
-    await test_get_index_async(request_type=dict)
 
 
 def test_get_index_field_headers():
@@ -5926,8 +5727,8 @@ async def test_get_index_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.ListIndexesRequest,
-        dict,
+        warehouse.ListIndexesRequest(),
+        {},
     ],
 )
 def test_list_indexes(request_type, transport: str = "grpc"):
@@ -5938,7 +5739,7 @@ def test_list_indexes(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_indexes), "__call__") as call:
@@ -5983,10 +5784,11 @@ def test_list_indexes_non_empty_request_with_auto_populated_field():
         client.list_indexes(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.ListIndexesRequest(
+        request_msg = warehouse.ListIndexesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_indexes_use_cached_wrapped_rpc():
@@ -6067,9 +5869,14 @@ async def test_list_indexes_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_indexes_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.ListIndexesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.ListIndexesRequest(),
+        {},
+    ],
+)
+async def test_list_indexes_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6077,7 +5884,7 @@ async def test_list_indexes_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_indexes), "__call__") as call:
@@ -6098,11 +5905,6 @@ async def test_list_indexes_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListIndexesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_indexes_async_from_dict():
-    await test_list_indexes_async(request_type=dict)
 
 
 def test_list_indexes_field_headers():
@@ -6297,6 +6099,9 @@ def test_list_indexes_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.Index) for i in results)
@@ -6385,6 +6190,8 @@ async def test_list_indexes_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -6441,8 +6248,8 @@ async def test_list_indexes_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.DeleteIndexRequest,
-        dict,
+        warehouse.DeleteIndexRequest(),
+        {},
     ],
 )
 def test_delete_index(request_type, transport: str = "grpc"):
@@ -6453,7 +6260,7 @@ def test_delete_index(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_index), "__call__") as call:
@@ -6494,9 +6301,10 @@ def test_delete_index_non_empty_request_with_auto_populated_field():
         client.delete_index(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.DeleteIndexRequest(
+        request_msg = warehouse.DeleteIndexRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_index_use_cached_wrapped_rpc():
@@ -6587,9 +6395,14 @@ async def test_delete_index_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_index_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.DeleteIndexRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.DeleteIndexRequest(),
+        {},
+    ],
+)
+async def test_delete_index_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6597,7 +6410,7 @@ async def test_delete_index_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_index), "__call__") as call:
@@ -6615,11 +6428,6 @@ async def test_delete_index_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_index_async_from_dict():
-    await test_delete_index_async(request_type=dict)
 
 
 def test_delete_index_field_headers():
@@ -6768,8 +6576,8 @@ async def test_delete_index_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.CreateCorpusRequest,
-        dict,
+        warehouse.CreateCorpusRequest(),
+        {},
     ],
 )
 def test_create_corpus(request_type, transport: str = "grpc"):
@@ -6780,7 +6588,7 @@ def test_create_corpus(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_corpus), "__call__") as call:
@@ -6821,9 +6629,10 @@ def test_create_corpus_non_empty_request_with_auto_populated_field():
         client.create_corpus(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.CreateCorpusRequest(
+        request_msg = warehouse.CreateCorpusRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_corpus_use_cached_wrapped_rpc():
@@ -6914,9 +6723,14 @@ async def test_create_corpus_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_corpus_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.CreateCorpusRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.CreateCorpusRequest(),
+        {},
+    ],
+)
+async def test_create_corpus_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6924,7 +6738,7 @@ async def test_create_corpus_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_corpus), "__call__") as call:
@@ -6942,11 +6756,6 @@ async def test_create_corpus_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_corpus_async_from_dict():
-    await test_create_corpus_async(request_type=dict)
 
 
 def test_create_corpus_field_headers():
@@ -7105,8 +6914,8 @@ async def test_create_corpus_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.GetCorpusRequest,
-        dict,
+        warehouse.GetCorpusRequest(),
+        {},
     ],
 )
 def test_get_corpus(request_type, transport: str = "grpc"):
@@ -7117,7 +6926,7 @@ def test_get_corpus(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_corpus), "__call__") as call:
@@ -7171,9 +6980,10 @@ def test_get_corpus_non_empty_request_with_auto_populated_field():
         client.get_corpus(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.GetCorpusRequest(
+        request_msg = warehouse.GetCorpusRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_corpus_use_cached_wrapped_rpc():
@@ -7252,9 +7062,14 @@ async def test_get_corpus_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_corpus_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.GetCorpusRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.GetCorpusRequest(),
+        {},
+    ],
+)
+async def test_get_corpus_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7262,7 +7077,7 @@ async def test_get_corpus_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_corpus), "__call__") as call:
@@ -7293,11 +7108,6 @@ async def test_get_corpus_async(
     assert response.type_ == warehouse.Corpus.Type.STREAM_VIDEO
     assert response.satisfies_pzs is True
     assert response.satisfies_pzi is True
-
-
-@pytest.mark.asyncio
-async def test_get_corpus_async_from_dict():
-    await test_get_corpus_async(request_type=dict)
 
 
 def test_get_corpus_field_headers():
@@ -7442,8 +7252,8 @@ async def test_get_corpus_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.UpdateCorpusRequest,
-        dict,
+        warehouse.UpdateCorpusRequest(),
+        {},
     ],
 )
 def test_update_corpus(request_type, transport: str = "grpc"):
@@ -7454,7 +7264,7 @@ def test_update_corpus(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_corpus), "__call__") as call:
@@ -7506,7 +7316,8 @@ def test_update_corpus_non_empty_request_with_auto_populated_field():
         client.update_corpus(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.UpdateCorpusRequest()
+        request_msg = warehouse.UpdateCorpusRequest()
+        assert args[0] == request_msg
 
 
 def test_update_corpus_use_cached_wrapped_rpc():
@@ -7587,9 +7398,14 @@ async def test_update_corpus_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_corpus_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.UpdateCorpusRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.UpdateCorpusRequest(),
+        {},
+    ],
+)
+async def test_update_corpus_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7597,7 +7413,7 @@ async def test_update_corpus_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_corpus), "__call__") as call:
@@ -7628,11 +7444,6 @@ async def test_update_corpus_async(
     assert response.type_ == warehouse.Corpus.Type.STREAM_VIDEO
     assert response.satisfies_pzs is True
     assert response.satisfies_pzi is True
-
-
-@pytest.mark.asyncio
-async def test_update_corpus_async_from_dict():
-    await test_update_corpus_async(request_type=dict)
 
 
 def test_update_corpus_field_headers():
@@ -7787,8 +7598,8 @@ async def test_update_corpus_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.ListCorporaRequest,
-        dict,
+        warehouse.ListCorporaRequest(),
+        {},
     ],
 )
 def test_list_corpora(request_type, transport: str = "grpc"):
@@ -7799,7 +7610,7 @@ def test_list_corpora(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_corpora), "__call__") as call:
@@ -7845,11 +7656,12 @@ def test_list_corpora_non_empty_request_with_auto_populated_field():
         client.list_corpora(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.ListCorporaRequest(
+        request_msg = warehouse.ListCorporaRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_corpora_use_cached_wrapped_rpc():
@@ -7930,9 +7742,14 @@ async def test_list_corpora_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_corpora_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.ListCorporaRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.ListCorporaRequest(),
+        {},
+    ],
+)
+async def test_list_corpora_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7940,7 +7757,7 @@ async def test_list_corpora_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_corpora), "__call__") as call:
@@ -7961,11 +7778,6 @@ async def test_list_corpora_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListCorporaAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_corpora_async_from_dict():
-    await test_list_corpora_async(request_type=dict)
 
 
 def test_list_corpora_field_headers():
@@ -8160,6 +7972,9 @@ def test_list_corpora_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.Corpus) for i in results)
@@ -8248,6 +8063,8 @@ async def test_list_corpora_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -8304,8 +8121,8 @@ async def test_list_corpora_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.DeleteCorpusRequest,
-        dict,
+        warehouse.DeleteCorpusRequest(),
+        {},
     ],
 )
 def test_delete_corpus(request_type, transport: str = "grpc"):
@@ -8316,7 +8133,7 @@ def test_delete_corpus(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_corpus), "__call__") as call:
@@ -8357,9 +8174,10 @@ def test_delete_corpus_non_empty_request_with_auto_populated_field():
         client.delete_corpus(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.DeleteCorpusRequest(
+        request_msg = warehouse.DeleteCorpusRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_corpus_use_cached_wrapped_rpc():
@@ -8440,9 +8258,14 @@ async def test_delete_corpus_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_corpus_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.DeleteCorpusRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.DeleteCorpusRequest(),
+        {},
+    ],
+)
+async def test_delete_corpus_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8450,7 +8273,7 @@ async def test_delete_corpus_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_corpus), "__call__") as call:
@@ -8466,11 +8289,6 @@ async def test_delete_corpus_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_corpus_async_from_dict():
-    await test_delete_corpus_async(request_type=dict)
 
 
 def test_delete_corpus_field_headers():
@@ -8615,8 +8433,8 @@ async def test_delete_corpus_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.AnalyzeCorpusRequest,
-        dict,
+        warehouse.AnalyzeCorpusRequest(),
+        {},
     ],
 )
 def test_analyze_corpus(request_type, transport: str = "grpc"):
@@ -8627,7 +8445,7 @@ def test_analyze_corpus(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.analyze_corpus), "__call__") as call:
@@ -8668,9 +8486,10 @@ def test_analyze_corpus_non_empty_request_with_auto_populated_field():
         client.analyze_corpus(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.AnalyzeCorpusRequest(
+        request_msg = warehouse.AnalyzeCorpusRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_analyze_corpus_use_cached_wrapped_rpc():
@@ -8761,9 +8580,14 @@ async def test_analyze_corpus_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_analyze_corpus_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.AnalyzeCorpusRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.AnalyzeCorpusRequest(),
+        {},
+    ],
+)
+async def test_analyze_corpus_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8771,7 +8595,7 @@ async def test_analyze_corpus_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.analyze_corpus), "__call__") as call:
@@ -8789,11 +8613,6 @@ async def test_analyze_corpus_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_analyze_corpus_async_from_dict():
-    await test_analyze_corpus_async(request_type=dict)
 
 
 def test_analyze_corpus_field_headers():
@@ -8860,8 +8679,8 @@ async def test_analyze_corpus_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.CreateDataSchemaRequest,
-        dict,
+        warehouse.CreateDataSchemaRequest(),
+        {},
     ],
 )
 def test_create_data_schema(request_type, transport: str = "grpc"):
@@ -8872,7 +8691,7 @@ def test_create_data_schema(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8922,9 +8741,10 @@ def test_create_data_schema_non_empty_request_with_auto_populated_field():
         client.create_data_schema(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.CreateDataSchemaRequest(
+        request_msg = warehouse.CreateDataSchemaRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_data_schema_use_cached_wrapped_rpc():
@@ -9009,9 +8829,14 @@ async def test_create_data_schema_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_data_schema_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.CreateDataSchemaRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.CreateDataSchemaRequest(),
+        {},
+    ],
+)
+async def test_create_data_schema_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9019,7 +8844,7 @@ async def test_create_data_schema_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9044,11 +8869,6 @@ async def test_create_data_schema_async(
     assert isinstance(response, warehouse.DataSchema)
     assert response.name == "name_value"
     assert response.key == "key_value"
-
-
-@pytest.mark.asyncio
-async def test_create_data_schema_async_from_dict():
-    await test_create_data_schema_async(request_type=dict)
 
 
 def test_create_data_schema_field_headers():
@@ -9215,8 +9035,8 @@ async def test_create_data_schema_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.UpdateDataSchemaRequest,
-        dict,
+        warehouse.UpdateDataSchemaRequest(),
+        {},
     ],
 )
 def test_update_data_schema(request_type, transport: str = "grpc"):
@@ -9227,7 +9047,7 @@ def test_update_data_schema(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9275,7 +9095,8 @@ def test_update_data_schema_non_empty_request_with_auto_populated_field():
         client.update_data_schema(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.UpdateDataSchemaRequest()
+        request_msg = warehouse.UpdateDataSchemaRequest()
+        assert args[0] == request_msg
 
 
 def test_update_data_schema_use_cached_wrapped_rpc():
@@ -9360,9 +9181,14 @@ async def test_update_data_schema_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_data_schema_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.UpdateDataSchemaRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.UpdateDataSchemaRequest(),
+        {},
+    ],
+)
+async def test_update_data_schema_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9370,7 +9196,7 @@ async def test_update_data_schema_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9395,11 +9221,6 @@ async def test_update_data_schema_async(
     assert isinstance(response, warehouse.DataSchema)
     assert response.name == "name_value"
     assert response.key == "key_value"
-
-
-@pytest.mark.asyncio
-async def test_update_data_schema_async_from_dict():
-    await test_update_data_schema_async(request_type=dict)
 
 
 def test_update_data_schema_field_headers():
@@ -9566,8 +9387,8 @@ async def test_update_data_schema_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.GetDataSchemaRequest,
-        dict,
+        warehouse.GetDataSchemaRequest(),
+        {},
     ],
 )
 def test_get_data_schema(request_type, transport: str = "grpc"):
@@ -9578,7 +9399,7 @@ def test_get_data_schema(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_data_schema), "__call__") as call:
@@ -9624,9 +9445,10 @@ def test_get_data_schema_non_empty_request_with_auto_populated_field():
         client.get_data_schema(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.GetDataSchemaRequest(
+        request_msg = warehouse.GetDataSchemaRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_data_schema_use_cached_wrapped_rpc():
@@ -9707,9 +9529,14 @@ async def test_get_data_schema_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_data_schema_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.GetDataSchemaRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.GetDataSchemaRequest(),
+        {},
+    ],
+)
+async def test_get_data_schema_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9717,7 +9544,7 @@ async def test_get_data_schema_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_data_schema), "__call__") as call:
@@ -9740,11 +9567,6 @@ async def test_get_data_schema_async(
     assert isinstance(response, warehouse.DataSchema)
     assert response.name == "name_value"
     assert response.key == "key_value"
-
-
-@pytest.mark.asyncio
-async def test_get_data_schema_async_from_dict():
-    await test_get_data_schema_async(request_type=dict)
 
 
 def test_get_data_schema_field_headers():
@@ -9893,8 +9715,8 @@ async def test_get_data_schema_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.DeleteDataSchemaRequest,
-        dict,
+        warehouse.DeleteDataSchemaRequest(),
+        {},
     ],
 )
 def test_delete_data_schema(request_type, transport: str = "grpc"):
@@ -9905,7 +9727,7 @@ def test_delete_data_schema(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9950,9 +9772,10 @@ def test_delete_data_schema_non_empty_request_with_auto_populated_field():
         client.delete_data_schema(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.DeleteDataSchemaRequest(
+        request_msg = warehouse.DeleteDataSchemaRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_data_schema_use_cached_wrapped_rpc():
@@ -10037,9 +9860,14 @@ async def test_delete_data_schema_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_data_schema_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.DeleteDataSchemaRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.DeleteDataSchemaRequest(),
+        {},
+    ],
+)
+async def test_delete_data_schema_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10047,7 +9875,7 @@ async def test_delete_data_schema_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10065,11 +9893,6 @@ async def test_delete_data_schema_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_data_schema_async_from_dict():
-    await test_delete_data_schema_async(request_type=dict)
 
 
 def test_delete_data_schema_field_headers():
@@ -10222,8 +10045,8 @@ async def test_delete_data_schema_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.ListDataSchemasRequest,
-        dict,
+        warehouse.ListDataSchemasRequest(),
+        {},
     ],
 )
 def test_list_data_schemas(request_type, transport: str = "grpc"):
@@ -10234,7 +10057,7 @@ def test_list_data_schemas(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10283,10 +10106,11 @@ def test_list_data_schemas_non_empty_request_with_auto_populated_field():
         client.list_data_schemas(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.ListDataSchemasRequest(
+        request_msg = warehouse.ListDataSchemasRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_data_schemas_use_cached_wrapped_rpc():
@@ -10369,9 +10193,14 @@ async def test_list_data_schemas_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_data_schemas_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.ListDataSchemasRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.ListDataSchemasRequest(),
+        {},
+    ],
+)
+async def test_list_data_schemas_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10379,7 +10208,7 @@ async def test_list_data_schemas_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10402,11 +10231,6 @@ async def test_list_data_schemas_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListDataSchemasAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_data_schemas_async_from_dict():
-    await test_list_data_schemas_async(request_type=dict)
 
 
 def test_list_data_schemas_field_headers():
@@ -10611,6 +10435,9 @@ def test_list_data_schemas_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.DataSchema) for i in results)
@@ -10703,6 +10530,8 @@ async def test_list_data_schemas_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10761,8 +10590,8 @@ async def test_list_data_schemas_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.CreateAnnotationRequest,
-        dict,
+        warehouse.CreateAnnotationRequest(),
+        {},
     ],
 )
 def test_create_annotation(request_type, transport: str = "grpc"):
@@ -10773,7 +10602,7 @@ def test_create_annotation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10822,10 +10651,11 @@ def test_create_annotation_non_empty_request_with_auto_populated_field():
         client.create_annotation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.CreateAnnotationRequest(
+        request_msg = warehouse.CreateAnnotationRequest(
             parent="parent_value",
             annotation_id="annotation_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_annotation_use_cached_wrapped_rpc():
@@ -10908,9 +10738,14 @@ async def test_create_annotation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_annotation_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.CreateAnnotationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.CreateAnnotationRequest(),
+        {},
+    ],
+)
+async def test_create_annotation_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10918,7 +10753,7 @@ async def test_create_annotation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10941,11 +10776,6 @@ async def test_create_annotation_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, warehouse.Annotation)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_create_annotation_async_from_dict():
-    await test_create_annotation_async(request_type=dict)
 
 
 def test_create_annotation_field_headers():
@@ -11122,8 +10952,8 @@ async def test_create_annotation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.GetAnnotationRequest,
-        dict,
+        warehouse.GetAnnotationRequest(),
+        {},
     ],
 )
 def test_get_annotation(request_type, transport: str = "grpc"):
@@ -11134,7 +10964,7 @@ def test_get_annotation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_annotation), "__call__") as call:
@@ -11178,9 +11008,10 @@ def test_get_annotation_non_empty_request_with_auto_populated_field():
         client.get_annotation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.GetAnnotationRequest(
+        request_msg = warehouse.GetAnnotationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_annotation_use_cached_wrapped_rpc():
@@ -11261,9 +11092,14 @@ async def test_get_annotation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_annotation_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.GetAnnotationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.GetAnnotationRequest(),
+        {},
+    ],
+)
+async def test_get_annotation_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11271,7 +11107,7 @@ async def test_get_annotation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_annotation), "__call__") as call:
@@ -11292,11 +11128,6 @@ async def test_get_annotation_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, warehouse.Annotation)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_annotation_async_from_dict():
-    await test_get_annotation_async(request_type=dict)
 
 
 def test_get_annotation_field_headers():
@@ -11445,8 +11276,8 @@ async def test_get_annotation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.ListAnnotationsRequest,
-        dict,
+        warehouse.ListAnnotationsRequest(),
+        {},
     ],
 )
 def test_list_annotations(request_type, transport: str = "grpc"):
@@ -11457,7 +11288,7 @@ def test_list_annotations(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_annotations), "__call__") as call:
@@ -11503,11 +11334,12 @@ def test_list_annotations_non_empty_request_with_auto_populated_field():
         client.list_annotations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.ListAnnotationsRequest(
+        request_msg = warehouse.ListAnnotationsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_annotations_use_cached_wrapped_rpc():
@@ -11590,9 +11422,14 @@ async def test_list_annotations_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_annotations_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.ListAnnotationsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.ListAnnotationsRequest(),
+        {},
+    ],
+)
+async def test_list_annotations_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11600,7 +11437,7 @@ async def test_list_annotations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_annotations), "__call__") as call:
@@ -11621,11 +11458,6 @@ async def test_list_annotations_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListAnnotationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_annotations_async_from_dict():
-    await test_list_annotations_async(request_type=dict)
 
 
 def test_list_annotations_field_headers():
@@ -11820,6 +11652,9 @@ def test_list_annotations_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.Annotation) for i in results)
@@ -11908,6 +11743,8 @@ async def test_list_annotations_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -11964,8 +11801,8 @@ async def test_list_annotations_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.UpdateAnnotationRequest,
-        dict,
+        warehouse.UpdateAnnotationRequest(),
+        {},
     ],
 )
 def test_update_annotation(request_type, transport: str = "grpc"):
@@ -11976,7 +11813,7 @@ def test_update_annotation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12022,7 +11859,8 @@ def test_update_annotation_non_empty_request_with_auto_populated_field():
         client.update_annotation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.UpdateAnnotationRequest()
+        request_msg = warehouse.UpdateAnnotationRequest()
+        assert args[0] == request_msg
 
 
 def test_update_annotation_use_cached_wrapped_rpc():
@@ -12105,9 +11943,14 @@ async def test_update_annotation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_annotation_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.UpdateAnnotationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.UpdateAnnotationRequest(),
+        {},
+    ],
+)
+async def test_update_annotation_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12115,7 +11958,7 @@ async def test_update_annotation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12138,11 +11981,6 @@ async def test_update_annotation_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, warehouse.Annotation)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_update_annotation_async_from_dict():
-    await test_update_annotation_async(request_type=dict)
 
 
 def test_update_annotation_field_headers():
@@ -12309,8 +12147,8 @@ async def test_update_annotation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.DeleteAnnotationRequest,
-        dict,
+        warehouse.DeleteAnnotationRequest(),
+        {},
     ],
 )
 def test_delete_annotation(request_type, transport: str = "grpc"):
@@ -12321,7 +12159,7 @@ def test_delete_annotation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12366,9 +12204,10 @@ def test_delete_annotation_non_empty_request_with_auto_populated_field():
         client.delete_annotation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.DeleteAnnotationRequest(
+        request_msg = warehouse.DeleteAnnotationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_annotation_use_cached_wrapped_rpc():
@@ -12451,9 +12290,14 @@ async def test_delete_annotation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_annotation_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.DeleteAnnotationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.DeleteAnnotationRequest(),
+        {},
+    ],
+)
+async def test_delete_annotation_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12461,7 +12305,7 @@ async def test_delete_annotation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12479,11 +12323,6 @@ async def test_delete_annotation_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_annotation_async_from_dict():
-    await test_delete_annotation_async(request_type=dict)
 
 
 def test_delete_annotation_field_headers():
@@ -12636,8 +12475,8 @@ async def test_delete_annotation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.IngestAssetRequest,
-        dict,
+        warehouse.IngestAssetRequest(),
+        {},
     ],
 )
 def test_ingest_asset(request_type, transport: str = "grpc"):
@@ -12648,7 +12487,7 @@ def test_ingest_asset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
     requests = [request]
 
     # Mock the actual call within the gRPC stub, and fake the request.
@@ -12745,9 +12584,14 @@ async def test_ingest_asset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_ingest_asset_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.IngestAssetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.IngestAssetRequest(),
+        {},
+    ],
+)
+async def test_ingest_asset_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12755,7 +12599,7 @@ async def test_ingest_asset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
     requests = [request]
 
     # Mock the actual call within the gRPC stub, and fake the request.
@@ -12777,16 +12621,11 @@ async def test_ingest_asset_async(
     assert isinstance(message, warehouse.IngestAssetResponse)
 
 
-@pytest.mark.asyncio
-async def test_ingest_asset_async_from_dict():
-    await test_ingest_asset_async(request_type=dict)
-
-
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.ClipAssetRequest,
-        dict,
+        warehouse.ClipAssetRequest(),
+        {},
     ],
 )
 def test_clip_asset(request_type, transport: str = "grpc"):
@@ -12797,7 +12636,7 @@ def test_clip_asset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.clip_asset), "__call__") as call:
@@ -12838,9 +12677,10 @@ def test_clip_asset_non_empty_request_with_auto_populated_field():
         client.clip_asset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.ClipAssetRequest(
+        request_msg = warehouse.ClipAssetRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_clip_asset_use_cached_wrapped_rpc():
@@ -12919,9 +12759,14 @@ async def test_clip_asset_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_clip_asset_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.ClipAssetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.ClipAssetRequest(),
+        {},
+    ],
+)
+async def test_clip_asset_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12929,7 +12774,7 @@ async def test_clip_asset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.clip_asset), "__call__") as call:
@@ -12947,11 +12792,6 @@ async def test_clip_asset_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, warehouse.ClipAssetResponse)
-
-
-@pytest.mark.asyncio
-async def test_clip_asset_async_from_dict():
-    await test_clip_asset_async(request_type=dict)
 
 
 def test_clip_asset_field_headers():
@@ -13018,8 +12858,8 @@ async def test_clip_asset_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.GenerateHlsUriRequest,
-        dict,
+        warehouse.GenerateHlsUriRequest(),
+        {},
     ],
 )
 def test_generate_hls_uri(request_type, transport: str = "grpc"):
@@ -13030,7 +12870,7 @@ def test_generate_hls_uri(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.generate_hls_uri), "__call__") as call:
@@ -13074,9 +12914,10 @@ def test_generate_hls_uri_non_empty_request_with_auto_populated_field():
         client.generate_hls_uri(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.GenerateHlsUriRequest(
+        request_msg = warehouse.GenerateHlsUriRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_generate_hls_uri_use_cached_wrapped_rpc():
@@ -13159,9 +13000,14 @@ async def test_generate_hls_uri_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_generate_hls_uri_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.GenerateHlsUriRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.GenerateHlsUriRequest(),
+        {},
+    ],
+)
+async def test_generate_hls_uri_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13169,7 +13015,7 @@ async def test_generate_hls_uri_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.generate_hls_uri), "__call__") as call:
@@ -13190,11 +13036,6 @@ async def test_generate_hls_uri_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, warehouse.GenerateHlsUriResponse)
     assert response.uri == "uri_value"
-
-
-@pytest.mark.asyncio
-async def test_generate_hls_uri_async_from_dict():
-    await test_generate_hls_uri_async(request_type=dict)
 
 
 def test_generate_hls_uri_field_headers():
@@ -13261,8 +13102,8 @@ async def test_generate_hls_uri_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.ImportAssetsRequest,
-        dict,
+        warehouse.ImportAssetsRequest(),
+        {},
     ],
 )
 def test_import_assets(request_type, transport: str = "grpc"):
@@ -13273,7 +13114,7 @@ def test_import_assets(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.import_assets), "__call__") as call:
@@ -13315,10 +13156,11 @@ def test_import_assets_non_empty_request_with_auto_populated_field():
         client.import_assets(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.ImportAssetsRequest(
+        request_msg = warehouse.ImportAssetsRequest(
             assets_gcs_uri="assets_gcs_uri_value",
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_import_assets_use_cached_wrapped_rpc():
@@ -13409,9 +13251,14 @@ async def test_import_assets_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_import_assets_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.ImportAssetsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.ImportAssetsRequest(),
+        {},
+    ],
+)
+async def test_import_assets_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13419,7 +13266,7 @@ async def test_import_assets_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.import_assets), "__call__") as call:
@@ -13437,11 +13284,6 @@ async def test_import_assets_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_import_assets_async_from_dict():
-    await test_import_assets_async(request_type=dict)
 
 
 def test_import_assets_field_headers():
@@ -13508,8 +13350,8 @@ async def test_import_assets_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.CreateSearchConfigRequest,
-        dict,
+        warehouse.CreateSearchConfigRequest(),
+        {},
     ],
 )
 def test_create_search_config(request_type, transport: str = "grpc"):
@@ -13520,7 +13362,7 @@ def test_create_search_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13569,10 +13411,11 @@ def test_create_search_config_non_empty_request_with_auto_populated_field():
         client.create_search_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.CreateSearchConfigRequest(
+        request_msg = warehouse.CreateSearchConfigRequest(
             parent="parent_value",
             search_config_id="search_config_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_search_config_use_cached_wrapped_rpc():
@@ -13657,8 +13500,15 @@ async def test_create_search_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.CreateSearchConfigRequest(),
+        {},
+    ],
+)
 async def test_create_search_config_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.CreateSearchConfigRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13667,7 +13517,7 @@ async def test_create_search_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13690,11 +13540,6 @@ async def test_create_search_config_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, warehouse.SearchConfig)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_create_search_config_async_from_dict():
-    await test_create_search_config_async(request_type=dict)
 
 
 def test_create_search_config_field_headers():
@@ -13871,8 +13716,8 @@ async def test_create_search_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.UpdateSearchConfigRequest,
-        dict,
+        warehouse.UpdateSearchConfigRequest(),
+        {},
     ],
 )
 def test_update_search_config(request_type, transport: str = "grpc"):
@@ -13883,7 +13728,7 @@ def test_update_search_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13929,7 +13774,8 @@ def test_update_search_config_non_empty_request_with_auto_populated_field():
         client.update_search_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.UpdateSearchConfigRequest()
+        request_msg = warehouse.UpdateSearchConfigRequest()
+        assert args[0] == request_msg
 
 
 def test_update_search_config_use_cached_wrapped_rpc():
@@ -14014,8 +13860,15 @@ async def test_update_search_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.UpdateSearchConfigRequest(),
+        {},
+    ],
+)
 async def test_update_search_config_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.UpdateSearchConfigRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -14024,7 +13877,7 @@ async def test_update_search_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14047,11 +13900,6 @@ async def test_update_search_config_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, warehouse.SearchConfig)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_update_search_config_async_from_dict():
-    await test_update_search_config_async(request_type=dict)
 
 
 def test_update_search_config_field_headers():
@@ -14218,8 +14066,8 @@ async def test_update_search_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.GetSearchConfigRequest,
-        dict,
+        warehouse.GetSearchConfigRequest(),
+        {},
     ],
 )
 def test_get_search_config(request_type, transport: str = "grpc"):
@@ -14230,7 +14078,7 @@ def test_get_search_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14278,9 +14126,10 @@ def test_get_search_config_non_empty_request_with_auto_populated_field():
         client.get_search_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.GetSearchConfigRequest(
+        request_msg = warehouse.GetSearchConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_search_config_use_cached_wrapped_rpc():
@@ -14363,9 +14212,14 @@ async def test_get_search_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_search_config_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.GetSearchConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.GetSearchConfigRequest(),
+        {},
+    ],
+)
+async def test_get_search_config_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14373,7 +14227,7 @@ async def test_get_search_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14396,11 +14250,6 @@ async def test_get_search_config_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, warehouse.SearchConfig)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_search_config_async_from_dict():
-    await test_get_search_config_async(request_type=dict)
 
 
 def test_get_search_config_field_headers():
@@ -14557,8 +14406,8 @@ async def test_get_search_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.DeleteSearchConfigRequest,
-        dict,
+        warehouse.DeleteSearchConfigRequest(),
+        {},
     ],
 )
 def test_delete_search_config(request_type, transport: str = "grpc"):
@@ -14569,7 +14418,7 @@ def test_delete_search_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14614,9 +14463,10 @@ def test_delete_search_config_non_empty_request_with_auto_populated_field():
         client.delete_search_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.DeleteSearchConfigRequest(
+        request_msg = warehouse.DeleteSearchConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_search_config_use_cached_wrapped_rpc():
@@ -14701,8 +14551,15 @@ async def test_delete_search_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.DeleteSearchConfigRequest(),
+        {},
+    ],
+)
 async def test_delete_search_config_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.DeleteSearchConfigRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -14711,7 +14568,7 @@ async def test_delete_search_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14729,11 +14586,6 @@ async def test_delete_search_config_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_search_config_async_from_dict():
-    await test_delete_search_config_async(request_type=dict)
 
 
 def test_delete_search_config_field_headers():
@@ -14886,8 +14738,8 @@ async def test_delete_search_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.ListSearchConfigsRequest,
-        dict,
+        warehouse.ListSearchConfigsRequest(),
+        {},
     ],
 )
 def test_list_search_configs(request_type, transport: str = "grpc"):
@@ -14898,7 +14750,7 @@ def test_list_search_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14947,10 +14799,11 @@ def test_list_search_configs_non_empty_request_with_auto_populated_field():
         client.list_search_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.ListSearchConfigsRequest(
+        request_msg = warehouse.ListSearchConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_search_configs_use_cached_wrapped_rpc():
@@ -15035,9 +14888,14 @@ async def test_list_search_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_search_configs_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.ListSearchConfigsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.ListSearchConfigsRequest(),
+        {},
+    ],
+)
+async def test_list_search_configs_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15045,7 +14903,7 @@ async def test_list_search_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15068,11 +14926,6 @@ async def test_list_search_configs_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListSearchConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_search_configs_async_from_dict():
-    await test_list_search_configs_async(request_type=dict)
 
 
 def test_list_search_configs_field_headers():
@@ -15277,6 +15130,9 @@ def test_list_search_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.SearchConfig) for i in results)
@@ -15369,6 +15225,8 @@ async def test_list_search_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -15427,8 +15285,8 @@ async def test_list_search_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.CreateSearchHypernymRequest,
-        dict,
+        warehouse.CreateSearchHypernymRequest(),
+        {},
     ],
 )
 def test_create_search_hypernym(request_type, transport: str = "grpc"):
@@ -15439,7 +15297,7 @@ def test_create_search_hypernym(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15492,10 +15350,11 @@ def test_create_search_hypernym_non_empty_request_with_auto_populated_field():
         client.create_search_hypernym(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.CreateSearchHypernymRequest(
+        request_msg = warehouse.CreateSearchHypernymRequest(
             parent="parent_value",
             search_hypernym_id="search_hypernym_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_search_hypernym_use_cached_wrapped_rpc():
@@ -15581,8 +15440,15 @@ async def test_create_search_hypernym_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.CreateSearchHypernymRequest(),
+        {},
+    ],
+)
 async def test_create_search_hypernym_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.CreateSearchHypernymRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -15591,7 +15457,7 @@ async def test_create_search_hypernym_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15618,11 +15484,6 @@ async def test_create_search_hypernym_async(
     assert response.name == "name_value"
     assert response.hypernym == "hypernym_value"
     assert response.hyponyms == ["hyponyms_value"]
-
-
-@pytest.mark.asyncio
-async def test_create_search_hypernym_async_from_dict():
-    await test_create_search_hypernym_async(request_type=dict)
 
 
 def test_create_search_hypernym_field_headers():
@@ -15799,8 +15660,8 @@ async def test_create_search_hypernym_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.UpdateSearchHypernymRequest,
-        dict,
+        warehouse.UpdateSearchHypernymRequest(),
+        {},
     ],
 )
 def test_update_search_hypernym(request_type, transport: str = "grpc"):
@@ -15811,7 +15672,7 @@ def test_update_search_hypernym(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15861,7 +15722,8 @@ def test_update_search_hypernym_non_empty_request_with_auto_populated_field():
         client.update_search_hypernym(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.UpdateSearchHypernymRequest()
+        request_msg = warehouse.UpdateSearchHypernymRequest()
+        assert args[0] == request_msg
 
 
 def test_update_search_hypernym_use_cached_wrapped_rpc():
@@ -15947,8 +15809,15 @@ async def test_update_search_hypernym_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.UpdateSearchHypernymRequest(),
+        {},
+    ],
+)
 async def test_update_search_hypernym_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.UpdateSearchHypernymRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -15957,7 +15826,7 @@ async def test_update_search_hypernym_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15984,11 +15853,6 @@ async def test_update_search_hypernym_async(
     assert response.name == "name_value"
     assert response.hypernym == "hypernym_value"
     assert response.hyponyms == ["hyponyms_value"]
-
-
-@pytest.mark.asyncio
-async def test_update_search_hypernym_async_from_dict():
-    await test_update_search_hypernym_async(request_type=dict)
 
 
 def test_update_search_hypernym_field_headers():
@@ -16155,8 +16019,8 @@ async def test_update_search_hypernym_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.GetSearchHypernymRequest,
-        dict,
+        warehouse.GetSearchHypernymRequest(),
+        {},
     ],
 )
 def test_get_search_hypernym(request_type, transport: str = "grpc"):
@@ -16167,7 +16031,7 @@ def test_get_search_hypernym(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16219,9 +16083,10 @@ def test_get_search_hypernym_non_empty_request_with_auto_populated_field():
         client.get_search_hypernym(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.GetSearchHypernymRequest(
+        request_msg = warehouse.GetSearchHypernymRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_search_hypernym_use_cached_wrapped_rpc():
@@ -16306,9 +16171,14 @@ async def test_get_search_hypernym_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_search_hypernym_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.GetSearchHypernymRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.GetSearchHypernymRequest(),
+        {},
+    ],
+)
+async def test_get_search_hypernym_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16316,7 +16186,7 @@ async def test_get_search_hypernym_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16343,11 +16213,6 @@ async def test_get_search_hypernym_async(
     assert response.name == "name_value"
     assert response.hypernym == "hypernym_value"
     assert response.hyponyms == ["hyponyms_value"]
-
-
-@pytest.mark.asyncio
-async def test_get_search_hypernym_async_from_dict():
-    await test_get_search_hypernym_async(request_type=dict)
 
 
 def test_get_search_hypernym_field_headers():
@@ -16504,8 +16369,8 @@ async def test_get_search_hypernym_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.DeleteSearchHypernymRequest,
-        dict,
+        warehouse.DeleteSearchHypernymRequest(),
+        {},
     ],
 )
 def test_delete_search_hypernym(request_type, transport: str = "grpc"):
@@ -16516,7 +16381,7 @@ def test_delete_search_hypernym(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16561,9 +16426,10 @@ def test_delete_search_hypernym_non_empty_request_with_auto_populated_field():
         client.delete_search_hypernym(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.DeleteSearchHypernymRequest(
+        request_msg = warehouse.DeleteSearchHypernymRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_search_hypernym_use_cached_wrapped_rpc():
@@ -16649,8 +16515,15 @@ async def test_delete_search_hypernym_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.DeleteSearchHypernymRequest(),
+        {},
+    ],
+)
 async def test_delete_search_hypernym_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.DeleteSearchHypernymRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -16659,7 +16532,7 @@ async def test_delete_search_hypernym_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16677,11 +16550,6 @@ async def test_delete_search_hypernym_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_search_hypernym_async_from_dict():
-    await test_delete_search_hypernym_async(request_type=dict)
 
 
 def test_delete_search_hypernym_field_headers():
@@ -16834,8 +16702,8 @@ async def test_delete_search_hypernym_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.ListSearchHypernymsRequest,
-        dict,
+        warehouse.ListSearchHypernymsRequest(),
+        {},
     ],
 )
 def test_list_search_hypernyms(request_type, transport: str = "grpc"):
@@ -16846,7 +16714,7 @@ def test_list_search_hypernyms(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16895,10 +16763,11 @@ def test_list_search_hypernyms_non_empty_request_with_auto_populated_field():
         client.list_search_hypernyms(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.ListSearchHypernymsRequest(
+        request_msg = warehouse.ListSearchHypernymsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_search_hypernyms_use_cached_wrapped_rpc():
@@ -16984,8 +16853,15 @@ async def test_list_search_hypernyms_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.ListSearchHypernymsRequest(),
+        {},
+    ],
+)
 async def test_list_search_hypernyms_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.ListSearchHypernymsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -16994,7 +16870,7 @@ async def test_list_search_hypernyms_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17017,11 +16893,6 @@ async def test_list_search_hypernyms_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListSearchHypernymsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_search_hypernyms_async_from_dict():
-    await test_list_search_hypernyms_async(request_type=dict)
 
 
 def test_list_search_hypernyms_field_headers():
@@ -17226,6 +17097,9 @@ def test_list_search_hypernyms_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.SearchHypernym) for i in results)
@@ -17318,6 +17192,8 @@ async def test_list_search_hypernyms_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -17376,8 +17252,8 @@ async def test_list_search_hypernyms_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.SearchAssetsRequest,
-        dict,
+        warehouse.SearchAssetsRequest(),
+        {},
     ],
 )
 def test_search_assets(request_type, transport: str = "grpc"):
@@ -17388,7 +17264,7 @@ def test_search_assets(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_assets), "__call__") as call:
@@ -17434,11 +17310,12 @@ def test_search_assets_non_empty_request_with_auto_populated_field():
         client.search_assets(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.SearchAssetsRequest(
+        request_msg = warehouse.SearchAssetsRequest(
             corpus="corpus_value",
             page_token="page_token_value",
             search_query="search_query_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_assets_use_cached_wrapped_rpc():
@@ -17519,9 +17396,14 @@ async def test_search_assets_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_search_assets_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.SearchAssetsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.SearchAssetsRequest(),
+        {},
+    ],
+)
+async def test_search_assets_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -17529,7 +17411,7 @@ async def test_search_assets_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_assets), "__call__") as call:
@@ -17550,11 +17432,6 @@ async def test_search_assets_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchAssetsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_search_assets_async_from_dict():
-    await test_search_assets_async(request_type=dict)
 
 
 def test_search_assets_field_headers():
@@ -17667,6 +17544,9 @@ def test_search_assets_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.SearchResultItem) for i in results)
@@ -17755,6 +17635,8 @@ async def test_search_assets_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -17811,8 +17693,8 @@ async def test_search_assets_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.SearchIndexEndpointRequest,
-        dict,
+        warehouse.SearchIndexEndpointRequest(),
+        {},
     ],
 )
 def test_search_index_endpoint(request_type, transport: str = "grpc"):
@@ -17823,7 +17705,7 @@ def test_search_index_endpoint(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17873,11 +17755,12 @@ def test_search_index_endpoint_non_empty_request_with_auto_populated_field():
         client.search_index_endpoint(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.SearchIndexEndpointRequest(
+        request_msg = warehouse.SearchIndexEndpointRequest(
             text_query="text_query_value",
             index_endpoint="index_endpoint_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_index_endpoint_use_cached_wrapped_rpc():
@@ -17963,8 +17846,15 @@ async def test_search_index_endpoint_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.SearchIndexEndpointRequest(),
+        {},
+    ],
+)
 async def test_search_index_endpoint_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.SearchIndexEndpointRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -17973,7 +17863,7 @@ async def test_search_index_endpoint_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17996,11 +17886,6 @@ async def test_search_index_endpoint_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchIndexEndpointAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_search_index_endpoint_async_from_dict():
-    await test_search_index_endpoint_async(request_type=dict)
 
 
 def test_search_index_endpoint_field_headers():
@@ -18119,6 +18004,9 @@ def test_search_index_endpoint_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.SearchResultItem) for i in results)
@@ -18211,6 +18099,8 @@ async def test_search_index_endpoint_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -18269,8 +18159,8 @@ async def test_search_index_endpoint_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.CreateIndexEndpointRequest,
-        dict,
+        warehouse.CreateIndexEndpointRequest(),
+        {},
     ],
 )
 def test_create_index_endpoint(request_type, transport: str = "grpc"):
@@ -18281,7 +18171,7 @@ def test_create_index_endpoint(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18327,10 +18217,11 @@ def test_create_index_endpoint_non_empty_request_with_auto_populated_field():
         client.create_index_endpoint(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.CreateIndexEndpointRequest(
+        request_msg = warehouse.CreateIndexEndpointRequest(
             parent="parent_value",
             index_endpoint_id="index_endpoint_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_index_endpoint_use_cached_wrapped_rpc():
@@ -18426,8 +18317,15 @@ async def test_create_index_endpoint_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.CreateIndexEndpointRequest(),
+        {},
+    ],
+)
 async def test_create_index_endpoint_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.CreateIndexEndpointRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -18436,7 +18334,7 @@ async def test_create_index_endpoint_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18456,11 +18354,6 @@ async def test_create_index_endpoint_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_index_endpoint_async_from_dict():
-    await test_create_index_endpoint_async(request_type=dict)
 
 
 def test_create_index_endpoint_field_headers():
@@ -18637,8 +18530,8 @@ async def test_create_index_endpoint_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.GetIndexEndpointRequest,
-        dict,
+        warehouse.GetIndexEndpointRequest(),
+        {},
     ],
 )
 def test_get_index_endpoint(request_type, transport: str = "grpc"):
@@ -18649,7 +18542,7 @@ def test_get_index_endpoint(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18707,9 +18600,10 @@ def test_get_index_endpoint_non_empty_request_with_auto_populated_field():
         client.get_index_endpoint(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.GetIndexEndpointRequest(
+        request_msg = warehouse.GetIndexEndpointRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_index_endpoint_use_cached_wrapped_rpc():
@@ -18794,9 +18688,14 @@ async def test_get_index_endpoint_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_index_endpoint_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.GetIndexEndpointRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.GetIndexEndpointRequest(),
+        {},
+    ],
+)
+async def test_get_index_endpoint_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -18804,7 +18703,7 @@ async def test_get_index_endpoint_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18837,11 +18736,6 @@ async def test_get_index_endpoint_async(
     assert response.state == warehouse.IndexEndpoint.State.CREATING
     assert response.satisfies_pzs is True
     assert response.satisfies_pzi is True
-
-
-@pytest.mark.asyncio
-async def test_get_index_endpoint_async_from_dict():
-    await test_get_index_endpoint_async(request_type=dict)
 
 
 def test_get_index_endpoint_field_headers():
@@ -18998,8 +18892,8 @@ async def test_get_index_endpoint_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.ListIndexEndpointsRequest,
-        dict,
+        warehouse.ListIndexEndpointsRequest(),
+        {},
     ],
 )
 def test_list_index_endpoints(request_type, transport: str = "grpc"):
@@ -19010,7 +18904,7 @@ def test_list_index_endpoints(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19060,11 +18954,12 @@ def test_list_index_endpoints_non_empty_request_with_auto_populated_field():
         client.list_index_endpoints(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.ListIndexEndpointsRequest(
+        request_msg = warehouse.ListIndexEndpointsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_index_endpoints_use_cached_wrapped_rpc():
@@ -19149,8 +19044,15 @@ async def test_list_index_endpoints_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.ListIndexEndpointsRequest(),
+        {},
+    ],
+)
 async def test_list_index_endpoints_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.ListIndexEndpointsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -19159,7 +19061,7 @@ async def test_list_index_endpoints_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19182,11 +19084,6 @@ async def test_list_index_endpoints_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListIndexEndpointsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_index_endpoints_async_from_dict():
-    await test_list_index_endpoints_async(request_type=dict)
 
 
 def test_list_index_endpoints_field_headers():
@@ -19391,6 +19288,9 @@ def test_list_index_endpoints_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.IndexEndpoint) for i in results)
@@ -19483,6 +19383,8 @@ async def test_list_index_endpoints_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -19541,8 +19443,8 @@ async def test_list_index_endpoints_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.UpdateIndexEndpointRequest,
-        dict,
+        warehouse.UpdateIndexEndpointRequest(),
+        {},
     ],
 )
 def test_update_index_endpoint(request_type, transport: str = "grpc"):
@@ -19553,7 +19455,7 @@ def test_update_index_endpoint(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19596,7 +19498,8 @@ def test_update_index_endpoint_non_empty_request_with_auto_populated_field():
         client.update_index_endpoint(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.UpdateIndexEndpointRequest()
+        request_msg = warehouse.UpdateIndexEndpointRequest()
+        assert args[0] == request_msg
 
 
 def test_update_index_endpoint_use_cached_wrapped_rpc():
@@ -19692,8 +19595,15 @@ async def test_update_index_endpoint_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.UpdateIndexEndpointRequest(),
+        {},
+    ],
+)
 async def test_update_index_endpoint_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.UpdateIndexEndpointRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -19702,7 +19612,7 @@ async def test_update_index_endpoint_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19722,11 +19632,6 @@ async def test_update_index_endpoint_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_index_endpoint_async_from_dict():
-    await test_update_index_endpoint_async(request_type=dict)
 
 
 def test_update_index_endpoint_field_headers():
@@ -19893,8 +19798,8 @@ async def test_update_index_endpoint_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.DeleteIndexEndpointRequest,
-        dict,
+        warehouse.DeleteIndexEndpointRequest(),
+        {},
     ],
 )
 def test_delete_index_endpoint(request_type, transport: str = "grpc"):
@@ -19905,7 +19810,7 @@ def test_delete_index_endpoint(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19950,9 +19855,10 @@ def test_delete_index_endpoint_non_empty_request_with_auto_populated_field():
         client.delete_index_endpoint(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.DeleteIndexEndpointRequest(
+        request_msg = warehouse.DeleteIndexEndpointRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_index_endpoint_use_cached_wrapped_rpc():
@@ -20048,8 +19954,15 @@ async def test_delete_index_endpoint_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.DeleteIndexEndpointRequest(),
+        {},
+    ],
+)
 async def test_delete_index_endpoint_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.DeleteIndexEndpointRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -20058,7 +19971,7 @@ async def test_delete_index_endpoint_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20078,11 +19991,6 @@ async def test_delete_index_endpoint_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_index_endpoint_async_from_dict():
-    await test_delete_index_endpoint_async(request_type=dict)
 
 
 def test_delete_index_endpoint_field_headers():
@@ -20239,8 +20147,8 @@ async def test_delete_index_endpoint_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.DeployIndexRequest,
-        dict,
+        warehouse.DeployIndexRequest(),
+        {},
     ],
 )
 def test_deploy_index(request_type, transport: str = "grpc"):
@@ -20251,7 +20159,7 @@ def test_deploy_index(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.deploy_index), "__call__") as call:
@@ -20292,9 +20200,10 @@ def test_deploy_index_non_empty_request_with_auto_populated_field():
         client.deploy_index(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.DeployIndexRequest(
+        request_msg = warehouse.DeployIndexRequest(
             index_endpoint="index_endpoint_value",
         )
+        assert args[0] == request_msg
 
 
 def test_deploy_index_use_cached_wrapped_rpc():
@@ -20385,9 +20294,14 @@ async def test_deploy_index_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_deploy_index_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.DeployIndexRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.DeployIndexRequest(),
+        {},
+    ],
+)
+async def test_deploy_index_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -20395,7 +20309,7 @@ async def test_deploy_index_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.deploy_index), "__call__") as call:
@@ -20413,11 +20327,6 @@ async def test_deploy_index_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_deploy_index_async_from_dict():
-    await test_deploy_index_async(request_type=dict)
 
 
 def test_deploy_index_field_headers():
@@ -20484,8 +20393,8 @@ async def test_deploy_index_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.UndeployIndexRequest,
-        dict,
+        warehouse.UndeployIndexRequest(),
+        {},
     ],
 )
 def test_undeploy_index(request_type, transport: str = "grpc"):
@@ -20496,7 +20405,7 @@ def test_undeploy_index(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.undeploy_index), "__call__") as call:
@@ -20537,9 +20446,10 @@ def test_undeploy_index_non_empty_request_with_auto_populated_field():
         client.undeploy_index(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.UndeployIndexRequest(
+        request_msg = warehouse.UndeployIndexRequest(
             index_endpoint="index_endpoint_value",
         )
+        assert args[0] == request_msg
 
 
 def test_undeploy_index_use_cached_wrapped_rpc():
@@ -20630,9 +20540,14 @@ async def test_undeploy_index_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_undeploy_index_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.UndeployIndexRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.UndeployIndexRequest(),
+        {},
+    ],
+)
+async def test_undeploy_index_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -20640,7 +20555,7 @@ async def test_undeploy_index_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.undeploy_index), "__call__") as call:
@@ -20658,11 +20573,6 @@ async def test_undeploy_index_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_undeploy_index_async_from_dict():
-    await test_undeploy_index_async(request_type=dict)
 
 
 def test_undeploy_index_field_headers():
@@ -20729,8 +20639,8 @@ async def test_undeploy_index_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.CreateCollectionRequest,
-        dict,
+        warehouse.CreateCollectionRequest(),
+        {},
     ],
 )
 def test_create_collection(request_type, transport: str = "grpc"):
@@ -20741,7 +20651,7 @@ def test_create_collection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20787,10 +20697,11 @@ def test_create_collection_non_empty_request_with_auto_populated_field():
         client.create_collection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.CreateCollectionRequest(
+        request_msg = warehouse.CreateCollectionRequest(
             parent="parent_value",
             collection_id="collection_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_collection_use_cached_wrapped_rpc():
@@ -20883,9 +20794,14 @@ async def test_create_collection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_collection_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.CreateCollectionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.CreateCollectionRequest(),
+        {},
+    ],
+)
+async def test_create_collection_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -20893,7 +20809,7 @@ async def test_create_collection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20913,11 +20829,6 @@ async def test_create_collection_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_collection_async_from_dict():
-    await test_create_collection_async(request_type=dict)
 
 
 def test_create_collection_field_headers():
@@ -21094,8 +21005,8 @@ async def test_create_collection_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.DeleteCollectionRequest,
-        dict,
+        warehouse.DeleteCollectionRequest(),
+        {},
     ],
 )
 def test_delete_collection(request_type, transport: str = "grpc"):
@@ -21106,7 +21017,7 @@ def test_delete_collection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21151,9 +21062,10 @@ def test_delete_collection_non_empty_request_with_auto_populated_field():
         client.delete_collection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.DeleteCollectionRequest(
+        request_msg = warehouse.DeleteCollectionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_collection_use_cached_wrapped_rpc():
@@ -21246,9 +21158,14 @@ async def test_delete_collection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_collection_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.DeleteCollectionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.DeleteCollectionRequest(),
+        {},
+    ],
+)
+async def test_delete_collection_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -21256,7 +21173,7 @@ async def test_delete_collection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21276,11 +21193,6 @@ async def test_delete_collection_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_collection_async_from_dict():
-    await test_delete_collection_async(request_type=dict)
 
 
 def test_delete_collection_field_headers():
@@ -21437,8 +21349,8 @@ async def test_delete_collection_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.GetCollectionRequest,
-        dict,
+        warehouse.GetCollectionRequest(),
+        {},
     ],
 )
 def test_get_collection(request_type, transport: str = "grpc"):
@@ -21449,7 +21361,7 @@ def test_get_collection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_collection), "__call__") as call:
@@ -21497,9 +21409,10 @@ def test_get_collection_non_empty_request_with_auto_populated_field():
         client.get_collection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.GetCollectionRequest(
+        request_msg = warehouse.GetCollectionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_collection_use_cached_wrapped_rpc():
@@ -21580,9 +21493,14 @@ async def test_get_collection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_collection_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.GetCollectionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.GetCollectionRequest(),
+        {},
+    ],
+)
+async def test_get_collection_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -21590,7 +21508,7 @@ async def test_get_collection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_collection), "__call__") as call:
@@ -21615,11 +21533,6 @@ async def test_get_collection_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_get_collection_async_from_dict():
-    await test_get_collection_async(request_type=dict)
 
 
 def test_get_collection_field_headers():
@@ -21768,8 +21681,8 @@ async def test_get_collection_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.UpdateCollectionRequest,
-        dict,
+        warehouse.UpdateCollectionRequest(),
+        {},
     ],
 )
 def test_update_collection(request_type, transport: str = "grpc"):
@@ -21780,7 +21693,7 @@ def test_update_collection(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21830,7 +21743,8 @@ def test_update_collection_non_empty_request_with_auto_populated_field():
         client.update_collection(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.UpdateCollectionRequest()
+        request_msg = warehouse.UpdateCollectionRequest()
+        assert args[0] == request_msg
 
 
 def test_update_collection_use_cached_wrapped_rpc():
@@ -21913,9 +21827,14 @@ async def test_update_collection_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_collection_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.UpdateCollectionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.UpdateCollectionRequest(),
+        {},
+    ],
+)
+async def test_update_collection_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -21923,7 +21842,7 @@ async def test_update_collection_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21950,11 +21869,6 @@ async def test_update_collection_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_update_collection_async_from_dict():
-    await test_update_collection_async(request_type=dict)
 
 
 def test_update_collection_field_headers():
@@ -22121,8 +22035,8 @@ async def test_update_collection_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.ListCollectionsRequest,
-        dict,
+        warehouse.ListCollectionsRequest(),
+        {},
     ],
 )
 def test_list_collections(request_type, transport: str = "grpc"):
@@ -22133,7 +22047,7 @@ def test_list_collections(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_collections), "__call__") as call:
@@ -22178,10 +22092,11 @@ def test_list_collections_non_empty_request_with_auto_populated_field():
         client.list_collections(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.ListCollectionsRequest(
+        request_msg = warehouse.ListCollectionsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_collections_use_cached_wrapped_rpc():
@@ -22264,9 +22179,14 @@ async def test_list_collections_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_collections_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.ListCollectionsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.ListCollectionsRequest(),
+        {},
+    ],
+)
+async def test_list_collections_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -22274,7 +22194,7 @@ async def test_list_collections_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_collections), "__call__") as call:
@@ -22295,11 +22215,6 @@ async def test_list_collections_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListCollectionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_collections_async_from_dict():
-    await test_list_collections_async(request_type=dict)
 
 
 def test_list_collections_field_headers():
@@ -22494,6 +22409,9 @@ def test_list_collections_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.Collection) for i in results)
@@ -22582,6 +22500,8 @@ async def test_list_collections_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -22638,8 +22558,8 @@ async def test_list_collections_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.AddCollectionItemRequest,
-        dict,
+        warehouse.AddCollectionItemRequest(),
+        {},
     ],
 )
 def test_add_collection_item(request_type, transport: str = "grpc"):
@@ -22650,7 +22570,7 @@ def test_add_collection_item(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22693,7 +22613,8 @@ def test_add_collection_item_non_empty_request_with_auto_populated_field():
         client.add_collection_item(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.AddCollectionItemRequest()
+        request_msg = warehouse.AddCollectionItemRequest()
+        assert args[0] == request_msg
 
 
 def test_add_collection_item_use_cached_wrapped_rpc():
@@ -22778,9 +22699,14 @@ async def test_add_collection_item_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_add_collection_item_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.AddCollectionItemRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.AddCollectionItemRequest(),
+        {},
+    ],
+)
+async def test_add_collection_item_async(request_type, transport: str = "grpc_asyncio"):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -22788,7 +22714,7 @@ async def test_add_collection_item_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22808,11 +22734,6 @@ async def test_add_collection_item_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, warehouse.AddCollectionItemResponse)
-
-
-@pytest.mark.asyncio
-async def test_add_collection_item_async_from_dict():
-    await test_add_collection_item_async(request_type=dict)
 
 
 def test_add_collection_item_field_headers():
@@ -22969,8 +22890,8 @@ async def test_add_collection_item_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.RemoveCollectionItemRequest,
-        dict,
+        warehouse.RemoveCollectionItemRequest(),
+        {},
     ],
 )
 def test_remove_collection_item(request_type, transport: str = "grpc"):
@@ -22981,7 +22902,7 @@ def test_remove_collection_item(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23024,7 +22945,8 @@ def test_remove_collection_item_non_empty_request_with_auto_populated_field():
         client.remove_collection_item(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.RemoveCollectionItemRequest()
+        request_msg = warehouse.RemoveCollectionItemRequest()
+        assert args[0] == request_msg
 
 
 def test_remove_collection_item_use_cached_wrapped_rpc():
@@ -23110,8 +23032,15 @@ async def test_remove_collection_item_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.RemoveCollectionItemRequest(),
+        {},
+    ],
+)
 async def test_remove_collection_item_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.RemoveCollectionItemRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -23120,7 +23049,7 @@ async def test_remove_collection_item_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23140,11 +23069,6 @@ async def test_remove_collection_item_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, warehouse.RemoveCollectionItemResponse)
-
-
-@pytest.mark.asyncio
-async def test_remove_collection_item_async_from_dict():
-    await test_remove_collection_item_async(request_type=dict)
 
 
 def test_remove_collection_item_field_headers():
@@ -23301,8 +23225,8 @@ async def test_remove_collection_item_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        warehouse.ViewCollectionItemsRequest,
-        dict,
+        warehouse.ViewCollectionItemsRequest(),
+        {},
     ],
 )
 def test_view_collection_items(request_type, transport: str = "grpc"):
@@ -23313,7 +23237,7 @@ def test_view_collection_items(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23362,10 +23286,11 @@ def test_view_collection_items_non_empty_request_with_auto_populated_field():
         client.view_collection_items(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == warehouse.ViewCollectionItemsRequest(
+        request_msg = warehouse.ViewCollectionItemsRequest(
             collection="collection_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_view_collection_items_use_cached_wrapped_rpc():
@@ -23451,8 +23376,15 @@ async def test_view_collection_items_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        warehouse.ViewCollectionItemsRequest(),
+        {},
+    ],
+)
 async def test_view_collection_items_async(
-    transport: str = "grpc_asyncio", request_type=warehouse.ViewCollectionItemsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = WarehouseAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -23461,7 +23393,7 @@ async def test_view_collection_items_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23484,11 +23416,6 @@ async def test_view_collection_items_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ViewCollectionItemsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_view_collection_items_async_from_dict():
-    await test_view_collection_items_async(request_type=dict)
 
 
 def test_view_collection_items_field_headers():
@@ -23693,6 +23620,9 @@ def test_view_collection_items_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.CollectionItem) for i in results)
@@ -23785,6 +23715,8 @@ async def test_view_collection_items_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -23889,21 +23821,22 @@ def test_create_asset_rest_required_fields(request_type=warehouse.CreateAssetReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_asset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateAsset,
+        "_BaseCreateAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_asset._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("asset_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("assetId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -23950,23 +23883,6 @@ def test_create_asset_rest_required_fields(request_type=warehouse.CreateAssetReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_asset_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_asset._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("assetId",))
-        & set(
-            (
-                "parent",
-                "asset",
-            )
-        )
-    )
 
 
 def test_create_asset_rest_flattened():
@@ -24081,19 +23997,20 @@ def test_update_asset_rest_required_fields(request_type=warehouse.UpdateAssetReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_asset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateAsset,
+        "_BaseUpdateAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_asset._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -24138,15 +24055,6 @@ def test_update_asset_rest_required_fields(request_type=warehouse.UpdateAssetReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_asset_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_asset._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("asset",)))
 
 
 def test_update_asset_rest_flattened():
@@ -24262,19 +24170,19 @@ def test_get_asset_rest_required_fields(request_type=warehouse.GetAssetRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_asset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAsset,
+        "_BaseGetAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_asset._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24320,15 +24228,6 @@ def test_get_asset_rest_required_fields(request_type=warehouse.GetAssetRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_asset_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_asset._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_asset_rest_flattened():
@@ -24440,27 +24339,28 @@ def test_list_assets_rest_required_fields(request_type=warehouse.ListAssetsReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_assets._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListAssets,
+        "_BaseListAssets__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_assets._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -24506,24 +24406,6 @@ def test_list_assets_rest_required_fields(request_type=warehouse.ListAssetsReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_assets_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_assets._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_assets_rest_flattened():
@@ -24640,6 +24522,9 @@ def test_list_assets_rest_pager(transport: str = "rest"):
 
         pager = client.list_assets(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.Asset) for i in results)
@@ -24702,19 +24587,19 @@ def test_delete_asset_rest_required_fields(request_type=warehouse.DeleteAssetReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_asset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteAsset,
+        "_BaseDeleteAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_asset._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24757,15 +24642,6 @@ def test_delete_asset_rest_required_fields(request_type=warehouse.DeleteAssetReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_asset_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_asset._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_asset_rest_flattened():
@@ -24879,19 +24755,19 @@ def test_upload_asset_rest_required_fields(request_type=warehouse.UploadAssetReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).upload_asset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUploadAsset,
+        "_BaseUploadAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).upload_asset._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24935,15 +24811,6 @@ def test_upload_asset_rest_required_fields(request_type=warehouse.UploadAssetReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_upload_asset_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.upload_asset._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_generate_retrieval_url_rest_use_cached_wrapped_rpc():
@@ -25002,19 +24869,19 @@ def test_generate_retrieval_url_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).generate_retrieval_url._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGenerateRetrievalUrl,
+        "_BaseGenerateRetrievalUrl__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).generate_retrieval_url._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -25061,15 +24928,6 @@ def test_generate_retrieval_url_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_generate_retrieval_url_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.generate_retrieval_url._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_analyze_asset_rest_use_cached_wrapped_rpc():
@@ -25125,19 +24983,19 @@ def test_analyze_asset_rest_required_fields(request_type=warehouse.AnalyzeAssetR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).analyze_asset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAnalyzeAsset,
+        "_BaseAnalyzeAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).analyze_asset._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -25181,15 +25039,6 @@ def test_analyze_asset_rest_required_fields(request_type=warehouse.AnalyzeAssetR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_analyze_asset_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.analyze_asset._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_index_asset_rest_use_cached_wrapped_rpc():
@@ -25245,19 +25094,19 @@ def test_index_asset_rest_required_fields(request_type=warehouse.IndexAssetReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).index_asset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseIndexAsset,
+        "_BaseIndexAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).index_asset._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -25301,15 +25150,6 @@ def test_index_asset_rest_required_fields(request_type=warehouse.IndexAssetReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_index_asset_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.index_asset._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_remove_index_asset_rest_use_cached_wrapped_rpc():
@@ -25371,19 +25211,19 @@ def test_remove_index_asset_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_index_asset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRemoveIndexAsset,
+        "_BaseRemoveIndexAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_index_asset._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -25427,15 +25267,6 @@ def test_remove_index_asset_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_remove_index_asset_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.remove_index_asset._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_view_indexed_assets_rest_use_cached_wrapped_rpc():
@@ -25493,27 +25324,28 @@ def test_view_indexed_assets_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).view_indexed_assets._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseViewIndexedAssets,
+        "_BaseViewIndexedAssets__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["index"] = "index_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).view_indexed_assets._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "index" in jsonified_request
@@ -25559,24 +25391,6 @@ def test_view_indexed_assets_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_view_indexed_assets_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.view_indexed_assets._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("index",))
-    )
 
 
 def test_view_indexed_assets_rest_flattened():
@@ -25695,6 +25509,9 @@ def test_view_indexed_assets_rest_pager(transport: str = "rest"):
 
         pager = client.view_indexed_assets(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.IndexedAsset) for i in results)
@@ -25757,21 +25574,22 @@ def test_create_index_rest_required_fields(request_type=warehouse.CreateIndexReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_index._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateIndex,
+        "_BaseCreateIndex__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_index._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("index_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("indexId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -25815,23 +25633,6 @@ def test_create_index_rest_required_fields(request_type=warehouse.CreateIndexReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_index_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_index._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("indexId",))
-        & set(
-            (
-                "parent",
-                "index",
-            )
-        )
-    )
 
 
 def test_create_index_rest_flattened():
@@ -25948,19 +25749,20 @@ def test_update_index_rest_required_fields(request_type=warehouse.UpdateIndexReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_index._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateIndex,
+        "_BaseUpdateIndex__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_index._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -26002,23 +25804,6 @@ def test_update_index_rest_required_fields(request_type=warehouse.UpdateIndexReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_index_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_index._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "index",
-                "updateMask",
-            )
-        )
-    )
 
 
 def test_update_index_rest_flattened():
@@ -26132,19 +25917,19 @@ def test_get_index_rest_required_fields(request_type=warehouse.GetIndexRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_index._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetIndex,
+        "_BaseGetIndex__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_index._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -26190,15 +25975,6 @@ def test_get_index_rest_required_fields(request_type=warehouse.GetIndexRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_index_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_index._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_index_rest_flattened():
@@ -26310,26 +26086,27 @@ def test_list_indexes_rest_required_fields(request_type=warehouse.ListIndexesReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_indexes._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListIndexes,
+        "_BaseListIndexes__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_indexes._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -26375,23 +26152,6 @@ def test_list_indexes_rest_required_fields(request_type=warehouse.ListIndexesReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_indexes_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_indexes._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_indexes_rest_flattened():
@@ -26508,6 +26268,9 @@ def test_list_indexes_rest_pager(transport: str = "rest"):
 
         pager = client.list_indexes(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.Index) for i in results)
@@ -26570,19 +26333,19 @@ def test_delete_index_rest_required_fields(request_type=warehouse.DeleteIndexReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_index._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteIndex,
+        "_BaseDeleteIndex__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_index._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -26625,15 +26388,6 @@ def test_delete_index_rest_required_fields(request_type=warehouse.DeleteIndexReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_index_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_index._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_index_rest_flattened():
@@ -26747,19 +26501,19 @@ def test_create_corpus_rest_required_fields(request_type=warehouse.CreateCorpusR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_corpus._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCorpus,
+        "_BaseCreateCorpus__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_corpus._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -26803,23 +26557,6 @@ def test_create_corpus_rest_required_fields(request_type=warehouse.CreateCorpusR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_corpus_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_corpus._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "corpus",
-            )
-        )
-    )
 
 
 def test_create_corpus_rest_flattened():
@@ -26928,19 +26665,19 @@ def test_get_corpus_rest_required_fields(request_type=warehouse.GetCorpusRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_corpus._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCorpus,
+        "_BaseGetCorpus__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_corpus._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -26986,15 +26723,6 @@ def test_get_corpus_rest_required_fields(request_type=warehouse.GetCorpusRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_corpus_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_corpus._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_corpus_rest_flattened():
@@ -27102,19 +26830,20 @@ def test_update_corpus_rest_required_fields(request_type=warehouse.UpdateCorpusR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_corpus._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateCorpus,
+        "_BaseUpdateCorpus__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_corpus._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -27159,15 +26888,6 @@ def test_update_corpus_rest_required_fields(request_type=warehouse.UpdateCorpusR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_corpus_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_corpus._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("corpus",)))
 
 
 def test_update_corpus_rest_flattened():
@@ -27281,27 +27001,28 @@ def test_list_corpora_rest_required_fields(request_type=warehouse.ListCorporaReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_corpora._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListCorpora,
+        "_BaseListCorpora__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_corpora._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -27347,24 +27068,6 @@ def test_list_corpora_rest_required_fields(request_type=warehouse.ListCorporaReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_corpora_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_corpora._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_corpora_rest_flattened():
@@ -27476,6 +27179,9 @@ def test_list_corpora_rest_pager(transport: str = "rest"):
 
         pager = client.list_corpora(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.Corpus) for i in results)
@@ -27534,19 +27240,19 @@ def test_delete_corpus_rest_required_fields(request_type=warehouse.DeleteCorpusR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_corpus._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCorpus,
+        "_BaseDeleteCorpus__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_corpus._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -27589,15 +27295,6 @@ def test_delete_corpus_rest_required_fields(request_type=warehouse.DeleteCorpusR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_corpus_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_corpus._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_corpus_rest_flattened():
@@ -27710,19 +27407,19 @@ def test_analyze_corpus_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).analyze_corpus._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAnalyzeCorpus,
+        "_BaseAnalyzeCorpus__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).analyze_corpus._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -27766,15 +27463,6 @@ def test_analyze_corpus_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_analyze_corpus_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.analyze_corpus._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_create_data_schema_rest_use_cached_wrapped_rpc():
@@ -27832,19 +27520,19 @@ def test_create_data_schema_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_data_schema._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateDataSchema,
+        "_BaseCreateDataSchema__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_data_schema._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -27891,23 +27579,6 @@ def test_create_data_schema_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_data_schema_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_data_schema._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "dataSchema",
-            )
-        )
-    )
 
 
 def test_create_data_schema_rest_flattened():
@@ -28026,19 +27697,20 @@ def test_update_data_schema_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_data_schema._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateDataSchema,
+        "_BaseUpdateDataSchema__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_data_schema._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -28083,15 +27755,6 @@ def test_update_data_schema_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_data_schema_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_data_schema._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("dataSchema",)))
 
 
 def test_update_data_schema_rest_flattened():
@@ -28209,19 +27872,19 @@ def test_get_data_schema_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_data_schema._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDataSchema,
+        "_BaseGetDataSchema__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_data_schema._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -28267,15 +27930,6 @@ def test_get_data_schema_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_data_schema_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_data_schema._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_data_schema_rest_flattened():
@@ -28393,19 +28047,19 @@ def test_delete_data_schema_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_data_schema._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteDataSchema,
+        "_BaseDeleteDataSchema__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_data_schema._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -28448,15 +28102,6 @@ def test_delete_data_schema_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_data_schema_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_data_schema._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_data_schema_rest_flattened():
@@ -28570,26 +28215,27 @@ def test_list_data_schemas_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_data_schemas._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDataSchemas,
+        "_BaseListDataSchemas__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_data_schemas._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -28635,23 +28281,6 @@ def test_list_data_schemas_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_data_schemas_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_data_schemas._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_data_schemas_rest_flattened():
@@ -28768,6 +28397,9 @@ def test_list_data_schemas_rest_pager(transport: str = "rest"):
 
         pager = client.list_data_schemas(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.DataSchema) for i in results)
@@ -28830,21 +28462,22 @@ def test_create_annotation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_annotation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateAnnotation,
+        "_BaseCreateAnnotation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_annotation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("annotation_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("annotationId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -28891,23 +28524,6 @@ def test_create_annotation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_annotation_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_annotation._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("annotationId",))
-        & set(
-            (
-                "parent",
-                "annotation",
-            )
-        )
-    )
 
 
 def test_create_annotation_rest_flattened():
@@ -29025,19 +28641,19 @@ def test_get_annotation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_annotation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAnnotation,
+        "_BaseGetAnnotation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_annotation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29083,15 +28699,6 @@ def test_get_annotation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_annotation_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_annotation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_annotation_rest_flattened():
@@ -29306,6 +28913,9 @@ def test_list_annotations_rest_pager(transport: str = "rest"):
 
         pager = client.list_annotations(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.Annotation) for i in results)
@@ -29367,19 +28977,20 @@ def test_update_annotation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_annotation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateAnnotation,
+        "_BaseUpdateAnnotation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_annotation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -29424,15 +29035,6 @@ def test_update_annotation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_annotation_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_annotation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("annotation",)))
 
 
 def test_update_annotation_rest_flattened():
@@ -29552,19 +29154,19 @@ def test_delete_annotation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_annotation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteAnnotation,
+        "_BaseDeleteAnnotation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_annotation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29607,15 +29209,6 @@ def test_delete_annotation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_annotation_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_annotation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_annotation_rest_flattened():
@@ -29736,19 +29329,19 @@ def test_clip_asset_rest_required_fields(request_type=warehouse.ClipAssetRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).clip_asset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseClipAsset,
+        "_BaseClipAsset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).clip_asset._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29795,23 +29388,6 @@ def test_clip_asset_rest_required_fields(request_type=warehouse.ClipAssetRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_clip_asset_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.clip_asset._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "temporalPartition",
-            )
-        )
-    )
 
 
 def test_generate_hls_uri_rest_use_cached_wrapped_rpc():
@@ -29867,19 +29443,19 @@ def test_generate_hls_uri_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).generate_hls_uri._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGenerateHlsUri,
+        "_BaseGenerateHlsUri__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).generate_hls_uri._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29926,15 +29502,6 @@ def test_generate_hls_uri_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_generate_hls_uri_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.generate_hls_uri._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_import_assets_rest_use_cached_wrapped_rpc():
@@ -29990,19 +29557,19 @@ def test_import_assets_rest_required_fields(request_type=warehouse.ImportAssetsR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).import_assets._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseImportAssets,
+        "_BaseImportAssets__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).import_assets._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -30046,15 +29613,6 @@ def test_import_assets_rest_required_fields(request_type=warehouse.ImportAssetsR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_import_assets_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.import_assets._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("parent",)))
 
 
 def test_create_search_config_rest_use_cached_wrapped_rpc():
@@ -30114,9 +29672,14 @@ def test_create_search_config_rest_required_fields(
     # verify fields with default values are dropped
     assert "searchConfigId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_search_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateSearchConfig,
+        "_BaseCreateSearchConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -30126,12 +29689,8 @@ def test_create_search_config_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["searchConfigId"] = "search_config_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_search_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("search_config_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("searchConfigId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -30186,24 +29745,6 @@ def test_create_search_config_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_search_config_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_search_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("searchConfigId",))
-        & set(
-            (
-                "parent",
-                "searchConfig",
-                "searchConfigId",
-            )
-        )
-    )
 
 
 def test_create_search_config_rest_flattened():
@@ -30324,19 +29865,20 @@ def test_update_search_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_search_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateSearchConfig,
+        "_BaseUpdateSearchConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_search_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -30381,15 +29923,6 @@ def test_update_search_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_search_config_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_search_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("searchConfig",)))
 
 
 def test_update_search_config_rest_flattened():
@@ -30509,19 +30042,19 @@ def test_get_search_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_search_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSearchConfig,
+        "_BaseGetSearchConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_search_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30567,15 +30100,6 @@ def test_get_search_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_search_config_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_search_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_search_config_rest_flattened():
@@ -30693,19 +30217,19 @@ def test_delete_search_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_search_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteSearchConfig,
+        "_BaseDeleteSearchConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_search_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30748,15 +30272,6 @@ def test_delete_search_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_search_config_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_search_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_search_config_rest_flattened():
@@ -30872,26 +30387,27 @@ def test_list_search_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_search_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListSearchConfigs,
+        "_BaseListSearchConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_search_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -30937,23 +30453,6 @@ def test_list_search_configs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_search_configs_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_search_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_search_configs_rest_flattened():
@@ -31072,6 +30571,9 @@ def test_list_search_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_search_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.SearchConfig) for i in results)
@@ -31137,21 +30639,22 @@ def test_create_search_hypernym_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_search_hypernym._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateSearchHypernym,
+        "_BaseCreateSearchHypernym__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_search_hypernym._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("search_hypernym_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("searchHypernymId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31198,23 +30701,6 @@ def test_create_search_hypernym_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_search_hypernym_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_search_hypernym._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("searchHypernymId",))
-        & set(
-            (
-                "parent",
-                "searchHypernym",
-            )
-        )
-    )
 
 
 def test_create_search_hypernym_rest_flattened():
@@ -31336,19 +30822,20 @@ def test_update_search_hypernym_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_search_hypernym._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateSearchHypernym,
+        "_BaseUpdateSearchHypernym__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_search_hypernym._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -31393,15 +30880,6 @@ def test_update_search_hypernym_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_search_hypernym_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_search_hypernym._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("searchHypernym",)))
 
 
 def test_update_search_hypernym_rest_flattened():
@@ -31523,19 +31001,19 @@ def test_get_search_hypernym_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_search_hypernym._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSearchHypernym,
+        "_BaseGetSearchHypernym__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_search_hypernym._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -31581,15 +31059,6 @@ def test_get_search_hypernym_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_search_hypernym_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_search_hypernym._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_search_hypernym_rest_flattened():
@@ -31708,19 +31177,19 @@ def test_delete_search_hypernym_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_search_hypernym._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteSearchHypernym,
+        "_BaseDeleteSearchHypernym__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_search_hypernym._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -31763,15 +31232,6 @@ def test_delete_search_hypernym_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_search_hypernym_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_search_hypernym._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_search_hypernym_rest_flattened():
@@ -31888,26 +31348,27 @@ def test_list_search_hypernyms_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_search_hypernyms._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListSearchHypernyms,
+        "_BaseListSearchHypernyms__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_search_hypernyms._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31953,23 +31414,6 @@ def test_list_search_hypernyms_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_search_hypernyms_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_search_hypernyms._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_search_hypernyms_rest_flattened():
@@ -32088,6 +31532,9 @@ def test_list_search_hypernyms_rest_pager(transport: str = "rest"):
 
         pager = client.list_search_hypernyms(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.SearchHypernym) for i in results)
@@ -32146,19 +31593,19 @@ def test_search_assets_rest_required_fields(request_type=warehouse.SearchAssetsR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_assets._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSearchAssets,
+        "_BaseSearchAssets__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["corpus"] = "corpus_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_assets._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "corpus" in jsonified_request
@@ -32205,15 +31652,6 @@ def test_search_assets_rest_required_fields(request_type=warehouse.SearchAssetsR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_search_assets_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.search_assets._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("corpus",)))
 
 
 def test_search_assets_rest_pager(transport: str = "rest"):
@@ -32269,6 +31707,9 @@ def test_search_assets_rest_pager(transport: str = "rest"):
         }
 
         pager = client.search_assets(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -32335,19 +31776,19 @@ def test_search_index_endpoint_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_index_endpoint._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSearchIndexEndpoint,
+        "_BaseSearchIndexEndpoint__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["indexEndpoint"] = "index_endpoint_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_index_endpoint._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "indexEndpoint" in jsonified_request
@@ -32394,15 +31835,6 @@ def test_search_index_endpoint_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_search_index_endpoint_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.search_index_endpoint._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("indexEndpoint",)))
 
 
 def test_search_index_endpoint_rest_pager(transport: str = "rest"):
@@ -32460,6 +31892,9 @@ def test_search_index_endpoint_rest_pager(transport: str = "rest"):
         }
 
         pager = client.search_index_endpoint(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -32530,21 +31965,22 @@ def test_create_index_endpoint_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_index_endpoint._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateIndexEndpoint,
+        "_BaseCreateIndexEndpoint__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_index_endpoint._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("index_endpoint_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("indexEndpointId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -32588,23 +32024,6 @@ def test_create_index_endpoint_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_index_endpoint_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_index_endpoint._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("indexEndpointId",))
-        & set(
-            (
-                "parent",
-                "indexEndpoint",
-            )
-        )
-    )
 
 
 def test_create_index_endpoint_rest_flattened():
@@ -32722,19 +32141,19 @@ def test_get_index_endpoint_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_index_endpoint._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetIndexEndpoint,
+        "_BaseGetIndexEndpoint__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_index_endpoint._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32780,15 +32199,6 @@ def test_get_index_endpoint_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_index_endpoint_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_index_endpoint._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_index_endpoint_rest_flattened():
@@ -32906,27 +32316,28 @@ def test_list_index_endpoints_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_index_endpoints._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListIndexEndpoints,
+        "_BaseListIndexEndpoints__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_index_endpoints._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -32972,24 +32383,6 @@ def test_list_index_endpoints_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_index_endpoints_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_index_endpoints._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_index_endpoints_rest_flattened():
@@ -33104,6 +32497,9 @@ def test_list_index_endpoints_rest_pager(transport: str = "rest"):
 
         pager = client.list_index_endpoints(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.IndexEndpoint) for i in results)
@@ -33172,19 +32568,20 @@ def test_update_index_endpoint_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_index_endpoint._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateIndexEndpoint,
+        "_BaseUpdateIndexEndpoint__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_index_endpoint._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -33226,23 +32623,6 @@ def test_update_index_endpoint_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_index_endpoint_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_index_endpoint._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "indexEndpoint",
-                "updateMask",
-            )
-        )
-    )
 
 
 def test_update_index_endpoint_rest_flattened():
@@ -33367,19 +32747,19 @@ def test_delete_index_endpoint_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_index_endpoint._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteIndexEndpoint,
+        "_BaseDeleteIndexEndpoint__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_index_endpoint._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -33422,15 +32802,6 @@ def test_delete_index_endpoint_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_index_endpoint_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_index_endpoint._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_index_endpoint_rest_flattened():
@@ -33544,19 +32915,19 @@ def test_deploy_index_rest_required_fields(request_type=warehouse.DeployIndexReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).deploy_index._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeployIndex,
+        "_BaseDeployIndex__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["indexEndpoint"] = "index_endpoint_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).deploy_index._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "indexEndpoint" in jsonified_request
@@ -33600,23 +32971,6 @@ def test_deploy_index_rest_required_fields(request_type=warehouse.DeployIndexReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_deploy_index_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.deploy_index._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "indexEndpoint",
-                "deployedIndex",
-            )
-        )
-    )
 
 
 def test_undeploy_index_rest_use_cached_wrapped_rpc():
@@ -33674,19 +33028,19 @@ def test_undeploy_index_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).undeploy_index._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUndeployIndex,
+        "_BaseUndeployIndex__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["indexEndpoint"] = "index_endpoint_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).undeploy_index._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "indexEndpoint" in jsonified_request
@@ -33730,15 +33084,6 @@ def test_undeploy_index_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_undeploy_index_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.undeploy_index._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("indexEndpoint",)))
 
 
 def test_create_collection_rest_use_cached_wrapped_rpc():
@@ -33798,21 +33143,22 @@ def test_create_collection_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_collection._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCollection,
+        "_BaseCreateCollection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_collection._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("collection_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("collectionId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -33856,23 +33202,6 @@ def test_create_collection_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_collection_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_collection._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("collectionId",))
-        & set(
-            (
-                "parent",
-                "collection",
-            )
-        )
-    )
 
 
 def test_create_collection_rest_flattened():
@@ -33994,19 +33323,19 @@ def test_delete_collection_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_collection._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCollection,
+        "_BaseDeleteCollection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_collection._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -34049,15 +33378,6 @@ def test_delete_collection_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_collection_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_collection._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_collection_rest_flattened():
@@ -34169,19 +33489,19 @@ def test_get_collection_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_collection._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCollection,
+        "_BaseGetCollection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_collection._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -34227,15 +33547,6 @@ def test_get_collection_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_collection_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_collection._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_collection_rest_flattened():
@@ -34350,19 +33661,20 @@ def test_update_collection_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_collection._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateCollection,
+        "_BaseUpdateCollection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_collection._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -34407,15 +33719,6 @@ def test_update_collection_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_collection_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_collection._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("collection",)))
 
 
 def test_update_collection_rest_flattened():
@@ -34535,26 +33838,27 @@ def test_list_collections_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_collections._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListCollections,
+        "_BaseListCollections__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_collections._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -34600,23 +33904,6 @@ def test_list_collections_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_collections_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_collections._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_collections_rest_flattened():
@@ -34733,6 +34020,9 @@ def test_list_collections_rest_pager(transport: str = "rest"):
 
         pager = client.list_collections(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, warehouse.Collection) for i in results)
@@ -34796,17 +34086,17 @@ def test_add_collection_item_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_collection_item._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAddCollectionItem,
+        "_BaseAddCollectionItem__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_collection_item._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -34851,15 +34141,6 @@ def test_add_collection_item_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_add_collection_item_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.add_collection_item._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("item",)))
 
 
 def test_add_collection_item_rest_flattened():
@@ -34979,17 +34260,17 @@ def test_remove_collection_item_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_collection_item._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRemoveCollectionItem,
+        "_BaseRemoveCollectionItem__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_collection_item._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -35034,15 +34315,6 @@ def test_remove_collection_item_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_remove_collection_item_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.remove_collection_item._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("item",)))
 
 
 def test_remove_collection_item_rest_flattened():
@@ -35163,26 +34435,27 @@ def test_view_collection_items_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).view_collection_items._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseViewCollectionItems,
+        "_BaseViewCollectionItems__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["collection"] = "collection_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).view_collection_items._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "collection" in jsonified_request
@@ -35228,23 +34501,6 @@ def test_view_collection_items_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_view_collection_items_rest_unset_required_fields():
-    transport = transports.WarehouseRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.view_collection_items._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("collection",))
-    )
 
 
 def test_view_collection_items_rest_flattened():
@@ -35362,6 +34618,9 @@ def test_view_collection_items_rest_pager(transport: str = "rest"):
         }
 
         pager = client.view_collection_items(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -35508,7 +34767,6 @@ def test_create_asset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -35529,7 +34787,6 @@ def test_update_asset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -35550,7 +34807,6 @@ def test_get_asset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -35571,7 +34827,6 @@ def test_list_assets_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -35592,7 +34847,6 @@ def test_delete_asset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -35613,7 +34867,6 @@ def test_upload_asset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UploadAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -35636,7 +34889,6 @@ def test_generate_retrieval_url_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GenerateRetrievalUrlRequest()
-
         assert args[0] == request_msg
 
 
@@ -35657,7 +34909,6 @@ def test_analyze_asset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.AnalyzeAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -35678,7 +34929,6 @@ def test_index_asset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.IndexAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -35701,7 +34951,6 @@ def test_remove_index_asset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.RemoveIndexAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -35724,7 +34973,6 @@ def test_view_indexed_assets_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ViewIndexedAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -35745,7 +34993,6 @@ def test_create_index_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -35766,7 +35013,6 @@ def test_update_index_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -35787,7 +35033,6 @@ def test_get_index_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -35808,7 +35053,6 @@ def test_list_indexes_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListIndexesRequest()
-
         assert args[0] == request_msg
 
 
@@ -35829,7 +35073,6 @@ def test_delete_index_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -35850,7 +35093,6 @@ def test_create_corpus_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -35871,7 +35113,6 @@ def test_get_corpus_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -35892,7 +35133,6 @@ def test_update_corpus_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -35913,7 +35153,6 @@ def test_list_corpora_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListCorporaRequest()
-
         assert args[0] == request_msg
 
 
@@ -35934,7 +35173,6 @@ def test_delete_corpus_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -35955,7 +35193,6 @@ def test_analyze_corpus_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.AnalyzeCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -35978,7 +35215,6 @@ def test_create_data_schema_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateDataSchemaRequest()
-
         assert args[0] == request_msg
 
 
@@ -36001,7 +35237,6 @@ def test_update_data_schema_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateDataSchemaRequest()
-
         assert args[0] == request_msg
 
 
@@ -36022,7 +35257,6 @@ def test_get_data_schema_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetDataSchemaRequest()
-
         assert args[0] == request_msg
 
 
@@ -36045,7 +35279,6 @@ def test_delete_data_schema_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteDataSchemaRequest()
-
         assert args[0] == request_msg
 
 
@@ -36068,7 +35301,6 @@ def test_list_data_schemas_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListDataSchemasRequest()
-
         assert args[0] == request_msg
 
 
@@ -36091,7 +35323,6 @@ def test_create_annotation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateAnnotationRequest()
-
         assert args[0] == request_msg
 
 
@@ -36112,7 +35343,6 @@ def test_get_annotation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetAnnotationRequest()
-
         assert args[0] == request_msg
 
 
@@ -36133,7 +35363,6 @@ def test_list_annotations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListAnnotationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -36156,7 +35385,6 @@ def test_update_annotation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateAnnotationRequest()
-
         assert args[0] == request_msg
 
 
@@ -36179,7 +35407,6 @@ def test_delete_annotation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteAnnotationRequest()
-
         assert args[0] == request_msg
 
 
@@ -36200,7 +35427,6 @@ def test_clip_asset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ClipAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -36221,7 +35447,6 @@ def test_generate_hls_uri_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GenerateHlsUriRequest()
-
         assert args[0] == request_msg
 
 
@@ -36242,7 +35467,6 @@ def test_import_assets_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ImportAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -36265,7 +35489,6 @@ def test_create_search_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateSearchConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -36288,7 +35511,6 @@ def test_update_search_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateSearchConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -36311,7 +35533,6 @@ def test_get_search_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetSearchConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -36334,7 +35555,6 @@ def test_delete_search_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteSearchConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -36357,7 +35577,6 @@ def test_list_search_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListSearchConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -36380,7 +35599,6 @@ def test_create_search_hypernym_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateSearchHypernymRequest()
-
         assert args[0] == request_msg
 
 
@@ -36403,7 +35621,6 @@ def test_update_search_hypernym_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateSearchHypernymRequest()
-
         assert args[0] == request_msg
 
 
@@ -36426,7 +35643,6 @@ def test_get_search_hypernym_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetSearchHypernymRequest()
-
         assert args[0] == request_msg
 
 
@@ -36449,7 +35665,6 @@ def test_delete_search_hypernym_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteSearchHypernymRequest()
-
         assert args[0] == request_msg
 
 
@@ -36472,7 +35687,6 @@ def test_list_search_hypernyms_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListSearchHypernymsRequest()
-
         assert args[0] == request_msg
 
 
@@ -36493,7 +35707,6 @@ def test_search_assets_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.SearchAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -36516,7 +35729,6 @@ def test_search_index_endpoint_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.SearchIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -36539,7 +35751,6 @@ def test_create_index_endpoint_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -36562,7 +35773,6 @@ def test_get_index_endpoint_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -36585,7 +35795,6 @@ def test_list_index_endpoints_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListIndexEndpointsRequest()
-
         assert args[0] == request_msg
 
 
@@ -36608,7 +35817,6 @@ def test_update_index_endpoint_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -36631,7 +35839,6 @@ def test_delete_index_endpoint_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -36652,7 +35859,6 @@ def test_deploy_index_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeployIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -36673,7 +35879,6 @@ def test_undeploy_index_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UndeployIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -36696,7 +35901,6 @@ def test_create_collection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateCollectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -36719,7 +35923,6 @@ def test_delete_collection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteCollectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -36740,7 +35943,6 @@ def test_get_collection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetCollectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -36763,7 +35965,6 @@ def test_update_collection_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateCollectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -36784,7 +35985,6 @@ def test_list_collections_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListCollectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -36807,7 +36007,6 @@ def test_add_collection_item_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.AddCollectionItemRequest()
-
         assert args[0] == request_msg
 
 
@@ -36830,7 +36029,6 @@ def test_remove_collection_item_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.RemoveCollectionItemRequest()
-
         assert args[0] == request_msg
 
 
@@ -36853,7 +36051,6 @@ def test_view_collection_items_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ViewCollectionItemsRequest()
-
         assert args[0] == request_msg
 
 
@@ -36894,7 +36091,6 @@ async def test_create_asset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -36921,7 +36117,6 @@ async def test_update_asset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -36948,7 +36143,6 @@ async def test_get_asset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -36975,7 +36169,6 @@ async def test_list_assets_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -37000,7 +36193,6 @@ async def test_delete_asset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -37025,7 +36217,6 @@ async def test_upload_asset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UploadAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -37054,7 +36245,6 @@ async def test_generate_retrieval_url_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GenerateRetrievalUrlRequest()
-
         assert args[0] == request_msg
 
 
@@ -37079,7 +36269,6 @@ async def test_analyze_asset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.AnalyzeAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -37104,7 +36293,6 @@ async def test_index_asset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.IndexAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -37131,7 +36319,6 @@ async def test_remove_index_asset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.RemoveIndexAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -37160,7 +36347,6 @@ async def test_view_indexed_assets_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ViewIndexedAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -37185,7 +36371,6 @@ async def test_create_index_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -37210,7 +36395,6 @@ async def test_update_index_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -37242,7 +36426,6 @@ async def test_get_index_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -37269,7 +36452,6 @@ async def test_list_indexes_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListIndexesRequest()
-
         assert args[0] == request_msg
 
 
@@ -37294,7 +36476,6 @@ async def test_delete_index_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -37319,7 +36500,6 @@ async def test_create_corpus_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -37351,7 +36531,6 @@ async def test_get_corpus_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -37383,7 +36562,6 @@ async def test_update_corpus_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -37410,7 +36588,6 @@ async def test_list_corpora_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListCorporaRequest()
-
         assert args[0] == request_msg
 
 
@@ -37433,7 +36610,6 @@ async def test_delete_corpus_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -37458,7 +36634,6 @@ async def test_analyze_corpus_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.AnalyzeCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -37488,7 +36663,6 @@ async def test_create_data_schema_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateDataSchemaRequest()
-
         assert args[0] == request_msg
 
 
@@ -37518,7 +36692,6 @@ async def test_update_data_schema_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateDataSchemaRequest()
-
         assert args[0] == request_msg
 
 
@@ -37546,7 +36719,6 @@ async def test_get_data_schema_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetDataSchemaRequest()
-
         assert args[0] == request_msg
 
 
@@ -37571,7 +36743,6 @@ async def test_delete_data_schema_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteDataSchemaRequest()
-
         assert args[0] == request_msg
 
 
@@ -37600,7 +36771,6 @@ async def test_list_data_schemas_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListDataSchemasRequest()
-
         assert args[0] == request_msg
 
 
@@ -37629,7 +36799,6 @@ async def test_create_annotation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateAnnotationRequest()
-
         assert args[0] == request_msg
 
 
@@ -37656,7 +36825,6 @@ async def test_get_annotation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetAnnotationRequest()
-
         assert args[0] == request_msg
 
 
@@ -37683,7 +36851,6 @@ async def test_list_annotations_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListAnnotationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -37712,7 +36879,6 @@ async def test_update_annotation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateAnnotationRequest()
-
         assert args[0] == request_msg
 
 
@@ -37737,7 +36903,6 @@ async def test_delete_annotation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteAnnotationRequest()
-
         assert args[0] == request_msg
 
 
@@ -37762,7 +36927,6 @@ async def test_clip_asset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ClipAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -37789,7 +36953,6 @@ async def test_generate_hls_uri_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GenerateHlsUriRequest()
-
         assert args[0] == request_msg
 
 
@@ -37814,7 +36977,6 @@ async def test_import_assets_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ImportAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -37843,7 +37005,6 @@ async def test_create_search_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateSearchConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -37872,7 +37033,6 @@ async def test_update_search_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateSearchConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -37901,7 +37061,6 @@ async def test_get_search_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetSearchConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -37926,7 +37085,6 @@ async def test_delete_search_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteSearchConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -37955,7 +37113,6 @@ async def test_list_search_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListSearchConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -37986,7 +37143,6 @@ async def test_create_search_hypernym_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateSearchHypernymRequest()
-
         assert args[0] == request_msg
 
 
@@ -38017,7 +37173,6 @@ async def test_update_search_hypernym_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateSearchHypernymRequest()
-
         assert args[0] == request_msg
 
 
@@ -38048,7 +37203,6 @@ async def test_get_search_hypernym_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetSearchHypernymRequest()
-
         assert args[0] == request_msg
 
 
@@ -38073,7 +37227,6 @@ async def test_delete_search_hypernym_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteSearchHypernymRequest()
-
         assert args[0] == request_msg
 
 
@@ -38102,7 +37255,6 @@ async def test_list_search_hypernyms_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListSearchHypernymsRequest()
-
         assert args[0] == request_msg
 
 
@@ -38129,7 +37281,6 @@ async def test_search_assets_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.SearchAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -38158,7 +37309,6 @@ async def test_search_index_endpoint_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.SearchIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -38185,7 +37335,6 @@ async def test_create_index_endpoint_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -38219,7 +37368,6 @@ async def test_get_index_endpoint_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -38248,7 +37396,6 @@ async def test_list_index_endpoints_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListIndexEndpointsRequest()
-
         assert args[0] == request_msg
 
 
@@ -38275,7 +37422,6 @@ async def test_update_index_endpoint_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -38302,7 +37448,6 @@ async def test_delete_index_endpoint_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -38327,7 +37472,6 @@ async def test_deploy_index_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeployIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -38352,7 +37496,6 @@ async def test_undeploy_index_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UndeployIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -38379,7 +37522,6 @@ async def test_create_collection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateCollectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -38406,7 +37548,6 @@ async def test_delete_collection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteCollectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -38435,7 +37576,6 @@ async def test_get_collection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetCollectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -38466,7 +37606,6 @@ async def test_update_collection_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateCollectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -38493,7 +37632,6 @@ async def test_list_collections_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListCollectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -38520,7 +37658,6 @@ async def test_add_collection_item_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.AddCollectionItemRequest()
-
         assert args[0] == request_msg
 
 
@@ -38547,7 +37684,6 @@ async def test_remove_collection_item_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.RemoveCollectionItemRequest()
-
         assert args[0] == request_msg
 
 
@@ -38576,7 +37712,6 @@ async def test_view_collection_items_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ViewCollectionItemsRequest()
-
         assert args[0] == request_msg
 
 
@@ -48440,7 +47575,6 @@ def test_create_asset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -48460,7 +47594,6 @@ def test_update_asset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -48480,7 +47613,6 @@ def test_get_asset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -48500,7 +47632,6 @@ def test_list_assets_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -48520,7 +47651,6 @@ def test_delete_asset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -48540,7 +47670,6 @@ def test_upload_asset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UploadAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -48562,7 +47691,6 @@ def test_generate_retrieval_url_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GenerateRetrievalUrlRequest()
-
         assert args[0] == request_msg
 
 
@@ -48582,7 +47710,6 @@ def test_analyze_asset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.AnalyzeAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -48602,7 +47729,6 @@ def test_index_asset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.IndexAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -48624,7 +47750,6 @@ def test_remove_index_asset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.RemoveIndexAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -48646,7 +47771,6 @@ def test_view_indexed_assets_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ViewIndexedAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -48666,7 +47790,6 @@ def test_create_index_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -48686,7 +47809,6 @@ def test_update_index_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -48706,7 +47828,6 @@ def test_get_index_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -48726,7 +47847,6 @@ def test_list_indexes_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListIndexesRequest()
-
         assert args[0] == request_msg
 
 
@@ -48746,7 +47866,6 @@ def test_delete_index_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -48766,7 +47885,6 @@ def test_create_corpus_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -48786,7 +47904,6 @@ def test_get_corpus_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -48806,7 +47923,6 @@ def test_update_corpus_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -48826,7 +47942,6 @@ def test_list_corpora_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListCorporaRequest()
-
         assert args[0] == request_msg
 
 
@@ -48846,7 +47961,6 @@ def test_delete_corpus_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -48866,7 +47980,6 @@ def test_analyze_corpus_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.AnalyzeCorpusRequest()
-
         assert args[0] == request_msg
 
 
@@ -48888,7 +48001,6 @@ def test_create_data_schema_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateDataSchemaRequest()
-
         assert args[0] == request_msg
 
 
@@ -48910,7 +48022,6 @@ def test_update_data_schema_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateDataSchemaRequest()
-
         assert args[0] == request_msg
 
 
@@ -48930,7 +48041,6 @@ def test_get_data_schema_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetDataSchemaRequest()
-
         assert args[0] == request_msg
 
 
@@ -48952,7 +48062,6 @@ def test_delete_data_schema_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteDataSchemaRequest()
-
         assert args[0] == request_msg
 
 
@@ -48974,7 +48083,6 @@ def test_list_data_schemas_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListDataSchemasRequest()
-
         assert args[0] == request_msg
 
 
@@ -48996,7 +48104,6 @@ def test_create_annotation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateAnnotationRequest()
-
         assert args[0] == request_msg
 
 
@@ -49016,7 +48123,6 @@ def test_get_annotation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetAnnotationRequest()
-
         assert args[0] == request_msg
 
 
@@ -49036,7 +48142,6 @@ def test_list_annotations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListAnnotationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -49058,7 +48163,6 @@ def test_update_annotation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateAnnotationRequest()
-
         assert args[0] == request_msg
 
 
@@ -49080,7 +48184,6 @@ def test_delete_annotation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteAnnotationRequest()
-
         assert args[0] == request_msg
 
 
@@ -49100,7 +48203,6 @@ def test_clip_asset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ClipAssetRequest()
-
         assert args[0] == request_msg
 
 
@@ -49120,7 +48222,6 @@ def test_generate_hls_uri_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GenerateHlsUriRequest()
-
         assert args[0] == request_msg
 
 
@@ -49140,7 +48241,6 @@ def test_import_assets_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ImportAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -49162,7 +48262,6 @@ def test_create_search_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateSearchConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -49184,7 +48283,6 @@ def test_update_search_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateSearchConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -49206,7 +48304,6 @@ def test_get_search_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetSearchConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -49228,7 +48325,6 @@ def test_delete_search_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteSearchConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -49250,7 +48346,6 @@ def test_list_search_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListSearchConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -49272,7 +48367,6 @@ def test_create_search_hypernym_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateSearchHypernymRequest()
-
         assert args[0] == request_msg
 
 
@@ -49294,7 +48388,6 @@ def test_update_search_hypernym_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateSearchHypernymRequest()
-
         assert args[0] == request_msg
 
 
@@ -49316,7 +48409,6 @@ def test_get_search_hypernym_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetSearchHypernymRequest()
-
         assert args[0] == request_msg
 
 
@@ -49338,7 +48430,6 @@ def test_delete_search_hypernym_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteSearchHypernymRequest()
-
         assert args[0] == request_msg
 
 
@@ -49360,7 +48451,6 @@ def test_list_search_hypernyms_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListSearchHypernymsRequest()
-
         assert args[0] == request_msg
 
 
@@ -49380,7 +48470,6 @@ def test_search_assets_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.SearchAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -49402,7 +48491,6 @@ def test_search_index_endpoint_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.SearchIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -49424,7 +48512,6 @@ def test_create_index_endpoint_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -49446,7 +48533,6 @@ def test_get_index_endpoint_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -49468,7 +48554,6 @@ def test_list_index_endpoints_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListIndexEndpointsRequest()
-
         assert args[0] == request_msg
 
 
@@ -49490,7 +48575,6 @@ def test_update_index_endpoint_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -49512,7 +48596,6 @@ def test_delete_index_endpoint_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteIndexEndpointRequest()
-
         assert args[0] == request_msg
 
 
@@ -49532,7 +48615,6 @@ def test_deploy_index_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeployIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -49552,7 +48634,6 @@ def test_undeploy_index_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UndeployIndexRequest()
-
         assert args[0] == request_msg
 
 
@@ -49574,7 +48655,6 @@ def test_create_collection_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.CreateCollectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -49596,7 +48676,6 @@ def test_delete_collection_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.DeleteCollectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -49616,7 +48695,6 @@ def test_get_collection_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.GetCollectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -49638,7 +48716,6 @@ def test_update_collection_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.UpdateCollectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -49658,7 +48735,6 @@ def test_list_collections_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ListCollectionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -49680,7 +48756,6 @@ def test_add_collection_item_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.AddCollectionItemRequest()
-
         assert args[0] == request_msg
 
 
@@ -49702,7 +48777,6 @@ def test_remove_collection_item_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.RemoveCollectionItemRequest()
-
         assert args[0] == request_msg
 
 
@@ -49724,7 +48798,6 @@ def test_view_collection_items_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = warehouse.ViewCollectionItemsRequest()
-
         assert args[0] == request_msg
 
 

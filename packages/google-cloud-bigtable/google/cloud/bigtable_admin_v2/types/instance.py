@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -29,6 +29,7 @@ __protobuf__ = proto.module(
         "AutoscalingTargets",
         "AutoscalingLimits",
         "Cluster",
+        "MemoryLayer",
         "AppProfile",
         "HotTablet",
         "LogicalView",
@@ -60,6 +61,10 @@ class Instance(proto.Message):
             instance.
         type_ (google.cloud.bigtable_admin_v2.types.Instance.Type):
             The type of the instance. Defaults to ``PRODUCTION``.
+        edition (google.cloud.bigtable_admin_v2.types.Instance.Edition):
+            Optional. The edition of the instance. See
+            [Edition][google.bigtable.admin.v2.Instance.Edition] for
+            details.
         labels (MutableMapping[str, str]):
             Labels are a flexible and lightweight mechanism for
             organizing cloud resources into groups that reflect a
@@ -146,6 +151,38 @@ class Instance(proto.Message):
         PRODUCTION = 1
         DEVELOPMENT = 2
 
+    class Edition(proto.Enum):
+        r"""Possible editions of an instance.
+
+        An edition is a specific tier of Cloud Bigtable. Each edition is
+        tailored to different customer needs. Higher tiers offer more
+        features and better performance.
+
+        Values:
+            EDITION_UNSPECIFIED (0):
+                The edition is unspecified. This is treated as
+                ``ENTERPRISE``.
+            ENTERPRISE (1):
+                The Enterprise edition. This is the default
+                offering that is designed to meet the needs of
+                most enterprise workloads.
+            ENTERPRISE_PLUS (2):
+                The Enterprise Plus edition. This is a
+                premium tier that is designed for demanding,
+                multi-tenant workloads requiring the highest
+                levels of performance, scale, and global
+                availability.
+
+                The nodes in the Enterprise Plus tier come at a
+                higher cost than the Enterprise tier. Any
+                Enterprise Plus features must be disabled before
+                downgrading to Enterprise.
+        """
+
+        EDITION_UNSPECIFIED = 0
+        ENTERPRISE = 1
+        ENTERPRISE_PLUS = 2
+
     name: str = proto.Field(
         proto.STRING,
         number=1,
@@ -163,6 +200,11 @@ class Instance(proto.Message):
         proto.ENUM,
         number=4,
         enum=Type,
+    )
+    edition: Edition = proto.Field(
+        proto.ENUM,
+        number=14,
+        enum=Edition,
     )
     labels: MutableMapping[str, str] = proto.MapField(
         proto.STRING,
@@ -446,6 +488,88 @@ class Cluster(proto.Message):
     )
 
 
+class MemoryLayer(proto.Message):
+    r"""The memory layer of a cluster. A memory layer serves reads
+    from memory without hitting the backing persistent data store.
+
+    Attributes:
+        name (str):
+            Identifier. Name of the memory layer. This is
+            always:
+            "projects/{project}/instances/{instance}/clusters/{cluster}/memoryLayer".
+        memory_config (google.cloud.bigtable_admin_v2.types.MemoryLayer.MemoryConfig):
+            The configuration of this memory layer. Set an empty
+            ``memory_config`` to enable the memory layer. Unset this to
+            disable the memory layer.
+        etag (str):
+            Optional. The etag for this memory layer.
+            This may be sent on update requests to ensure
+            that the client has an up-to-date value before
+            proceeding. The server returns an ABORTED error
+            on a mismatched etag.
+        state (google.cloud.bigtable_admin_v2.types.MemoryLayer.State):
+            Output only. The current state of the memory
+            layer.
+    """
+
+    class State(proto.Enum):
+        r"""Possible states of a memory layer.
+
+        Values:
+            STATE_NOT_KNOWN (0):
+                The state of the memory layer could not be
+                determined.
+            READY (1):
+                The memory layer has been successfully
+                enabled and is ready to serve requests.
+            ENABLING (2):
+                The memory layer is currently being enabled,
+                and may be disabled if the enablement process
+                encounters an error. A cluster may not be able
+                to serve requests from the memory layer while
+                being enabled.
+            RESIZING (3):
+                The memory layer is currently being resized,
+                and may revert to its previous storage size if
+                the process encounters an error. The memory
+                layer is still capable of serving requests while
+                being resized, but may exhibit performance as if
+                its number of allocated nodes is between the
+                starting and requested states.
+            DISABLED (4):
+                The memory layer is disabled. The default
+                state for a cluster without a memory layer.
+        """
+
+        STATE_NOT_KNOWN = 0
+        READY = 1
+        ENABLING = 2
+        RESIZING = 3
+        DISABLED = 4
+
+    class MemoryConfig(proto.Message):
+        r"""Configuration of a memory layer."""
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    memory_config: MemoryConfig = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=MemoryConfig,
+    )
+    etag: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=4,
+        enum=State,
+    )
+
+
 class AppProfile(proto.Message):
     r"""A configuration object describing how Cloud Bigtable should
     treat traffic from a particular end user application.
@@ -608,12 +732,30 @@ class AppProfile(proto.Message):
             priority (google.cloud.bigtable_admin_v2.types.AppProfile.Priority):
                 The priority of requests sent using this app
                 profile.
+            memory_config (google.cloud.bigtable_admin_v2.types.AppProfile.StandardIsolation.MemoryConfig):
+                Optional. The memory config to use for
+                requests sent using this app profile.
         """
+
+        class MemoryConfig(proto.Message):
+            r"""If set, eligible single-row requests (currently limited to
+            ReadRows) using this app profile will be routed to the memory
+            layer. All eligible writes populate the memory layer.
+            MemoryConfig can only be set if the AppProfile uses single
+            cluster routing and the configured cluster has a memory layer
+            enabled.
+
+            """
 
         priority: "AppProfile.Priority" = proto.Field(
             proto.ENUM,
             number=1,
             enum="AppProfile.Priority",
+        )
+        memory_config: "AppProfile.StandardIsolation.MemoryConfig" = proto.Field(
+            proto.MESSAGE,
+            number=2,
+            message="AppProfile.StandardIsolation.MemoryConfig",
         )
 
     class DataBoostIsolationReadOnly(proto.Message):

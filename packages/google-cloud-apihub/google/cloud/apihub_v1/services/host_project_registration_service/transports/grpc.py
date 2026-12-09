@@ -343,9 +343,10 @@ class HostProjectRegistrationServiceGrpcTransport(
         Create a host project registration.
         A Google cloud project can be registered as a host
         project if it is not attached as a runtime project to
-        another host project. A project can be registered as a
-        host project only once. Subsequent register calls for
-        the same project will fail.
+        another host project. A project can have only one host
+        project registration at a time. Subsequent register
+        calls for the same project will fail until the existing
+        registration is deleted.
 
         Returns:
             Callable[[~.CreateHostProjectRegistrationRequest],

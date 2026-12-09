@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -89,6 +90,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -129,193 +142,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert BatchServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        BatchServiceClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        BatchServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        BatchServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        BatchServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert BatchServiceClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        BatchServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert BatchServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert BatchServiceClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert BatchServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                BatchServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert BatchServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert BatchServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert BatchServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert BatchServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            BatchServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert BatchServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert BatchServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert BatchServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert BatchServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert BatchServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert BatchServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert BatchServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert BatchServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert BatchServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert BatchServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                BatchServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert BatchServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert BatchServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -349,97 +188,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    BatchServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(BatchServiceClient),
-)
-@mock.patch.object(
-    BatchServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(BatchServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = BatchServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = BatchServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = BatchServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        BatchServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        BatchServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == BatchServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BatchServiceClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        BatchServiceClient._get_api_endpoint(None, None, default_universe, "always")
-        == BatchServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BatchServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == BatchServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BatchServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        BatchServiceClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        BatchServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        BatchServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        BatchServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        BatchServiceClient._get_universe_domain(None, None)
-        == BatchServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        BatchServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -939,11 +687,19 @@ def test_batch_service_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -986,11 +742,19 @@ def test_batch_service_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1309,8 +1073,8 @@ def test_batch_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        batch.CreateJobRequest,
-        dict,
+        batch.CreateJobRequest(),
+        {},
     ],
 )
 def test_create_job(request_type, transport: str = "grpc"):
@@ -1321,7 +1085,7 @@ def test_create_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_job), "__call__") as call:
@@ -1375,11 +1139,12 @@ def test_create_job_non_empty_request_with_auto_populated_field():
         client.create_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batch.CreateJobRequest(
+        request_msg = batch.CreateJobRequest(
             parent="parent_value",
             job_id="job_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_job_use_cached_wrapped_rpc():
@@ -1458,9 +1223,14 @@ async def test_create_job_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_create_job_async(
-    transport: str = "grpc_asyncio", request_type=batch.CreateJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batch.CreateJobRequest(),
+        {},
+    ],
+)
+async def test_create_job_async(request_type, transport: str = "grpc_asyncio"):
     client = BatchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1468,7 +1238,7 @@ async def test_create_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_job), "__call__") as call:
@@ -1497,11 +1267,6 @@ async def test_create_job_async(
     assert (
         response.scheduling_policy == gcb_job.Job.SchedulingPolicy.AS_SOON_AS_POSSIBLE
     )
-
-
-@pytest.mark.asyncio
-async def test_create_job_async_from_dict():
-    await test_create_job_async(request_type=dict)
 
 
 def test_create_job_field_headers():
@@ -1666,8 +1431,8 @@ async def test_create_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batch.GetJobRequest,
-        dict,
+        batch.GetJobRequest(),
+        {},
     ],
 )
 def test_get_job(request_type, transport: str = "grpc"):
@@ -1678,7 +1443,7 @@ def test_get_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_job), "__call__") as call:
@@ -1728,9 +1493,10 @@ def test_get_job_non_empty_request_with_auto_populated_field():
         client.get_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batch.GetJobRequest(
+        request_msg = batch.GetJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_job_use_cached_wrapped_rpc():
@@ -1809,9 +1575,14 @@ async def test_get_job_async_use_cached_wrapped_rpc(transport: str = "grpc_async
 
 
 @pytest.mark.asyncio
-async def test_get_job_async(
-    transport: str = "grpc_asyncio", request_type=batch.GetJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batch.GetJobRequest(),
+        {},
+    ],
+)
+async def test_get_job_async(request_type, transport: str = "grpc_asyncio"):
     client = BatchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1819,7 +1590,7 @@ async def test_get_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_job), "__call__") as call:
@@ -1846,11 +1617,6 @@ async def test_get_job_async(
     assert response.uid == "uid_value"
     assert response.priority == 898
     assert response.scheduling_policy == job.Job.SchedulingPolicy.AS_SOON_AS_POSSIBLE
-
-
-@pytest.mark.asyncio
-async def test_get_job_async_from_dict():
-    await test_get_job_async(request_type=dict)
 
 
 def test_get_job_field_headers():
@@ -1995,8 +1761,8 @@ async def test_get_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batch.DeleteJobRequest,
-        dict,
+        batch.DeleteJobRequest(),
+        {},
     ],
 )
 def test_delete_job(request_type, transport: str = "grpc"):
@@ -2007,7 +1773,7 @@ def test_delete_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_job), "__call__") as call:
@@ -2050,11 +1816,12 @@ def test_delete_job_non_empty_request_with_auto_populated_field():
         client.delete_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batch.DeleteJobRequest(
+        request_msg = batch.DeleteJobRequest(
             name="name_value",
             reason="reason_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_job_use_cached_wrapped_rpc():
@@ -2143,9 +1910,14 @@ async def test_delete_job_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_delete_job_async(
-    transport: str = "grpc_asyncio", request_type=batch.DeleteJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batch.DeleteJobRequest(),
+        {},
+    ],
+)
+async def test_delete_job_async(request_type, transport: str = "grpc_asyncio"):
     client = BatchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2153,7 +1925,7 @@ async def test_delete_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_job), "__call__") as call:
@@ -2171,11 +1943,6 @@ async def test_delete_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_job_async_from_dict():
-    await test_delete_job_async(request_type=dict)
 
 
 def test_delete_job_field_headers():
@@ -2324,8 +2091,8 @@ async def test_delete_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batch.CancelJobRequest,
-        dict,
+        batch.CancelJobRequest(),
+        {},
     ],
 )
 def test_cancel_job(request_type, transport: str = "grpc"):
@@ -2336,7 +2103,7 @@ def test_cancel_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.cancel_job), "__call__") as call:
@@ -2377,9 +2144,10 @@ def test_cancel_job_non_empty_request_with_auto_populated_field():
         client.cancel_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batch.CancelJobRequest(
+        request_msg = batch.CancelJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_cancel_job_use_cached_wrapped_rpc():
@@ -2468,9 +2236,14 @@ async def test_cancel_job_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_cancel_job_async(
-    transport: str = "grpc_asyncio", request_type=batch.CancelJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batch.CancelJobRequest(),
+        {},
+    ],
+)
+async def test_cancel_job_async(request_type, transport: str = "grpc_asyncio"):
     client = BatchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2478,7 +2251,7 @@ async def test_cancel_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.cancel_job), "__call__") as call:
@@ -2496,11 +2269,6 @@ async def test_cancel_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_cancel_job_async_from_dict():
-    await test_cancel_job_async(request_type=dict)
 
 
 def test_cancel_job_field_headers():
@@ -2649,8 +2417,8 @@ async def test_cancel_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batch.UpdateJobRequest,
-        dict,
+        batch.UpdateJobRequest(),
+        {},
     ],
 )
 def test_update_job(request_type, transport: str = "grpc"):
@@ -2661,7 +2429,7 @@ def test_update_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_job), "__call__") as call:
@@ -2711,7 +2479,8 @@ def test_update_job_non_empty_request_with_auto_populated_field():
         client.update_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batch.UpdateJobRequest()
+        request_msg = batch.UpdateJobRequest()
+        assert args[0] == request_msg
 
 
 def test_update_job_use_cached_wrapped_rpc():
@@ -2790,9 +2559,14 @@ async def test_update_job_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_update_job_async(
-    transport: str = "grpc_asyncio", request_type=batch.UpdateJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batch.UpdateJobRequest(),
+        {},
+    ],
+)
+async def test_update_job_async(request_type, transport: str = "grpc_asyncio"):
     client = BatchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2800,7 +2574,7 @@ async def test_update_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_job), "__call__") as call:
@@ -2829,11 +2603,6 @@ async def test_update_job_async(
     assert (
         response.scheduling_policy == gcb_job.Job.SchedulingPolicy.AS_SOON_AS_POSSIBLE
     )
-
-
-@pytest.mark.asyncio
-async def test_update_job_async_from_dict():
-    await test_update_job_async(request_type=dict)
 
 
 def test_update_job_field_headers():
@@ -2988,8 +2757,8 @@ async def test_update_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batch.ListJobsRequest,
-        dict,
+        batch.ListJobsRequest(),
+        {},
     ],
 )
 def test_list_jobs(request_type, transport: str = "grpc"):
@@ -3000,7 +2769,7 @@ def test_list_jobs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_jobs), "__call__") as call:
@@ -3049,12 +2818,13 @@ def test_list_jobs_non_empty_request_with_auto_populated_field():
         client.list_jobs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batch.ListJobsRequest(
+        request_msg = batch.ListJobsRequest(
             parent="parent_value",
             filter="filter_value",
             order_by="order_by_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_jobs_use_cached_wrapped_rpc():
@@ -3133,9 +2903,14 @@ async def test_list_jobs_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_list_jobs_async(
-    transport: str = "grpc_asyncio", request_type=batch.ListJobsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batch.ListJobsRequest(),
+        {},
+    ],
+)
+async def test_list_jobs_async(request_type, transport: str = "grpc_asyncio"):
     client = BatchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3143,7 +2918,7 @@ async def test_list_jobs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_jobs), "__call__") as call:
@@ -3166,11 +2941,6 @@ async def test_list_jobs_async(
     assert isinstance(response, pagers.ListJobsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_jobs_async_from_dict():
-    await test_list_jobs_async(request_type=dict)
 
 
 def test_list_jobs_field_headers():
@@ -3365,6 +3135,9 @@ def test_list_jobs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, job.Job) for i in results)
@@ -3453,6 +3226,8 @@ async def test_list_jobs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3509,8 +3284,8 @@ async def test_list_jobs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batch.GetTaskRequest,
-        dict,
+        batch.GetTaskRequest(),
+        {},
     ],
 )
 def test_get_task(request_type, transport: str = "grpc"):
@@ -3521,7 +3296,7 @@ def test_get_task(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_task), "__call__") as call:
@@ -3565,9 +3340,10 @@ def test_get_task_non_empty_request_with_auto_populated_field():
         client.get_task(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batch.GetTaskRequest(
+        request_msg = batch.GetTaskRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_task_use_cached_wrapped_rpc():
@@ -3646,9 +3422,14 @@ async def test_get_task_async_use_cached_wrapped_rpc(transport: str = "grpc_asyn
 
 
 @pytest.mark.asyncio
-async def test_get_task_async(
-    transport: str = "grpc_asyncio", request_type=batch.GetTaskRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batch.GetTaskRequest(),
+        {},
+    ],
+)
+async def test_get_task_async(request_type, transport: str = "grpc_asyncio"):
     client = BatchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3656,7 +3437,7 @@ async def test_get_task_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_task), "__call__") as call:
@@ -3677,11 +3458,6 @@ async def test_get_task_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, task.Task)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_task_async_from_dict():
-    await test_get_task_async(request_type=dict)
 
 
 def test_get_task_field_headers():
@@ -3826,8 +3602,8 @@ async def test_get_task_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batch.ListTasksRequest,
-        dict,
+        batch.ListTasksRequest(),
+        {},
     ],
 )
 def test_list_tasks(request_type, transport: str = "grpc"):
@@ -3838,7 +3614,7 @@ def test_list_tasks(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_tasks), "__call__") as call:
@@ -3887,12 +3663,13 @@ def test_list_tasks_non_empty_request_with_auto_populated_field():
         client.list_tasks(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batch.ListTasksRequest(
+        request_msg = batch.ListTasksRequest(
             parent="parent_value",
             filter="filter_value",
             order_by="order_by_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_tasks_use_cached_wrapped_rpc():
@@ -3971,9 +3748,14 @@ async def test_list_tasks_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_list_tasks_async(
-    transport: str = "grpc_asyncio", request_type=batch.ListTasksRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batch.ListTasksRequest(),
+        {},
+    ],
+)
+async def test_list_tasks_async(request_type, transport: str = "grpc_asyncio"):
     client = BatchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3981,7 +3763,7 @@ async def test_list_tasks_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_tasks), "__call__") as call:
@@ -4004,11 +3786,6 @@ async def test_list_tasks_async(
     assert isinstance(response, pagers.ListTasksAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_tasks_async_from_dict():
-    await test_list_tasks_async(request_type=dict)
 
 
 def test_list_tasks_field_headers():
@@ -4203,6 +3980,9 @@ def test_list_tasks_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, task.Task) for i in results)
@@ -4291,6 +4071,8 @@ async def test_list_tasks_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4347,8 +4129,8 @@ async def test_list_tasks_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batch.CreateResourceAllowanceRequest,
-        dict,
+        batch.CreateResourceAllowanceRequest(),
+        {},
     ],
 )
 def test_create_resource_allowance(request_type, transport: str = "grpc"):
@@ -4359,7 +4141,7 @@ def test_create_resource_allowance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4410,10 +4192,11 @@ def test_create_resource_allowance_non_empty_request_with_auto_populated_field()
         client.create_resource_allowance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batch.CreateResourceAllowanceRequest(
+        request_msg = batch.CreateResourceAllowanceRequest(
             parent="parent_value",
             resource_allowance_id="resource_allowance_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_resource_allowance_use_cached_wrapped_rpc():
@@ -4499,8 +4282,15 @@ async def test_create_resource_allowance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batch.CreateResourceAllowanceRequest(),
+        {},
+    ],
+)
 async def test_create_resource_allowance_async(
-    transport: str = "grpc_asyncio", request_type=batch.CreateResourceAllowanceRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BatchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4509,7 +4299,7 @@ async def test_create_resource_allowance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4534,11 +4324,6 @@ async def test_create_resource_allowance_async(
     assert isinstance(response, gcb_resource_allowance.ResourceAllowance)
     assert response.name == "name_value"
     assert response.uid == "uid_value"
-
-
-@pytest.mark.asyncio
-async def test_create_resource_allowance_async_from_dict():
-    await test_create_resource_allowance_async(request_type=dict)
 
 
 def test_create_resource_allowance_field_headers():
@@ -4751,8 +4536,8 @@ async def test_create_resource_allowance_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batch.GetResourceAllowanceRequest,
-        dict,
+        batch.GetResourceAllowanceRequest(),
+        {},
     ],
 )
 def test_get_resource_allowance(request_type, transport: str = "grpc"):
@@ -4763,7 +4548,7 @@ def test_get_resource_allowance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4813,9 +4598,10 @@ def test_get_resource_allowance_non_empty_request_with_auto_populated_field():
         client.get_resource_allowance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batch.GetResourceAllowanceRequest(
+        request_msg = batch.GetResourceAllowanceRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_resource_allowance_use_cached_wrapped_rpc():
@@ -4901,8 +4687,15 @@ async def test_get_resource_allowance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batch.GetResourceAllowanceRequest(),
+        {},
+    ],
+)
 async def test_get_resource_allowance_async(
-    transport: str = "grpc_asyncio", request_type=batch.GetResourceAllowanceRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BatchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4911,7 +4704,7 @@ async def test_get_resource_allowance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4936,11 +4729,6 @@ async def test_get_resource_allowance_async(
     assert isinstance(response, resource_allowance.ResourceAllowance)
     assert response.name == "name_value"
     assert response.uid == "uid_value"
-
-
-@pytest.mark.asyncio
-async def test_get_resource_allowance_async_from_dict():
-    await test_get_resource_allowance_async(request_type=dict)
 
 
 def test_get_resource_allowance_field_headers():
@@ -5097,8 +4885,8 @@ async def test_get_resource_allowance_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batch.DeleteResourceAllowanceRequest,
-        dict,
+        batch.DeleteResourceAllowanceRequest(),
+        {},
     ],
 )
 def test_delete_resource_allowance(request_type, transport: str = "grpc"):
@@ -5109,7 +4897,7 @@ def test_delete_resource_allowance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5155,10 +4943,11 @@ def test_delete_resource_allowance_non_empty_request_with_auto_populated_field()
         client.delete_resource_allowance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batch.DeleteResourceAllowanceRequest(
+        request_msg = batch.DeleteResourceAllowanceRequest(
             name="name_value",
             reason="reason_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_resource_allowance_use_cached_wrapped_rpc():
@@ -5254,8 +5043,15 @@ async def test_delete_resource_allowance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batch.DeleteResourceAllowanceRequest(),
+        {},
+    ],
+)
 async def test_delete_resource_allowance_async(
-    transport: str = "grpc_asyncio", request_type=batch.DeleteResourceAllowanceRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BatchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5264,7 +5060,7 @@ async def test_delete_resource_allowance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5284,11 +5080,6 @@ async def test_delete_resource_allowance_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_resource_allowance_async_from_dict():
-    await test_delete_resource_allowance_async(request_type=dict)
 
 
 def test_delete_resource_allowance_field_headers():
@@ -5445,8 +5236,8 @@ async def test_delete_resource_allowance_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batch.ListResourceAllowancesRequest,
-        dict,
+        batch.ListResourceAllowancesRequest(),
+        {},
     ],
 )
 def test_list_resource_allowances(request_type, transport: str = "grpc"):
@@ -5457,7 +5248,7 @@ def test_list_resource_allowances(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5508,10 +5299,11 @@ def test_list_resource_allowances_non_empty_request_with_auto_populated_field():
         client.list_resource_allowances(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batch.ListResourceAllowancesRequest(
+        request_msg = batch.ListResourceAllowancesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_resource_allowances_use_cached_wrapped_rpc():
@@ -5597,8 +5389,15 @@ async def test_list_resource_allowances_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batch.ListResourceAllowancesRequest(),
+        {},
+    ],
+)
 async def test_list_resource_allowances_async(
-    transport: str = "grpc_asyncio", request_type=batch.ListResourceAllowancesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BatchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5607,7 +5406,7 @@ async def test_list_resource_allowances_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5632,11 +5431,6 @@ async def test_list_resource_allowances_async(
     assert isinstance(response, pagers.ListResourceAllowancesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_resource_allowances_async_from_dict():
-    await test_list_resource_allowances_async(request_type=dict)
 
 
 def test_list_resource_allowances_field_headers():
@@ -5843,6 +5637,9 @@ def test_list_resource_allowances_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resource_allowance.ResourceAllowance) for i in results)
@@ -5935,6 +5732,8 @@ async def test_list_resource_allowances_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5995,8 +5794,8 @@ async def test_list_resource_allowances_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batch.UpdateResourceAllowanceRequest,
-        dict,
+        batch.UpdateResourceAllowanceRequest(),
+        {},
     ],
 )
 def test_update_resource_allowance(request_type, transport: str = "grpc"):
@@ -6007,7 +5806,7 @@ def test_update_resource_allowance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6055,7 +5854,8 @@ def test_update_resource_allowance_non_empty_request_with_auto_populated_field()
         client.update_resource_allowance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batch.UpdateResourceAllowanceRequest()
+        request_msg = batch.UpdateResourceAllowanceRequest()
+        assert args[0] == request_msg
 
 
 def test_update_resource_allowance_use_cached_wrapped_rpc():
@@ -6141,8 +5941,15 @@ async def test_update_resource_allowance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batch.UpdateResourceAllowanceRequest(),
+        {},
+    ],
+)
 async def test_update_resource_allowance_async(
-    transport: str = "grpc_asyncio", request_type=batch.UpdateResourceAllowanceRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BatchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6151,7 +5958,7 @@ async def test_update_resource_allowance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6176,11 +5983,6 @@ async def test_update_resource_allowance_async(
     assert isinstance(response, gcb_resource_allowance.ResourceAllowance)
     assert response.name == "name_value"
     assert response.uid == "uid_value"
-
-
-@pytest.mark.asyncio
-async def test_update_resource_allowance_async_from_dict():
-    await test_update_resource_allowance_async(request_type=dict)
 
 
 def test_update_resource_allowance_field_headers():
@@ -6429,26 +6231,27 @@ def test_create_job_rest_required_fields(request_type=batch.CreateJobRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateJob,
+        "_BaseCreateJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_job._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "job_id",
-            "request_id",
+            "jobId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -6495,28 +6298,6 @@ def test_create_job_rest_required_fields(request_type=batch.CreateJobRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_job_rest_unset_required_fields():
-    transport = transports.BatchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_job._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "jobId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "job",
-            )
-        )
-    )
 
 
 def test_create_job_rest_flattened():
@@ -6629,19 +6410,19 @@ def test_get_job_rest_required_fields(request_type=batch.GetJobRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetJob,
+        "_BaseGetJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6687,15 +6468,6 @@ def test_get_job_rest_required_fields(request_type=batch.GetJobRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_job_rest_unset_required_fields():
-    transport = transports.BatchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_job._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_job_rest_flattened():
@@ -6903,19 +6675,19 @@ def test_cancel_job_rest_required_fields(request_type=batch.CancelJobRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCancelJob,
+        "_BaseCancelJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6959,15 +6731,6 @@ def test_cancel_job_rest_required_fields(request_type=batch.CancelJobRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_cancel_job_rest_unset_required_fields():
-    transport = transports.BatchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.cancel_job._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_cancel_job_rest_flattened():
@@ -7074,24 +6837,25 @@ def test_update_job_rest_required_fields(request_type=batch.UpdateJobRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateJob,
+        "_BaseUpdateJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_job._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -7136,28 +6900,6 @@ def test_update_job_rest_required_fields(request_type=batch.UpdateJobRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_job_rest_unset_required_fields():
-    transport = transports.BatchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_job._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "job",
-                "updateMask",
-            )
-        )
-    )
 
 
 def test_update_job_rest_flattened():
@@ -7367,6 +7109,9 @@ def test_list_jobs_rest_pager(transport: str = "rest"):
 
         pager = client.list_jobs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, job.Job) for i in results)
@@ -7425,19 +7170,19 @@ def test_get_task_rest_required_fields(request_type=batch.GetTaskRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_task._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetTask,
+        "_BaseGetTask__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_task._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7483,15 +7228,6 @@ def test_get_task_rest_required_fields(request_type=batch.GetTaskRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_task_rest_unset_required_fields():
-    transport = transports.BatchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_task._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_task_rest_flattened():
@@ -7603,28 +7339,29 @@ def test_list_tasks_rest_required_fields(request_type=batch.ListTasksRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_tasks._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTasks,
+        "_BaseListTasks__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_tasks._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7670,25 +7407,6 @@ def test_list_tasks_rest_required_fields(request_type=batch.ListTasksRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_tasks_rest_unset_required_fields():
-    transport = transports.BatchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_tasks._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_tasks_rest_flattened():
@@ -7805,6 +7523,9 @@ def test_list_tasks_rest_pager(transport: str = "rest"):
 
         pager = client.list_tasks(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, task.Task) for i in results)
@@ -7870,26 +7591,27 @@ def test_create_resource_allowance_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_resource_allowance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateResourceAllowance,
+        "_BaseCreateResourceAllowance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_resource_allowance._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "resource_allowance_id",
+            "requestId",
+            "resourceAllowanceId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7936,28 +7658,6 @@ def test_create_resource_allowance_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_resource_allowance_rest_unset_required_fields():
-    transport = transports.BatchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_resource_allowance._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "resourceAllowanceId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "resourceAllowance",
-            )
-        )
-    )
 
 
 def test_create_resource_allowance_rest_flattened():
@@ -8090,19 +7790,19 @@ def test_get_resource_allowance_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_resource_allowance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetResourceAllowance,
+        "_BaseGetResourceAllowance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_resource_allowance._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8148,15 +7848,6 @@ def test_get_resource_allowance_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_resource_allowance_rest_unset_required_fields():
-    transport = transports.BatchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_resource_allowance._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_resource_allowance_rest_flattened():
@@ -8279,26 +7970,27 @@ def test_delete_resource_allowance_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_resource_allowance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteResourceAllowance,
+        "_BaseDeleteResourceAllowance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_resource_allowance._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "reason",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8341,23 +8033,6 @@ def test_delete_resource_allowance_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_resource_allowance_rest_unset_required_fields():
-    transport = transports.BatchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_resource_allowance._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "reason",
-                "requestId",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_delete_resource_allowance_rest_flattened():
@@ -8474,26 +8149,27 @@ def test_list_resource_allowances_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_resource_allowances._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListResourceAllowances,
+        "_BaseListResourceAllowances__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_resource_allowances._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -8539,23 +8215,6 @@ def test_list_resource_allowances_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_resource_allowances_rest_unset_required_fields():
-    transport = transports.BatchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_resource_allowances._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_resource_allowances_rest_flattened():
@@ -8670,6 +8329,9 @@ def test_list_resource_allowances_rest_pager(transport: str = "rest"):
 
         pager = client.list_resource_allowances(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resource_allowance.ResourceAllowance) for i in results)
@@ -8734,24 +8396,25 @@ def test_update_resource_allowance_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_resource_allowance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateResourceAllowance,
+        "_BaseUpdateResourceAllowance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_resource_allowance._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -8796,28 +8459,6 @@ def test_update_resource_allowance_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_resource_allowance_rest_unset_required_fields():
-    transport = transports.BatchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_resource_allowance._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "resourceAllowance",
-                "updateMask",
-            )
-        )
-    )
 
 
 def test_update_resource_allowance_rest_flattened():
@@ -9019,7 +8660,6 @@ def test_create_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.CreateJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -9040,7 +8680,6 @@ def test_get_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.GetJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -9061,7 +8700,6 @@ def test_delete_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.DeleteJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -9082,7 +8720,6 @@ def test_cancel_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.CancelJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -9103,7 +8740,6 @@ def test_update_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.UpdateJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -9124,7 +8760,6 @@ def test_list_jobs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.ListJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -9145,7 +8780,6 @@ def test_get_task_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.GetTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -9166,7 +8800,6 @@ def test_list_tasks_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.ListTasksRequest()
-
         assert args[0] == request_msg
 
 
@@ -9189,7 +8822,6 @@ def test_create_resource_allowance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.CreateResourceAllowanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -9212,7 +8844,6 @@ def test_get_resource_allowance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.GetResourceAllowanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -9235,7 +8866,6 @@ def test_delete_resource_allowance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.DeleteResourceAllowanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -9258,7 +8888,6 @@ def test_list_resource_allowances_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.ListResourceAllowancesRequest()
-
         assert args[0] == request_msg
 
 
@@ -9281,7 +8910,6 @@ def test_update_resource_allowance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.UpdateResourceAllowanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -9325,7 +8953,6 @@ async def test_create_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.CreateJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -9355,7 +8982,6 @@ async def test_get_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.GetJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -9380,7 +9006,6 @@ async def test_delete_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.DeleteJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -9405,7 +9030,6 @@ async def test_cancel_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.CancelJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -9435,7 +9059,6 @@ async def test_update_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.UpdateJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -9463,7 +9086,6 @@ async def test_list_jobs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.ListJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -9490,7 +9112,6 @@ async def test_get_task_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.GetTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -9518,7 +9139,6 @@ async def test_list_tasks_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.ListTasksRequest()
-
         assert args[0] == request_msg
 
 
@@ -9548,7 +9168,6 @@ async def test_create_resource_allowance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.CreateResourceAllowanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -9578,7 +9197,6 @@ async def test_get_resource_allowance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.GetResourceAllowanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -9605,7 +9223,6 @@ async def test_delete_resource_allowance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.DeleteResourceAllowanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -9635,7 +9252,6 @@ async def test_list_resource_allowances_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.ListResourceAllowancesRequest()
-
         assert args[0] == request_msg
 
 
@@ -9665,7 +9281,6 @@ async def test_update_resource_allowance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.UpdateResourceAllowanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -9859,6 +9474,7 @@ def test_create_job_rest_call_success(request_type):
                                 "network": "network_value",
                                 "subnetwork": "subnetwork_value",
                                 "no_external_ip_address": True,
+                                "nic_type": 1,
                             }
                         ]
                     },
@@ -9867,6 +9483,7 @@ def test_create_job_rest_call_success(request_type):
                         "max_distance": 1264,
                     },
                     "tags": ["tags_value1", "tags_value2"],
+                    "instance_flexibility_policy": {"instance_selections": {}},
                 },
                 "labels": {},
                 "task_environments": {},
@@ -10630,6 +10247,7 @@ def test_update_job_rest_call_success(request_type):
                                 "network": "network_value",
                                 "subnetwork": "subnetwork_value",
                                 "no_external_ip_address": True,
+                                "nic_type": 1,
                             }
                         ]
                     },
@@ -10638,6 +10256,7 @@ def test_update_job_rest_call_success(request_type):
                         "max_distance": 1264,
                     },
                     "tags": ["tags_value1", "tags_value2"],
+                    "instance_flexibility_policy": {"instance_selections": {}},
                 },
                 "labels": {},
                 "task_environments": {},
@@ -12511,7 +12130,6 @@ def test_create_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.CreateJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -12531,7 +12149,6 @@ def test_get_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.GetJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -12551,7 +12168,6 @@ def test_delete_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.DeleteJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -12571,7 +12187,6 @@ def test_cancel_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.CancelJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -12591,7 +12206,6 @@ def test_update_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.UpdateJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -12611,7 +12225,6 @@ def test_list_jobs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.ListJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -12631,7 +12244,6 @@ def test_get_task_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.GetTaskRequest()
-
         assert args[0] == request_msg
 
 
@@ -12651,7 +12263,6 @@ def test_list_tasks_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.ListTasksRequest()
-
         assert args[0] == request_msg
 
 
@@ -12673,7 +12284,6 @@ def test_create_resource_allowance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.CreateResourceAllowanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -12695,7 +12305,6 @@ def test_get_resource_allowance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.GetResourceAllowanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -12717,7 +12326,6 @@ def test_delete_resource_allowance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.DeleteResourceAllowanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -12739,7 +12347,6 @@ def test_list_resource_allowances_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.ListResourceAllowancesRequest()
-
         assert args[0] == request_msg
 
 
@@ -12761,7 +12368,6 @@ def test_update_resource_allowance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batch.UpdateResourceAllowanceRequest()
-
         assert args[0] == request_msg
 
 

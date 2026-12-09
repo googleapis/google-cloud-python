@@ -22,12 +22,10 @@ API`_'s auth-related functionality.
 import base64
 import http.client as http_client
 import json
+import urllib.parse
+from typing import Optional
 
-from google.auth import _exponential_backoff
-from google.auth import _helpers
-from google.auth import credentials
-from google.auth import crypt
-from google.auth import exceptions
+from google.auth import _exponential_backoff, _helpers, credentials, crypt, exceptions
 from google.auth.transport import _mtls_helper
 
 IAM_RETRY_CODES = {
@@ -49,21 +47,107 @@ if (
 else:
     _IAM_DOMAIN = f"iamcredentials.{credentials.DEFAULT_UNIVERSE_DOMAIN}"
 
-# 3. Create the common base URL template
+# Create the common base URL template
 # We use double brackets {{}} so .format() can be called later for the email.
 _IAM_BASE_URL = f"https://{_IAM_DOMAIN}/v1/projects/-/serviceAccounts/{{}}"
 
-# 4. Define the endpoints as templates
+# Define the endpoints as static templates
 _IAM_ENDPOINT = _IAM_BASE_URL + ":generateAccessToken"
 _IAM_SIGN_ENDPOINT = _IAM_BASE_URL + ":signBlob"
 _IAM_SIGNJWT_ENDPOINT = _IAM_BASE_URL + ":signJwt"
 _IAM_IDTOKEN_ENDPOINT = _IAM_BASE_URL + ":generateIdToken"
 
+_IAM_ACTIONS = (
+    "generateAccessToken",
+    "generateIdToken",
+    "signBlob",
+    "signJwt",
+)
 
-# Regional Access Boundary (RAB) Lookup Endpoints
-_SERVICE_ACCOUNT_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENDPOINT = f"https://{_IAM_DOMAIN}/v1/projects/-/serviceAccounts/{{service_account_email}}/allowedLocations"
-_WORKFORCE_POOL_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENDPOINT = f"https://{_IAM_DOMAIN}/v1/locations/global/workforcePools/{{pool_id}}/allowedLocations"
-_WORKLOAD_IDENTITY_POOL_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENDPOINT = f"https://{_IAM_DOMAIN}/v1/projects/{{project_number}}/locations/global/workloadIdentityPools/{{pool_id}}/allowedLocations"
+
+def _build_iam_endpoint(
+    target_principal: str,
+    universe_domain: str,
+    iam_endpoint_override: Optional[str],
+    action: str,
+) -> str:
+    """Builds an IAM Credentials API URL, using ``iam_endpoint_override`` when set.
+
+    When ``iam_endpoint_override`` is not set, uses ``_IAM_DOMAIN`` (which
+    respects mTLS configuration) for the default universe domain and
+    ``iamcredentials.<universe_domain>`` for non-default universe domains.
+
+    Args:
+        target_principal (str): The target service account email (or ``"{}"``
+            to produce a format template).
+        universe_domain (str): The configured universe domain.
+        iam_endpoint_override (Optional[str]): Optional IAM endpoint override
+            URL (either a full IAM Credentials RPC URL such as
+            ``:generateAccessToken`` or a base origin / path prefix).
+        action (str): The IAM Credentials API RPC suffix (for example,
+            ``"generateAccessToken"``, ``"signBlob"``, ``"signJwt"``, or
+            ``"generateIdToken"``).
+
+    Returns:
+        str: The resolved IAM Credentials API endpoint URL.
+
+    Raises:
+        google.auth.exceptions.InvalidValue: If ``universe_domain`` is invalid
+            when ``iam_endpoint_override`` is unset, or if
+            ``iam_endpoint_override`` is not a valid HTTPS URL without
+            userinfo, fragments, backslashes, whitespace, or control characters.
+    """
+    if iam_endpoint_override is None or iam_endpoint_override == "":
+        _helpers.validate_universe_domain(universe_domain)
+        if universe_domain.lower() == credentials.DEFAULT_UNIVERSE_DOMAIN:
+            domain = _IAM_DOMAIN
+        else:
+            domain = f"iamcredentials.{universe_domain}"
+        return (
+            f"https://{domain}/v1/projects/-/"
+            f"serviceAccounts/{target_principal}:{action}"
+        )
+
+    if (
+        not isinstance(iam_endpoint_override, str)
+        or "#" in iam_endpoint_override
+        or "\\" in iam_endpoint_override
+        or not iam_endpoint_override.isprintable()
+        or any(ch.isspace() for ch in iam_endpoint_override)
+    ):
+        raise exceptions.InvalidValue(
+            f"Invalid iam_endpoint_override: {iam_endpoint_override}"
+        )
+
+    try:
+        parsed = urllib.parse.urlsplit(iam_endpoint_override)
+        hostname = parsed.hostname
+        _ = parsed.port
+    except ValueError as exc:
+        raise exceptions.InvalidValue(
+            f"Invalid iam_endpoint_override: {iam_endpoint_override}"
+        ) from exc
+
+    if (
+        parsed.scheme != "https"
+        or not iam_endpoint_override[len(parsed.scheme) :].startswith("://")
+        or "@" in parsed.netloc
+        or not hostname
+    ):
+        raise exceptions.InvalidValue(
+            f"Invalid iam_endpoint_override: {iam_endpoint_override}"
+        )
+
+    stripped_path = parsed.path.rstrip("/")
+    for known_action in _IAM_ACTIONS:
+        if stripped_path.endswith(f":{known_action}"):
+            path = stripped_path[: -len(known_action)] + action
+            break
+    else:
+        path = (
+            f"{stripped_path}/v1/projects/-/serviceAccounts/{target_principal}:{action}"
+        )
+    return urllib.parse.urlunsplit(parsed._replace(path=path))
 
 
 class Signer(crypt.Signer):

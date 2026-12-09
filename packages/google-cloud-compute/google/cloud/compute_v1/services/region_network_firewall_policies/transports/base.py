@@ -32,9 +32,7 @@ from google.cloud.compute_v1.types import compute
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class RegionNetworkFirewallPoliciesTransport(abc.ABC):
@@ -267,6 +265,11 @@ class RegionNetworkFirewallPoliciesTransport(abc.ABC):
                 default_timeout=600.0,
                 client_info=client_info,
             ),
+            self.patch_association: gapic_v1.method.wrap_method(
+                self.patch_association,
+                default_timeout=600.0,
+                client_info=client_info,
+            ),
             self.patch_rule: gapic_v1.method.wrap_method(
                 self.patch_rule,
                 default_timeout=600.0,
@@ -415,6 +418,15 @@ class RegionNetworkFirewallPoliciesTransport(abc.ABC):
         self,
     ) -> Callable[
         [compute.PatchRegionNetworkFirewallPolicyRequest],
+        Union[compute.Operation, Awaitable[compute.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def patch_association(
+        self,
+    ) -> Callable[
+        [compute.PatchAssociationRegionNetworkFirewallPolicyRequest],
         Union[compute.Operation, Awaitable[compute.Operation]],
     ]:
         raise NotImplementedError()

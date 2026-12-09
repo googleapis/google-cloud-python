@@ -24,6 +24,11 @@ from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1, operations_v1
 from google.api_core import retry as retries
 from google.auth import credentials as ga_credentials  # type: ignore
+from google.cloud.location import locations_pb2  # type: ignore
+from google.iam.v1 import (
+    iam_policy_pb2,  # type: ignore
+    policy_pb2,  # type: ignore
+)
 from google.longrunning import operations_pb2  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
@@ -33,9 +38,7 @@ from google.cloud.devtools.cloudbuild_v1.types import cloudbuild
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class CloudBuildTransport(abc.ABC):
@@ -254,8 +257,88 @@ class CloudBuildTransport(abc.ABC):
                 default_timeout=600.0,
                 client_info=client_info,
             ),
+            self.receive_git_hub_dot_com_webhook: gapic_v1.method.wrap_method(
+                self.receive_git_hub_dot_com_webhook,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.receive_regional_webhook: gapic_v1.method.wrap_method(
+                self.receive_regional_webhook,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.receive_webhook: gapic_v1.method.wrap_method(
+                self.receive_webhook,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.receive_trigger_webhook: gapic_v1.method.wrap_method(
                 self.receive_trigger_webhook,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.create_bitbucket_server_config: gapic_v1.method.wrap_method(
+                self.create_bitbucket_server_config,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_bitbucket_server_config: gapic_v1.method.wrap_method(
+                self.update_bitbucket_server_config,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_bitbucket_server_config: gapic_v1.method.wrap_method(
+                self.get_bitbucket_server_config,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_bitbucket_server_configs: gapic_v1.method.wrap_method(
+                self.list_bitbucket_server_configs,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_bitbucket_server_config: gapic_v1.method.wrap_method(
+                self.delete_bitbucket_server_config,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_bitbucket_server_repositories: gapic_v1.method.wrap_method(
+                self.list_bitbucket_server_repositories,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.remove_bitbucket_server_connected_repository: gapic_v1.method.wrap_method(
+                self.remove_bitbucket_server_connected_repository,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.batch_create_bitbucket_server_connected_repositories: gapic_v1.method.wrap_method(
+                self.batch_create_bitbucket_server_connected_repositories,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.create_git_hub_enterprise_config: gapic_v1.method.wrap_method(
+                self.create_git_hub_enterprise_config,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_git_hub_enterprise_config: gapic_v1.method.wrap_method(
+                self.update_git_hub_enterprise_config,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_git_hub_enterprise_config: gapic_v1.method.wrap_method(
+                self.get_git_hub_enterprise_config,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_git_hub_enterprise_configs: gapic_v1.method.wrap_method(
+                self.list_git_hub_enterprise_configs,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_git_hub_enterprise_config: gapic_v1.method.wrap_method(
+                self.delete_git_hub_enterprise_config,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -306,6 +389,16 @@ class CloudBuildTransport(abc.ABC):
             ),
             self.get_default_service_account: gapic_v1.method.wrap_method(
                 self.get_default_service_account,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.cancel_operation: gapic_v1.method.wrap_method(
+                self.cancel_operation,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_operation: gapic_v1.method.wrap_method(
+                self.get_operation,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -437,6 +530,31 @@ class CloudBuildTransport(abc.ABC):
         raise NotImplementedError()
 
     @property
+    def receive_git_hub_dot_com_webhook(
+        self,
+    ) -> Callable[
+        [cloudbuild.WebhookRequest], Union[empty_pb2.Empty, Awaitable[empty_pb2.Empty]]
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def receive_regional_webhook(
+        self,
+    ) -> Callable[
+        [cloudbuild.RegionalWebhookRequest],
+        Union[empty_pb2.Empty, Awaitable[empty_pb2.Empty]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def receive_webhook(
+        self,
+    ) -> Callable[
+        [cloudbuild.WebhookRequest], Union[empty_pb2.Empty, Awaitable[empty_pb2.Empty]]
+    ]:
+        raise NotImplementedError()
+
+    @property
     def receive_trigger_webhook(
         self,
     ) -> Callable[
@@ -445,6 +563,138 @@ class CloudBuildTransport(abc.ABC):
             cloudbuild.ReceiveTriggerWebhookResponse,
             Awaitable[cloudbuild.ReceiveTriggerWebhookResponse],
         ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def create_bitbucket_server_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.CreateBitbucketServerConfigRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_bitbucket_server_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.UpdateBitbucketServerConfigRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_bitbucket_server_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.GetBitbucketServerConfigRequest],
+        Union[
+            cloudbuild.BitbucketServerConfig,
+            Awaitable[cloudbuild.BitbucketServerConfig],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_bitbucket_server_configs(
+        self,
+    ) -> Callable[
+        [cloudbuild.ListBitbucketServerConfigsRequest],
+        Union[
+            cloudbuild.ListBitbucketServerConfigsResponse,
+            Awaitable[cloudbuild.ListBitbucketServerConfigsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def delete_bitbucket_server_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.DeleteBitbucketServerConfigRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_bitbucket_server_repositories(
+        self,
+    ) -> Callable[
+        [cloudbuild.ListBitbucketServerRepositoriesRequest],
+        Union[
+            cloudbuild.ListBitbucketServerRepositoriesResponse,
+            Awaitable[cloudbuild.ListBitbucketServerRepositoriesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def remove_bitbucket_server_connected_repository(
+        self,
+    ) -> Callable[
+        [cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest],
+        Union[empty_pb2.Empty, Awaitable[empty_pb2.Empty]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def batch_create_bitbucket_server_connected_repositories(
+        self,
+    ) -> Callable[
+        [cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def create_git_hub_enterprise_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.CreateGitHubEnterpriseConfigRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_git_hub_enterprise_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.UpdateGitHubEnterpriseConfigRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_git_hub_enterprise_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.GetGitHubEnterpriseConfigRequest],
+        Union[
+            cloudbuild.GitHubEnterpriseConfig,
+            Awaitable[cloudbuild.GitHubEnterpriseConfig],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_git_hub_enterprise_configs(
+        self,
+    ) -> Callable[
+        [cloudbuild.ListGithubEnterpriseConfigsRequest],
+        Union[
+            cloudbuild.ListGithubEnterpriseConfigsResponse,
+            Awaitable[cloudbuild.ListGithubEnterpriseConfigsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def delete_git_hub_enterprise_config(
+        self,
+    ) -> Callable[
+        [cloudbuild.DeleteGitHubEnterpriseConfigRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
     ]:
         raise NotImplementedError()
 
@@ -505,6 +755,24 @@ class CloudBuildTransport(abc.ABC):
             cloudbuild.DefaultServiceAccount,
             Awaitable[cloudbuild.DefaultServiceAccount],
         ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_operation(
+        self,
+    ) -> Callable[
+        [operations_pb2.GetOperationRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def cancel_operation(
+        self,
+    ) -> Callable[
+        [operations_pb2.CancelOperationRequest],
+        None,
     ]:
         raise NotImplementedError()
 

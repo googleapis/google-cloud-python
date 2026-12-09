@@ -41,7 +41,7 @@ async def sample_ingest_audience_members():
     # Initialize request argument(s)
     destinations = datamanager_v1.Destination()
     destinations.operating_account.account_id = "account_id_value"
-    destinations.product_destination_id = "product_destination_id_value"
+    destinations.operating_account.account_type = "GOOGLE_AD_MANAGER"
 
     audience_members = datamanager_v1.AudienceMember()
     audience_members.user_data.user_identifiers.email_address = "email_address_value"

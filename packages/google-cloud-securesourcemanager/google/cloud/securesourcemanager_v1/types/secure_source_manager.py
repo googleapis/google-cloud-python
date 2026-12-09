@@ -33,6 +33,7 @@ __protobuf__ = proto.module(
         "Issue",
         "IssueComment",
         "PullRequestComment",
+        "Ref",
         "ListInstancesRequest",
         "ListInstancesResponse",
         "GetInstanceRequest",
@@ -80,6 +81,8 @@ __protobuf__ = proto.module(
         "FetchTreeResponse",
         "FetchBlobRequest",
         "FetchBlobResponse",
+        "FetchRefsRequest",
+        "FetchRefsResponse",
         "ListPullRequestCommentsRequest",
         "ListPullRequestCommentsResponse",
         "CreatePullRequestCommentRequest",
@@ -150,6 +153,10 @@ class Instance(proto.Message):
             Identity Federation to support third party
             identity provider. If unset, defaults to the
             Google OIDC IdP.
+        satisfies_pzi (bool):
+            Output only. Reserved for future use.
+        satisfies_pzs (bool):
+            Output only. Reserved for future use.
     """
 
     class State(proto.Enum):
@@ -386,6 +393,14 @@ class Instance(proto.Message):
             message=WorkforceIdentityFederationConfig,
         )
     )
+    satisfies_pzi: bool = proto.Field(
+        proto.BOOL,
+        number=18,
+    )
+    satisfies_pzs: bool = proto.Field(
+        proto.BOOL,
+        number=19,
+    )
 
 
 class Repository(proto.Message):
@@ -425,6 +440,12 @@ class Repository(proto.Message):
         initial_config (google.cloud.securesourcemanager_v1.types.Repository.InitialConfig):
             Input only. Initial configurations for the
             repository.
+        service_account (str):
+            Optional. Repository level service account
+            (BYOSA).
+        scan_config (google.cloud.securesourcemanager_v1.types.Repository.ScanConfig):
+            Optional. Provides configuration for
+            scanning.
     """
 
     class URIs(proto.Message):
@@ -684,6 +705,65 @@ class Repository(proto.Message):
             number=4,
         )
 
+    class ScanConfig(proto.Message):
+        r"""Configuration for scanning.
+
+        Attributes:
+            secret_scan_config (google.cloud.securesourcemanager_v1.types.Repository.ScanConfig.SecretScanConfig):
+                Optional. Configuration for secret scanning.
+            vulnerability_scan_config (google.cloud.securesourcemanager_v1.types.Repository.ScanConfig.VulnerabilityScanConfig):
+                Optional. Configuration for vulnerability
+                scanning.
+        """
+
+        class SecretScanConfig(proto.Message):
+            r"""Configuration for secret scanning.
+
+            Attributes:
+                enabled (bool):
+                    Optional. Enables secret scanning for the
+                    repository.
+                inspect_template (str):
+                    Optional. The DLP inspect template to use for
+                    secret scanning.
+            """
+
+            enabled: bool = proto.Field(
+                proto.BOOL,
+                number=1,
+            )
+            inspect_template: str = proto.Field(
+                proto.STRING,
+                number=2,
+            )
+
+        class VulnerabilityScanConfig(proto.Message):
+            r"""Configuration for vulnerability scanning.
+
+            Attributes:
+                enabled (bool):
+                    Optional. Enables vulnerability scanning for
+                    the repository.
+            """
+
+            enabled: bool = proto.Field(
+                proto.BOOL,
+                number=1,
+            )
+
+        secret_scan_config: "Repository.ScanConfig.SecretScanConfig" = proto.Field(
+            proto.MESSAGE,
+            number=1,
+            message="Repository.ScanConfig.SecretScanConfig",
+        )
+        vulnerability_scan_config: "Repository.ScanConfig.VulnerabilityScanConfig" = (
+            proto.Field(
+                proto.MESSAGE,
+                number=2,
+                message="Repository.ScanConfig.VulnerabilityScanConfig",
+            )
+        )
+
     name: str = proto.Field(
         proto.STRING,
         number=1,
@@ -724,6 +804,15 @@ class Repository(proto.Message):
         number=10,
         message=InitialConfig,
     )
+    service_account: str = proto.Field(
+        proto.STRING,
+        number=11,
+    )
+    scan_config: ScanConfig = proto.Field(
+        proto.MESSAGE,
+        number=13,
+        message=ScanConfig,
+    )
 
 
 class Hook(proto.Message):
@@ -753,6 +842,10 @@ class Hook(proto.Message):
         sensitive_query_string (str):
             Optional. The sensitive query string to be
             appended to the target URI.
+        service_account_auth (bool):
+            Optional. Determines if the hook uses the
+            Repository Service Account to generate an OIDC
+            ID Token for webhook authentication.
     """
 
     class HookEventType(proto.Enum):
@@ -767,11 +860,15 @@ class Hook(proto.Message):
             PULL_REQUEST (2):
                 Pull request events are triggered when a pull
                 request is opened, closed, reopened, or edited.
+            PULL_REQUEST_COMMENT (3):
+                Triggers when a general comment is added,
+                edited, or deleted on a pull request.
         """
 
         UNSPECIFIED = 0
         PUSH = 1
         PULL_REQUEST = 2
+        PULL_REQUEST_COMMENT = 3
 
     class PushOption(proto.Message):
         r"""
@@ -828,6 +925,10 @@ class Hook(proto.Message):
     sensitive_query_string: str = proto.Field(
         proto.STRING,
         number=10,
+    )
+    service_account_auth: bool = proto.Field(
+        proto.BOOL,
+        number=11,
     )
 
 
@@ -1459,6 +1560,52 @@ class PullRequestComment(proto.Message):
         number=6,
         oneof="comment_detail",
         message=Code,
+    )
+
+
+class Ref(proto.Message):
+    r"""Ref represents a git reference within a repository.
+
+    Attributes:
+        name (str):
+            Identifier. Name of the git reference (e.g.,
+            'refs/heads/foo' or 'refs/tags/v1.0').
+        target (str):
+            Output only. The target of the reference,
+            which is a commit SHA.
+        type_ (google.cloud.securesourcemanager_v1.types.Ref.RefType):
+            Output only. The type of the reference.
+    """
+
+    class RefType(proto.Enum):
+        r"""The derived type of the reference (e.g., branch or tag) from
+        the name.
+
+        Values:
+            REF_TYPE_UNSPECIFIED (0):
+                Unspecified ref type.
+            REF_TYPE_BRANCH (1):
+                Represents a branch.
+            REF_TYPE_TAG (2):
+                Represents a tag.
+        """
+
+        REF_TYPE_UNSPECIFIED = 0
+        REF_TYPE_BRANCH = 1
+        REF_TYPE_TAG = 2
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    target: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    type_: RefType = proto.Field(
+        proto.ENUM,
+        number=3,
+        enum=RefType,
     )
 
 
@@ -2817,6 +2964,74 @@ class FetchBlobResponse(proto.Message):
         number=1,
     )
     content: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
+class FetchRefsRequest(proto.Message):
+    r"""Request message for fetching git references from a
+    repository.
+
+    Attributes:
+        repository (str):
+            Required. The format is
+            ``projects/{project_number}/locations/{location_id}/repositories/{repository_id}``.
+            Specifies the repository to fetch the references from.
+        type_ (google.cloud.securesourcemanager_v1.types.Ref.RefType):
+            Optional. The type of reference to fetch (eg.
+            branch, tag). By default, all references are
+            returned.
+        page_size (int):
+            Optional. Requested page size. If
+            unspecified, a default size of 30 will be used.
+            The maximum value is 100; values above 100 will
+            be coerced to 100.
+        page_token (str):
+            Optional. A token identifying a page of
+            results the server should return.
+    """
+
+    repository: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    type_: "Ref.RefType" = proto.Field(
+        proto.ENUM,
+        number=2,
+        enum="Ref.RefType",
+    )
+    page_size: int = proto.Field(
+        proto.INT32,
+        number=3,
+    )
+    page_token: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+
+
+class FetchRefsResponse(proto.Message):
+    r"""Response message containing a list of git references.
+
+    Attributes:
+        refs (MutableSequence[google.cloud.securesourcemanager_v1.types.Ref]):
+            The list of git references.
+        next_page_token (str):
+            A token identifying a page of results the
+            server should return.
+    """
+
+    @property
+    def raw_page(self):
+        return self
+
+    refs: MutableSequence["Ref"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=1,
+        message="Ref",
+    )
+    next_page_token: str = proto.Field(
         proto.STRING,
         number=2,
     )

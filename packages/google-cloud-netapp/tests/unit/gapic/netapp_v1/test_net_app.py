@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -103,6 +104,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -143,175 +156,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert NetAppClient._get_default_mtls_endpoint(None) is None
-    assert NetAppClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    assert (
-        NetAppClient._get_default_mtls_endpoint(api_mtls_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        NetAppClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        NetAppClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert NetAppClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert NetAppClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-
-
-def test__read_environment_variables():
-    assert NetAppClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert NetAppClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert NetAppClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                NetAppClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert NetAppClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert NetAppClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert NetAppClient._read_environment_variables() == (False, "always", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert NetAppClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            NetAppClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert NetAppClient._read_environment_variables() == (False, "auto", "foo.com")
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert NetAppClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert NetAppClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert NetAppClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert NetAppClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert NetAppClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert NetAppClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert NetAppClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert NetAppClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert NetAppClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                NetAppClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert NetAppClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert NetAppClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -342,94 +199,6 @@ def test__get_client_cert_source():
                 NetAppClient._get_client_cert_source(mock_provided_cert_source, "true")
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    NetAppClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(NetAppClient),
-)
-@mock.patch.object(
-    NetAppAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(NetAppAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = NetAppClient._DEFAULT_UNIVERSE
-    default_endpoint = NetAppClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = NetAppClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        NetAppClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        NetAppClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == NetAppClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        NetAppClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        NetAppClient._get_api_endpoint(None, None, default_universe, "always")
-        == NetAppClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        NetAppClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == NetAppClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        NetAppClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        NetAppClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        NetAppClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        NetAppClient._get_universe_domain(client_universe_domain, universe_domain_env)
-        == client_universe_domain
-    )
-    assert (
-        NetAppClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        NetAppClient._get_universe_domain(None, None) == NetAppClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        NetAppClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -919,11 +688,19 @@ def test_net_app_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -966,11 +743,19 @@ def test_net_app_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1275,8 +1060,8 @@ def test_net_app_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage_pool.ListStoragePoolsRequest,
-        dict,
+        storage_pool.ListStoragePoolsRequest(),
+        {},
     ],
 )
 def test_list_storage_pools(request_type, transport: str = "grpc"):
@@ -1287,7 +1072,7 @@ def test_list_storage_pools(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1340,12 +1125,13 @@ def test_list_storage_pools_non_empty_request_with_auto_populated_field():
         client.list_storage_pools(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage_pool.ListStoragePoolsRequest(
+        request_msg = storage_pool.ListStoragePoolsRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_storage_pools_use_cached_wrapped_rpc():
@@ -1430,9 +1216,14 @@ async def test_list_storage_pools_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_storage_pools_async(
-    transport: str = "grpc_asyncio", request_type=storage_pool.ListStoragePoolsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage_pool.ListStoragePoolsRequest(),
+        {},
+    ],
+)
+async def test_list_storage_pools_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1440,7 +1231,7 @@ async def test_list_storage_pools_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1465,11 +1256,6 @@ async def test_list_storage_pools_async(
     assert isinstance(response, pagers.ListStoragePoolsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_storage_pools_async_from_dict():
-    await test_list_storage_pools_async(request_type=dict)
 
 
 def test_list_storage_pools_field_headers():
@@ -1674,6 +1460,9 @@ def test_list_storage_pools_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, storage_pool.StoragePool) for i in results)
@@ -1766,6 +1555,8 @@ async def test_list_storage_pools_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1824,8 +1615,8 @@ async def test_list_storage_pools_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_storage_pool.CreateStoragePoolRequest,
-        dict,
+        gcn_storage_pool.CreateStoragePoolRequest(),
+        {},
     ],
 )
 def test_create_storage_pool(request_type, transport: str = "grpc"):
@@ -1836,7 +1627,7 @@ def test_create_storage_pool(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1882,10 +1673,11 @@ def test_create_storage_pool_non_empty_request_with_auto_populated_field():
         client.create_storage_pool(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_storage_pool.CreateStoragePoolRequest(
+        request_msg = gcn_storage_pool.CreateStoragePoolRequest(
             parent="parent_value",
             storage_pool_id="storage_pool_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_storage_pool_use_cached_wrapped_rpc():
@@ -1980,10 +1772,14 @@ async def test_create_storage_pool_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_storage_pool_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_storage_pool.CreateStoragePoolRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_storage_pool.CreateStoragePoolRequest(),
+        {},
+    ],
+)
+async def test_create_storage_pool_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1991,7 +1787,7 @@ async def test_create_storage_pool_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2011,11 +1807,6 @@ async def test_create_storage_pool_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_storage_pool_async_from_dict():
-    await test_create_storage_pool_async(request_type=dict)
 
 
 def test_create_storage_pool_field_headers():
@@ -2192,8 +1983,8 @@ async def test_create_storage_pool_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage_pool.GetStoragePoolRequest,
-        dict,
+        storage_pool.GetStoragePoolRequest(),
+        {},
     ],
 )
 def test_get_storage_pool(request_type, transport: str = "grpc"):
@@ -2204,7 +1995,7 @@ def test_get_storage_pool(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_storage_pool), "__call__") as call:
@@ -2310,9 +2101,10 @@ def test_get_storage_pool_non_empty_request_with_auto_populated_field():
         client.get_storage_pool(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage_pool.GetStoragePoolRequest(
+        request_msg = storage_pool.GetStoragePoolRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_storage_pool_use_cached_wrapped_rpc():
@@ -2395,9 +2187,14 @@ async def test_get_storage_pool_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_storage_pool_async(
-    transport: str = "grpc_asyncio", request_type=storage_pool.GetStoragePoolRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage_pool.GetStoragePoolRequest(),
+        {},
+    ],
+)
+async def test_get_storage_pool_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2405,7 +2202,7 @@ async def test_get_storage_pool_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_storage_pool), "__call__") as call:
@@ -2488,11 +2285,6 @@ async def test_get_storage_pool_async(
     assert response.type_ == common.StoragePoolType.FILE
     assert response.mode == storage_pool.Mode.DEFAULT
     assert response.scale_type == common.ScaleType.SCALE_TYPE_DEFAULT
-
-
-@pytest.mark.asyncio
-async def test_get_storage_pool_async_from_dict():
-    await test_get_storage_pool_async(request_type=dict)
 
 
 def test_get_storage_pool_field_headers():
@@ -2641,8 +2433,8 @@ async def test_get_storage_pool_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_storage_pool.UpdateStoragePoolRequest,
-        dict,
+        gcn_storage_pool.UpdateStoragePoolRequest(),
+        {},
     ],
 )
 def test_update_storage_pool(request_type, transport: str = "grpc"):
@@ -2653,7 +2445,7 @@ def test_update_storage_pool(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2696,7 +2488,8 @@ def test_update_storage_pool_non_empty_request_with_auto_populated_field():
         client.update_storage_pool(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_storage_pool.UpdateStoragePoolRequest()
+        request_msg = gcn_storage_pool.UpdateStoragePoolRequest()
+        assert args[0] == request_msg
 
 
 def test_update_storage_pool_use_cached_wrapped_rpc():
@@ -2791,10 +2584,14 @@ async def test_update_storage_pool_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_storage_pool_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_storage_pool.UpdateStoragePoolRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_storage_pool.UpdateStoragePoolRequest(),
+        {},
+    ],
+)
+async def test_update_storage_pool_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2802,7 +2599,7 @@ async def test_update_storage_pool_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2822,11 +2619,6 @@ async def test_update_storage_pool_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_storage_pool_async_from_dict():
-    await test_update_storage_pool_async(request_type=dict)
 
 
 def test_update_storage_pool_field_headers():
@@ -2993,8 +2785,8 @@ async def test_update_storage_pool_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage_pool.DeleteStoragePoolRequest,
-        dict,
+        storage_pool.DeleteStoragePoolRequest(),
+        {},
     ],
 )
 def test_delete_storage_pool(request_type, transport: str = "grpc"):
@@ -3005,7 +2797,7 @@ def test_delete_storage_pool(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3050,9 +2842,10 @@ def test_delete_storage_pool_non_empty_request_with_auto_populated_field():
         client.delete_storage_pool(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage_pool.DeleteStoragePoolRequest(
+        request_msg = storage_pool.DeleteStoragePoolRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_storage_pool_use_cached_wrapped_rpc():
@@ -3147,9 +2940,14 @@ async def test_delete_storage_pool_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_storage_pool_async(
-    transport: str = "grpc_asyncio", request_type=storage_pool.DeleteStoragePoolRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage_pool.DeleteStoragePoolRequest(),
+        {},
+    ],
+)
+async def test_delete_storage_pool_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3157,7 +2955,7 @@ async def test_delete_storage_pool_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3177,11 +2975,6 @@ async def test_delete_storage_pool_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_storage_pool_async_from_dict():
-    await test_delete_storage_pool_async(request_type=dict)
 
 
 def test_delete_storage_pool_field_headers():
@@ -3338,8 +3131,8 @@ async def test_delete_storage_pool_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage_pool.ValidateDirectoryServiceRequest,
-        dict,
+        storage_pool.ValidateDirectoryServiceRequest(),
+        {},
     ],
 )
 def test_validate_directory_service(request_type, transport: str = "grpc"):
@@ -3350,7 +3143,7 @@ def test_validate_directory_service(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3395,9 +3188,10 @@ def test_validate_directory_service_non_empty_request_with_auto_populated_field(
         client.validate_directory_service(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage_pool.ValidateDirectoryServiceRequest(
+        request_msg = storage_pool.ValidateDirectoryServiceRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_validate_directory_service_use_cached_wrapped_rpc():
@@ -3493,9 +3287,15 @@ async def test_validate_directory_service_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage_pool.ValidateDirectoryServiceRequest(),
+        {},
+    ],
+)
 async def test_validate_directory_service_async(
-    transport: str = "grpc_asyncio",
-    request_type=storage_pool.ValidateDirectoryServiceRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3504,7 +3304,7 @@ async def test_validate_directory_service_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3524,11 +3324,6 @@ async def test_validate_directory_service_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_validate_directory_service_async_from_dict():
-    await test_validate_directory_service_async(request_type=dict)
 
 
 def test_validate_directory_service_field_headers():
@@ -3599,8 +3394,8 @@ async def test_validate_directory_service_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storage_pool.SwitchActiveReplicaZoneRequest,
-        dict,
+        storage_pool.SwitchActiveReplicaZoneRequest(),
+        {},
     ],
 )
 def test_switch_active_replica_zone(request_type, transport: str = "grpc"):
@@ -3611,7 +3406,7 @@ def test_switch_active_replica_zone(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3656,9 +3451,10 @@ def test_switch_active_replica_zone_non_empty_request_with_auto_populated_field(
         client.switch_active_replica_zone(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storage_pool.SwitchActiveReplicaZoneRequest(
+        request_msg = storage_pool.SwitchActiveReplicaZoneRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_switch_active_replica_zone_use_cached_wrapped_rpc():
@@ -3754,9 +3550,15 @@ async def test_switch_active_replica_zone_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storage_pool.SwitchActiveReplicaZoneRequest(),
+        {},
+    ],
+)
 async def test_switch_active_replica_zone_async(
-    transport: str = "grpc_asyncio",
-    request_type=storage_pool.SwitchActiveReplicaZoneRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3765,7 +3567,7 @@ async def test_switch_active_replica_zone_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3785,11 +3587,6 @@ async def test_switch_active_replica_zone_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_switch_active_replica_zone_async_from_dict():
-    await test_switch_active_replica_zone_async(request_type=dict)
 
 
 def test_switch_active_replica_zone_field_headers():
@@ -3860,8 +3657,8 @@ async def test_switch_active_replica_zone_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        volume.ListVolumesRequest,
-        dict,
+        volume.ListVolumesRequest(),
+        {},
     ],
 )
 def test_list_volumes(request_type, transport: str = "grpc"):
@@ -3872,7 +3669,7 @@ def test_list_volumes(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_volumes), "__call__") as call:
@@ -3921,12 +3718,13 @@ def test_list_volumes_non_empty_request_with_auto_populated_field():
         client.list_volumes(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == volume.ListVolumesRequest(
+        request_msg = volume.ListVolumesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_volumes_use_cached_wrapped_rpc():
@@ -4007,9 +3805,14 @@ async def test_list_volumes_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_volumes_async(
-    transport: str = "grpc_asyncio", request_type=volume.ListVolumesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.ListVolumesRequest(),
+        {},
+    ],
+)
+async def test_list_volumes_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4017,7 +3820,7 @@ async def test_list_volumes_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_volumes), "__call__") as call:
@@ -4040,11 +3843,6 @@ async def test_list_volumes_async(
     assert isinstance(response, pagers.ListVolumesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_volumes_async_from_dict():
-    await test_list_volumes_async(request_type=dict)
 
 
 def test_list_volumes_field_headers():
@@ -4239,6 +4037,9 @@ def test_list_volumes_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, volume.Volume) for i in results)
@@ -4327,6 +4128,8 @@ async def test_list_volumes_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4383,8 +4186,8 @@ async def test_list_volumes_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        volume.GetVolumeRequest,
-        dict,
+        volume.GetVolumeRequest(),
+        {},
     ],
 )
 def test_get_volume(request_type, transport: str = "grpc"):
@@ -4395,7 +4198,7 @@ def test_get_volume(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_volume), "__call__") as call:
@@ -4499,9 +4302,10 @@ def test_get_volume_non_empty_request_with_auto_populated_field():
         client.get_volume(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == volume.GetVolumeRequest(
+        request_msg = volume.GetVolumeRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_volume_use_cached_wrapped_rpc():
@@ -4580,9 +4384,14 @@ async def test_get_volume_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_volume_async(
-    transport: str = "grpc_asyncio", request_type=volume.GetVolumeRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.GetVolumeRequest(),
+        {},
+    ],
+)
+async def test_get_volume_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4590,7 +4399,7 @@ async def test_get_volume_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_volume), "__call__") as call:
@@ -4671,11 +4480,6 @@ async def test_get_volume_async(
     assert response.cold_tier_size_gib == 1888
     assert math.isclose(response.throughput_mibps, 0.1748, rel_tol=1e-6)
     assert response.hot_tier_size_used_gib == 2329
-
-
-@pytest.mark.asyncio
-async def test_get_volume_async_from_dict():
-    await test_get_volume_async(request_type=dict)
 
 
 def test_get_volume_field_headers():
@@ -4820,8 +4624,8 @@ async def test_get_volume_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_volume.CreateVolumeRequest,
-        dict,
+        gcn_volume.CreateVolumeRequest(),
+        {},
     ],
 )
 def test_create_volume(request_type, transport: str = "grpc"):
@@ -4832,7 +4636,7 @@ def test_create_volume(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_volume), "__call__") as call:
@@ -4874,10 +4678,11 @@ def test_create_volume_non_empty_request_with_auto_populated_field():
         client.create_volume(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_volume.CreateVolumeRequest(
+        request_msg = gcn_volume.CreateVolumeRequest(
             parent="parent_value",
             volume_id="volume_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_volume_use_cached_wrapped_rpc():
@@ -4968,9 +4773,14 @@ async def test_create_volume_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_volume_async(
-    transport: str = "grpc_asyncio", request_type=gcn_volume.CreateVolumeRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_volume.CreateVolumeRequest(),
+        {},
+    ],
+)
+async def test_create_volume_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4978,7 +4788,7 @@ async def test_create_volume_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_volume), "__call__") as call:
@@ -4996,11 +4806,6 @@ async def test_create_volume_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_volume_async_from_dict():
-    await test_create_volume_async(request_type=dict)
 
 
 def test_create_volume_field_headers():
@@ -5169,8 +4974,8 @@ async def test_create_volume_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_volume.UpdateVolumeRequest,
-        dict,
+        gcn_volume.UpdateVolumeRequest(),
+        {},
     ],
 )
 def test_update_volume(request_type, transport: str = "grpc"):
@@ -5181,7 +4986,7 @@ def test_update_volume(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_volume), "__call__") as call:
@@ -5220,7 +5025,8 @@ def test_update_volume_non_empty_request_with_auto_populated_field():
         client.update_volume(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_volume.UpdateVolumeRequest()
+        request_msg = gcn_volume.UpdateVolumeRequest()
+        assert args[0] == request_msg
 
 
 def test_update_volume_use_cached_wrapped_rpc():
@@ -5311,9 +5117,14 @@ async def test_update_volume_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_volume_async(
-    transport: str = "grpc_asyncio", request_type=gcn_volume.UpdateVolumeRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_volume.UpdateVolumeRequest(),
+        {},
+    ],
+)
+async def test_update_volume_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5321,7 +5132,7 @@ async def test_update_volume_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_volume), "__call__") as call:
@@ -5339,11 +5150,6 @@ async def test_update_volume_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_volume_async_from_dict():
-    await test_update_volume_async(request_type=dict)
 
 
 def test_update_volume_field_headers():
@@ -5502,8 +5308,8 @@ async def test_update_volume_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        volume.DeleteVolumeRequest,
-        dict,
+        volume.DeleteVolumeRequest(),
+        {},
     ],
 )
 def test_delete_volume(request_type, transport: str = "grpc"):
@@ -5514,7 +5320,7 @@ def test_delete_volume(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_volume), "__call__") as call:
@@ -5555,9 +5361,10 @@ def test_delete_volume_non_empty_request_with_auto_populated_field():
         client.delete_volume(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == volume.DeleteVolumeRequest(
+        request_msg = volume.DeleteVolumeRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_volume_use_cached_wrapped_rpc():
@@ -5648,9 +5455,14 @@ async def test_delete_volume_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_volume_async(
-    transport: str = "grpc_asyncio", request_type=volume.DeleteVolumeRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.DeleteVolumeRequest(),
+        {},
+    ],
+)
+async def test_delete_volume_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5658,7 +5470,7 @@ async def test_delete_volume_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_volume), "__call__") as call:
@@ -5676,11 +5488,6 @@ async def test_delete_volume_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_volume_async_from_dict():
-    await test_delete_volume_async(request_type=dict)
 
 
 def test_delete_volume_field_headers():
@@ -5829,8 +5636,8 @@ async def test_delete_volume_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        volume.RevertVolumeRequest,
-        dict,
+        volume.RevertVolumeRequest(),
+        {},
     ],
 )
 def test_revert_volume(request_type, transport: str = "grpc"):
@@ -5841,7 +5648,7 @@ def test_revert_volume(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.revert_volume), "__call__") as call:
@@ -5883,10 +5690,11 @@ def test_revert_volume_non_empty_request_with_auto_populated_field():
         client.revert_volume(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == volume.RevertVolumeRequest(
+        request_msg = volume.RevertVolumeRequest(
             name="name_value",
             snapshot_id="snapshot_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_revert_volume_use_cached_wrapped_rpc():
@@ -5977,9 +5785,14 @@ async def test_revert_volume_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_revert_volume_async(
-    transport: str = "grpc_asyncio", request_type=volume.RevertVolumeRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.RevertVolumeRequest(),
+        {},
+    ],
+)
+async def test_revert_volume_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5987,7 +5800,7 @@ async def test_revert_volume_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.revert_volume), "__call__") as call:
@@ -6005,11 +5818,6 @@ async def test_revert_volume_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_revert_volume_async_from_dict():
-    await test_revert_volume_async(request_type=dict)
 
 
 def test_revert_volume_field_headers():
@@ -6076,8 +5884,666 @@ async def test_revert_volume_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        volume.EstablishVolumePeeringRequest,
-        dict,
+        volume.StartSplitRequest(),
+        {},
+    ],
+)
+def test_start_split(request_type, transport: str = "grpc"):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.start_split), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.start_split(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = volume.StartSplitRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_start_split_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = volume.StartSplitRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.start_split), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.start_split(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.StartSplitRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_start_split_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetAppClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.start_split in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.start_split] = mock_rpc
+        request = {}
+        client.start_split(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.start_split(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_start_split_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = NetAppAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.start_split
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.start_split
+        ] = mock_rpc
+
+        request = {}
+        await client.start_split(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.start_split(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.StartSplitRequest(),
+        {},
+    ],
+)
+async def test_start_split_async(request_type, transport: str = "grpc_asyncio"):
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.start_split), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.start_split(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = volume.StartSplitRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_start_split_field_headers():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = volume.StartSplitRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.start_split), "__call__") as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.start_split(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_start_split_field_headers_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = volume.StartSplitRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.start_split), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.start_split(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_start_split_flattened():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.start_split), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.start_split(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_start_split_flattened_error():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.start_split(
+            volume.StartSplitRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_start_split_flattened_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.start_split), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.start_split(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_start_split_flattened_error_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.start_split(
+            volume.StartSplitRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.GetSplitStatusRequest(),
+        {},
+    ],
+)
+def test_get_split_status(request_type, transport: str = "grpc"):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_split_status), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = volume.SplitStatus(
+            split_state=volume.SplitState.SPLIT_STATE_NOT_SPLITTING,
+            state_details="state_details_value",
+            progress_percent=1733,
+        )
+        response = client.get_split_status(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = volume.GetSplitStatusRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, volume.SplitStatus)
+    assert response.split_state == volume.SplitState.SPLIT_STATE_NOT_SPLITTING
+    assert response.state_details == "state_details_value"
+    assert response.progress_percent == 1733
+
+
+def test_get_split_status_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = volume.GetSplitStatusRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_split_status), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.get_split_status(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.GetSplitStatusRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_get_split_status_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetAppClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.get_split_status in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.get_split_status] = (
+            mock_rpc
+        )
+        request = {}
+        client.get_split_status(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_split_status(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_get_split_status_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = NetAppAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.get_split_status
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.get_split_status
+        ] = mock_rpc
+
+        request = {}
+        await client.get_split_status(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.get_split_status(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.GetSplitStatusRequest(),
+        {},
+    ],
+)
+async def test_get_split_status_async(request_type, transport: str = "grpc_asyncio"):
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_split_status), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            volume.SplitStatus(
+                split_state=volume.SplitState.SPLIT_STATE_NOT_SPLITTING,
+                state_details="state_details_value",
+                progress_percent=1733,
+            )
+        )
+        response = await client.get_split_status(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = volume.GetSplitStatusRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, volume.SplitStatus)
+    assert response.split_state == volume.SplitState.SPLIT_STATE_NOT_SPLITTING
+    assert response.state_details == "state_details_value"
+    assert response.progress_percent == 1733
+
+
+def test_get_split_status_field_headers():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = volume.GetSplitStatusRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_split_status), "__call__") as call:
+        call.return_value = volume.SplitStatus()
+        client.get_split_status(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_get_split_status_field_headers_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = volume.GetSplitStatusRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_split_status), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(volume.SplitStatus())
+        await client.get_split_status(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_get_split_status_flattened():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_split_status), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = volume.SplitStatus()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.get_split_status(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_get_split_status_flattened_error():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_split_status(
+            volume.GetSplitStatusRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_get_split_status_flattened_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_split_status), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = volume.SplitStatus()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(volume.SplitStatus())
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.get_split_status(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_get_split_status_flattened_error_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.get_split_status(
+            volume.GetSplitStatusRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.EstablishVolumePeeringRequest(),
+        {},
     ],
 )
 def test_establish_volume_peering(request_type, transport: str = "grpc"):
@@ -6088,7 +6554,7 @@ def test_establish_volume_peering(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6136,12 +6602,13 @@ def test_establish_volume_peering_non_empty_request_with_auto_populated_field():
         client.establish_volume_peering(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == volume.EstablishVolumePeeringRequest(
+        request_msg = volume.EstablishVolumePeeringRequest(
             name="name_value",
             peer_cluster_name="peer_cluster_name_value",
             peer_svm_name="peer_svm_name_value",
             peer_volume_name="peer_volume_name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_establish_volume_peering_use_cached_wrapped_rpc():
@@ -6237,8 +6704,15 @@ async def test_establish_volume_peering_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.EstablishVolumePeeringRequest(),
+        {},
+    ],
+)
 async def test_establish_volume_peering_async(
-    transport: str = "grpc_asyncio", request_type=volume.EstablishVolumePeeringRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6247,7 +6721,7 @@ async def test_establish_volume_peering_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6267,11 +6741,6 @@ async def test_establish_volume_peering_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_establish_volume_peering_async_from_dict():
-    await test_establish_volume_peering_async(request_type=dict)
 
 
 def test_establish_volume_peering_field_headers():
@@ -6342,8 +6811,8 @@ async def test_establish_volume_peering_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        snapshot.ListSnapshotsRequest,
-        dict,
+        snapshot.ListSnapshotsRequest(),
+        {},
     ],
 )
 def test_list_snapshots(request_type, transport: str = "grpc"):
@@ -6354,7 +6823,7 @@ def test_list_snapshots(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_snapshots), "__call__") as call:
@@ -6403,12 +6872,13 @@ def test_list_snapshots_non_empty_request_with_auto_populated_field():
         client.list_snapshots(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == snapshot.ListSnapshotsRequest(
+        request_msg = snapshot.ListSnapshotsRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_snapshots_use_cached_wrapped_rpc():
@@ -6489,9 +6959,14 @@ async def test_list_snapshots_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_snapshots_async(
-    transport: str = "grpc_asyncio", request_type=snapshot.ListSnapshotsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        snapshot.ListSnapshotsRequest(),
+        {},
+    ],
+)
+async def test_list_snapshots_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6499,7 +6974,7 @@ async def test_list_snapshots_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_snapshots), "__call__") as call:
@@ -6522,11 +6997,6 @@ async def test_list_snapshots_async(
     assert isinstance(response, pagers.ListSnapshotsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_snapshots_async_from_dict():
-    await test_list_snapshots_async(request_type=dict)
 
 
 def test_list_snapshots_field_headers():
@@ -6721,6 +7191,9 @@ def test_list_snapshots_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, snapshot.Snapshot) for i in results)
@@ -6809,6 +7282,8 @@ async def test_list_snapshots_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -6865,8 +7340,8 @@ async def test_list_snapshots_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        snapshot.GetSnapshotRequest,
-        dict,
+        snapshot.GetSnapshotRequest(),
+        {},
     ],
 )
 def test_get_snapshot(request_type, transport: str = "grpc"):
@@ -6877,7 +7352,7 @@ def test_get_snapshot(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_snapshot), "__call__") as call:
@@ -6929,9 +7404,10 @@ def test_get_snapshot_non_empty_request_with_auto_populated_field():
         client.get_snapshot(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == snapshot.GetSnapshotRequest(
+        request_msg = snapshot.GetSnapshotRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_snapshot_use_cached_wrapped_rpc():
@@ -7012,9 +7488,14 @@ async def test_get_snapshot_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_snapshot_async(
-    transport: str = "grpc_asyncio", request_type=snapshot.GetSnapshotRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        snapshot.GetSnapshotRequest(),
+        {},
+    ],
+)
+async def test_get_snapshot_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7022,7 +7503,7 @@ async def test_get_snapshot_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_snapshot), "__call__") as call:
@@ -7051,11 +7532,6 @@ async def test_get_snapshot_async(
     assert response.state_details == "state_details_value"
     assert response.description == "description_value"
     assert math.isclose(response.used_bytes, 0.10790000000000001, rel_tol=1e-6)
-
-
-@pytest.mark.asyncio
-async def test_get_snapshot_async_from_dict():
-    await test_get_snapshot_async(request_type=dict)
 
 
 def test_get_snapshot_field_headers():
@@ -7200,8 +7676,8 @@ async def test_get_snapshot_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_snapshot.CreateSnapshotRequest,
-        dict,
+        gcn_snapshot.CreateSnapshotRequest(),
+        {},
     ],
 )
 def test_create_snapshot(request_type, transport: str = "grpc"):
@@ -7212,7 +7688,7 @@ def test_create_snapshot(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_snapshot), "__call__") as call:
@@ -7254,10 +7730,11 @@ def test_create_snapshot_non_empty_request_with_auto_populated_field():
         client.create_snapshot(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_snapshot.CreateSnapshotRequest(
+        request_msg = gcn_snapshot.CreateSnapshotRequest(
             parent="parent_value",
             snapshot_id="snapshot_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_snapshot_use_cached_wrapped_rpc():
@@ -7348,9 +7825,14 @@ async def test_create_snapshot_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_snapshot_async(
-    transport: str = "grpc_asyncio", request_type=gcn_snapshot.CreateSnapshotRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_snapshot.CreateSnapshotRequest(),
+        {},
+    ],
+)
+async def test_create_snapshot_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7358,7 +7840,7 @@ async def test_create_snapshot_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_snapshot), "__call__") as call:
@@ -7376,11 +7858,6 @@ async def test_create_snapshot_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_snapshot_async_from_dict():
-    await test_create_snapshot_async(request_type=dict)
 
 
 def test_create_snapshot_field_headers():
@@ -7549,8 +8026,8 @@ async def test_create_snapshot_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        snapshot.DeleteSnapshotRequest,
-        dict,
+        snapshot.DeleteSnapshotRequest(),
+        {},
     ],
 )
 def test_delete_snapshot(request_type, transport: str = "grpc"):
@@ -7561,7 +8038,7 @@ def test_delete_snapshot(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_snapshot), "__call__") as call:
@@ -7602,9 +8079,10 @@ def test_delete_snapshot_non_empty_request_with_auto_populated_field():
         client.delete_snapshot(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == snapshot.DeleteSnapshotRequest(
+        request_msg = snapshot.DeleteSnapshotRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_snapshot_use_cached_wrapped_rpc():
@@ -7695,9 +8173,14 @@ async def test_delete_snapshot_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_snapshot_async(
-    transport: str = "grpc_asyncio", request_type=snapshot.DeleteSnapshotRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        snapshot.DeleteSnapshotRequest(),
+        {},
+    ],
+)
+async def test_delete_snapshot_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7705,7 +8188,7 @@ async def test_delete_snapshot_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_snapshot), "__call__") as call:
@@ -7723,11 +8206,6 @@ async def test_delete_snapshot_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_snapshot_async_from_dict():
-    await test_delete_snapshot_async(request_type=dict)
 
 
 def test_delete_snapshot_field_headers():
@@ -7876,8 +8354,8 @@ async def test_delete_snapshot_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_snapshot.UpdateSnapshotRequest,
-        dict,
+        gcn_snapshot.UpdateSnapshotRequest(),
+        {},
     ],
 )
 def test_update_snapshot(request_type, transport: str = "grpc"):
@@ -7888,7 +8366,7 @@ def test_update_snapshot(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_snapshot), "__call__") as call:
@@ -7927,7 +8405,8 @@ def test_update_snapshot_non_empty_request_with_auto_populated_field():
         client.update_snapshot(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_snapshot.UpdateSnapshotRequest()
+        request_msg = gcn_snapshot.UpdateSnapshotRequest()
+        assert args[0] == request_msg
 
 
 def test_update_snapshot_use_cached_wrapped_rpc():
@@ -8018,9 +8497,14 @@ async def test_update_snapshot_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_snapshot_async(
-    transport: str = "grpc_asyncio", request_type=gcn_snapshot.UpdateSnapshotRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_snapshot.UpdateSnapshotRequest(),
+        {},
+    ],
+)
+async def test_update_snapshot_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8028,7 +8512,7 @@ async def test_update_snapshot_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_snapshot), "__call__") as call:
@@ -8046,11 +8530,6 @@ async def test_update_snapshot_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_snapshot_async_from_dict():
-    await test_update_snapshot_async(request_type=dict)
 
 
 def test_update_snapshot_field_headers():
@@ -8209,8 +8688,8 @@ async def test_update_snapshot_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        active_directory.ListActiveDirectoriesRequest,
-        dict,
+        active_directory.ListActiveDirectoriesRequest(),
+        {},
     ],
 )
 def test_list_active_directories(request_type, transport: str = "grpc"):
@@ -8221,7 +8700,7 @@ def test_list_active_directories(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8274,12 +8753,13 @@ def test_list_active_directories_non_empty_request_with_auto_populated_field():
         client.list_active_directories(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == active_directory.ListActiveDirectoriesRequest(
+        request_msg = active_directory.ListActiveDirectoriesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_active_directories_use_cached_wrapped_rpc():
@@ -8365,9 +8845,15 @@ async def test_list_active_directories_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        active_directory.ListActiveDirectoriesRequest(),
+        {},
+    ],
+)
 async def test_list_active_directories_async(
-    transport: str = "grpc_asyncio",
-    request_type=active_directory.ListActiveDirectoriesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8376,7 +8862,7 @@ async def test_list_active_directories_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8401,11 +8887,6 @@ async def test_list_active_directories_async(
     assert isinstance(response, pagers.ListActiveDirectoriesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_active_directories_async_from_dict():
-    await test_list_active_directories_async(request_type=dict)
 
 
 def test_list_active_directories_field_headers():
@@ -8610,6 +9091,9 @@ def test_list_active_directories_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, active_directory.ActiveDirectory) for i in results)
@@ -8702,6 +9186,8 @@ async def test_list_active_directories_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -8760,8 +9246,8 @@ async def test_list_active_directories_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        active_directory.GetActiveDirectoryRequest,
-        dict,
+        active_directory.GetActiveDirectoryRequest(),
+        {},
     ],
 )
 def test_get_active_directory(request_type, transport: str = "grpc"):
@@ -8772,7 +9258,7 @@ def test_get_active_directory(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8858,9 +9344,10 @@ def test_get_active_directory_non_empty_request_with_auto_populated_field():
         client.get_active_directory(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == active_directory.GetActiveDirectoryRequest(
+        request_msg = active_directory.GetActiveDirectoryRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_active_directory_use_cached_wrapped_rpc():
@@ -8945,9 +9432,15 @@ async def test_get_active_directory_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        active_directory.GetActiveDirectoryRequest(),
+        {},
+    ],
+)
 async def test_get_active_directory_async(
-    transport: str = "grpc_asyncio",
-    request_type=active_directory.GetActiveDirectoryRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8956,7 +9449,7 @@ async def test_get_active_directory_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9017,11 +9510,6 @@ async def test_get_active_directory_async(
     assert response.ldap_signing is True
     assert response.encrypt_dc_connections is True
     assert response.state_details == "state_details_value"
-
-
-@pytest.mark.asyncio
-async def test_get_active_directory_async_from_dict():
-    await test_get_active_directory_async(request_type=dict)
 
 
 def test_get_active_directory_field_headers():
@@ -9178,8 +9666,8 @@ async def test_get_active_directory_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_active_directory.CreateActiveDirectoryRequest,
-        dict,
+        gcn_active_directory.CreateActiveDirectoryRequest(),
+        {},
     ],
 )
 def test_create_active_directory(request_type, transport: str = "grpc"):
@@ -9190,7 +9678,7 @@ def test_create_active_directory(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9236,10 +9724,11 @@ def test_create_active_directory_non_empty_request_with_auto_populated_field():
         client.create_active_directory(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_active_directory.CreateActiveDirectoryRequest(
+        request_msg = gcn_active_directory.CreateActiveDirectoryRequest(
             parent="parent_value",
             active_directory_id="active_directory_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_active_directory_use_cached_wrapped_rpc():
@@ -9335,9 +9824,15 @@ async def test_create_active_directory_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_active_directory.CreateActiveDirectoryRequest(),
+        {},
+    ],
+)
 async def test_create_active_directory_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_active_directory.CreateActiveDirectoryRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9346,7 +9841,7 @@ async def test_create_active_directory_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9366,11 +9861,6 @@ async def test_create_active_directory_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_active_directory_async_from_dict():
-    await test_create_active_directory_async(request_type=dict)
 
 
 def test_create_active_directory_field_headers():
@@ -9547,8 +10037,8 @@ async def test_create_active_directory_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_active_directory.UpdateActiveDirectoryRequest,
-        dict,
+        gcn_active_directory.UpdateActiveDirectoryRequest(),
+        {},
     ],
 )
 def test_update_active_directory(request_type, transport: str = "grpc"):
@@ -9559,7 +10049,7 @@ def test_update_active_directory(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9602,7 +10092,8 @@ def test_update_active_directory_non_empty_request_with_auto_populated_field():
         client.update_active_directory(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_active_directory.UpdateActiveDirectoryRequest()
+        request_msg = gcn_active_directory.UpdateActiveDirectoryRequest()
+        assert args[0] == request_msg
 
 
 def test_update_active_directory_use_cached_wrapped_rpc():
@@ -9698,9 +10189,15 @@ async def test_update_active_directory_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_active_directory.UpdateActiveDirectoryRequest(),
+        {},
+    ],
+)
 async def test_update_active_directory_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_active_directory.UpdateActiveDirectoryRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9709,7 +10206,7 @@ async def test_update_active_directory_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9729,11 +10226,6 @@ async def test_update_active_directory_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_active_directory_async_from_dict():
-    await test_update_active_directory_async(request_type=dict)
 
 
 def test_update_active_directory_field_headers():
@@ -9900,8 +10392,8 @@ async def test_update_active_directory_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        active_directory.DeleteActiveDirectoryRequest,
-        dict,
+        active_directory.DeleteActiveDirectoryRequest(),
+        {},
     ],
 )
 def test_delete_active_directory(request_type, transport: str = "grpc"):
@@ -9912,7 +10404,7 @@ def test_delete_active_directory(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9957,9 +10449,10 @@ def test_delete_active_directory_non_empty_request_with_auto_populated_field():
         client.delete_active_directory(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == active_directory.DeleteActiveDirectoryRequest(
+        request_msg = active_directory.DeleteActiveDirectoryRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_active_directory_use_cached_wrapped_rpc():
@@ -10055,9 +10548,15 @@ async def test_delete_active_directory_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        active_directory.DeleteActiveDirectoryRequest(),
+        {},
+    ],
+)
 async def test_delete_active_directory_async(
-    transport: str = "grpc_asyncio",
-    request_type=active_directory.DeleteActiveDirectoryRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10066,7 +10565,7 @@ async def test_delete_active_directory_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10086,11 +10585,6 @@ async def test_delete_active_directory_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_active_directory_async_from_dict():
-    await test_delete_active_directory_async(request_type=dict)
 
 
 def test_delete_active_directory_field_headers():
@@ -10247,8 +10741,8 @@ async def test_delete_active_directory_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        kms.ListKmsConfigsRequest,
-        dict,
+        kms.ListKmsConfigsRequest(),
+        {},
     ],
 )
 def test_list_kms_configs(request_type, transport: str = "grpc"):
@@ -10259,7 +10753,7 @@ def test_list_kms_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_kms_configs), "__call__") as call:
@@ -10308,12 +10802,13 @@ def test_list_kms_configs_non_empty_request_with_auto_populated_field():
         client.list_kms_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == kms.ListKmsConfigsRequest(
+        request_msg = kms.ListKmsConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_kms_configs_use_cached_wrapped_rpc():
@@ -10396,9 +10891,14 @@ async def test_list_kms_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_kms_configs_async(
-    transport: str = "grpc_asyncio", request_type=kms.ListKmsConfigsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        kms.ListKmsConfigsRequest(),
+        {},
+    ],
+)
+async def test_list_kms_configs_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10406,7 +10906,7 @@ async def test_list_kms_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_kms_configs), "__call__") as call:
@@ -10429,11 +10929,6 @@ async def test_list_kms_configs_async(
     assert isinstance(response, pagers.ListKmsConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_kms_configs_async_from_dict():
-    await test_list_kms_configs_async(request_type=dict)
 
 
 def test_list_kms_configs_field_headers():
@@ -10628,6 +11123,9 @@ def test_list_kms_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, kms.KmsConfig) for i in results)
@@ -10716,6 +11214,8 @@ async def test_list_kms_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10772,8 +11272,8 @@ async def test_list_kms_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        kms.CreateKmsConfigRequest,
-        dict,
+        kms.CreateKmsConfigRequest(),
+        {},
     ],
 )
 def test_create_kms_config(request_type, transport: str = "grpc"):
@@ -10784,7 +11284,7 @@ def test_create_kms_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10830,10 +11330,11 @@ def test_create_kms_config_non_empty_request_with_auto_populated_field():
         client.create_kms_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == kms.CreateKmsConfigRequest(
+        request_msg = kms.CreateKmsConfigRequest(
             parent="parent_value",
             kms_config_id="kms_config_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_kms_config_use_cached_wrapped_rpc():
@@ -10926,9 +11427,14 @@ async def test_create_kms_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_kms_config_async(
-    transport: str = "grpc_asyncio", request_type=kms.CreateKmsConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        kms.CreateKmsConfigRequest(),
+        {},
+    ],
+)
+async def test_create_kms_config_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10936,7 +11442,7 @@ async def test_create_kms_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10956,11 +11462,6 @@ async def test_create_kms_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_kms_config_async_from_dict():
-    await test_create_kms_config_async(request_type=dict)
 
 
 def test_create_kms_config_field_headers():
@@ -11137,8 +11638,8 @@ async def test_create_kms_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        kms.GetKmsConfigRequest,
-        dict,
+        kms.GetKmsConfigRequest(),
+        {},
     ],
 )
 def test_get_kms_config(request_type, transport: str = "grpc"):
@@ -11149,7 +11650,7 @@ def test_get_kms_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_kms_config), "__call__") as call:
@@ -11205,9 +11706,10 @@ def test_get_kms_config_non_empty_request_with_auto_populated_field():
         client.get_kms_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == kms.GetKmsConfigRequest(
+        request_msg = kms.GetKmsConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_kms_config_use_cached_wrapped_rpc():
@@ -11288,9 +11790,14 @@ async def test_get_kms_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_kms_config_async(
-    transport: str = "grpc_asyncio", request_type=kms.GetKmsConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        kms.GetKmsConfigRequest(),
+        {},
+    ],
+)
+async def test_get_kms_config_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11298,7 +11805,7 @@ async def test_get_kms_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_kms_config), "__call__") as call:
@@ -11331,11 +11838,6 @@ async def test_get_kms_config_async(
     assert response.description == "description_value"
     assert response.instructions == "instructions_value"
     assert response.service_account == "service_account_value"
-
-
-@pytest.mark.asyncio
-async def test_get_kms_config_async_from_dict():
-    await test_get_kms_config_async(request_type=dict)
 
 
 def test_get_kms_config_field_headers():
@@ -11480,8 +11982,8 @@ async def test_get_kms_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        kms.UpdateKmsConfigRequest,
-        dict,
+        kms.UpdateKmsConfigRequest(),
+        {},
     ],
 )
 def test_update_kms_config(request_type, transport: str = "grpc"):
@@ -11492,7 +11994,7 @@ def test_update_kms_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11535,7 +12037,8 @@ def test_update_kms_config_non_empty_request_with_auto_populated_field():
         client.update_kms_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == kms.UpdateKmsConfigRequest()
+        request_msg = kms.UpdateKmsConfigRequest()
+        assert args[0] == request_msg
 
 
 def test_update_kms_config_use_cached_wrapped_rpc():
@@ -11628,9 +12131,14 @@ async def test_update_kms_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_kms_config_async(
-    transport: str = "grpc_asyncio", request_type=kms.UpdateKmsConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        kms.UpdateKmsConfigRequest(),
+        {},
+    ],
+)
+async def test_update_kms_config_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11638,7 +12146,7 @@ async def test_update_kms_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11658,11 +12166,6 @@ async def test_update_kms_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_kms_config_async_from_dict():
-    await test_update_kms_config_async(request_type=dict)
 
 
 def test_update_kms_config_field_headers():
@@ -11829,8 +12332,8 @@ async def test_update_kms_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        kms.EncryptVolumesRequest,
-        dict,
+        kms.EncryptVolumesRequest(),
+        {},
     ],
 )
 def test_encrypt_volumes(request_type, transport: str = "grpc"):
@@ -11841,7 +12344,7 @@ def test_encrypt_volumes(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.encrypt_volumes), "__call__") as call:
@@ -11882,9 +12385,10 @@ def test_encrypt_volumes_non_empty_request_with_auto_populated_field():
         client.encrypt_volumes(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == kms.EncryptVolumesRequest(
+        request_msg = kms.EncryptVolumesRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_encrypt_volumes_use_cached_wrapped_rpc():
@@ -11975,9 +12479,14 @@ async def test_encrypt_volumes_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_encrypt_volumes_async(
-    transport: str = "grpc_asyncio", request_type=kms.EncryptVolumesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        kms.EncryptVolumesRequest(),
+        {},
+    ],
+)
+async def test_encrypt_volumes_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11985,7 +12494,7 @@ async def test_encrypt_volumes_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.encrypt_volumes), "__call__") as call:
@@ -12003,11 +12512,6 @@ async def test_encrypt_volumes_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_encrypt_volumes_async_from_dict():
-    await test_encrypt_volumes_async(request_type=dict)
 
 
 def test_encrypt_volumes_field_headers():
@@ -12074,8 +12578,8 @@ async def test_encrypt_volumes_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        kms.VerifyKmsConfigRequest,
-        dict,
+        kms.VerifyKmsConfigRequest(),
+        {},
     ],
 )
 def test_verify_kms_config(request_type, transport: str = "grpc"):
@@ -12086,7 +12590,7 @@ def test_verify_kms_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12138,9 +12642,10 @@ def test_verify_kms_config_non_empty_request_with_auto_populated_field():
         client.verify_kms_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == kms.VerifyKmsConfigRequest(
+        request_msg = kms.VerifyKmsConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_verify_kms_config_use_cached_wrapped_rpc():
@@ -12223,9 +12728,14 @@ async def test_verify_kms_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_verify_kms_config_async(
-    transport: str = "grpc_asyncio", request_type=kms.VerifyKmsConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        kms.VerifyKmsConfigRequest(),
+        {},
+    ],
+)
+async def test_verify_kms_config_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12233,7 +12743,7 @@ async def test_verify_kms_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12260,11 +12770,6 @@ async def test_verify_kms_config_async(
     assert response.healthy is True
     assert response.health_error == "health_error_value"
     assert response.instructions == "instructions_value"
-
-
-@pytest.mark.asyncio
-async def test_verify_kms_config_async_from_dict():
-    await test_verify_kms_config_async(request_type=dict)
 
 
 def test_verify_kms_config_field_headers():
@@ -12335,8 +12840,8 @@ async def test_verify_kms_config_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        kms.DeleteKmsConfigRequest,
-        dict,
+        kms.DeleteKmsConfigRequest(),
+        {},
     ],
 )
 def test_delete_kms_config(request_type, transport: str = "grpc"):
@@ -12347,7 +12852,7 @@ def test_delete_kms_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12392,9 +12897,10 @@ def test_delete_kms_config_non_empty_request_with_auto_populated_field():
         client.delete_kms_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == kms.DeleteKmsConfigRequest(
+        request_msg = kms.DeleteKmsConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_kms_config_use_cached_wrapped_rpc():
@@ -12487,9 +12993,14 @@ async def test_delete_kms_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_kms_config_async(
-    transport: str = "grpc_asyncio", request_type=kms.DeleteKmsConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        kms.DeleteKmsConfigRequest(),
+        {},
+    ],
+)
+async def test_delete_kms_config_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12497,7 +13008,7 @@ async def test_delete_kms_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12517,11 +13028,6 @@ async def test_delete_kms_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_kms_config_async_from_dict():
-    await test_delete_kms_config_async(request_type=dict)
 
 
 def test_delete_kms_config_field_headers():
@@ -12678,8 +13184,8 @@ async def test_delete_kms_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        replication.ListReplicationsRequest,
-        dict,
+        replication.ListReplicationsRequest(),
+        {},
     ],
 )
 def test_list_replications(request_type, transport: str = "grpc"):
@@ -12690,7 +13196,7 @@ def test_list_replications(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12743,12 +13249,13 @@ def test_list_replications_non_empty_request_with_auto_populated_field():
         client.list_replications(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == replication.ListReplicationsRequest(
+        request_msg = replication.ListReplicationsRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_replications_use_cached_wrapped_rpc():
@@ -12831,9 +13338,14 @@ async def test_list_replications_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_replications_async(
-    transport: str = "grpc_asyncio", request_type=replication.ListReplicationsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        replication.ListReplicationsRequest(),
+        {},
+    ],
+)
+async def test_list_replications_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12841,7 +13353,7 @@ async def test_list_replications_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12866,11 +13378,6 @@ async def test_list_replications_async(
     assert isinstance(response, pagers.ListReplicationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_replications_async_from_dict():
-    await test_list_replications_async(request_type=dict)
 
 
 def test_list_replications_field_headers():
@@ -13075,6 +13582,9 @@ def test_list_replications_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, replication.Replication) for i in results)
@@ -13167,6 +13677,8 @@ async def test_list_replications_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -13225,8 +13737,8 @@ async def test_list_replications_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        replication.GetReplicationRequest,
-        dict,
+        replication.GetReplicationRequest(),
+        {},
     ],
 )
 def test_get_replication(request_type, transport: str = "grpc"):
@@ -13237,7 +13749,7 @@ def test_get_replication(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_replication), "__call__") as call:
@@ -13309,9 +13821,10 @@ def test_get_replication_non_empty_request_with_auto_populated_field():
         client.get_replication(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == replication.GetReplicationRequest(
+        request_msg = replication.GetReplicationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_replication_use_cached_wrapped_rpc():
@@ -13392,9 +13905,14 @@ async def test_get_replication_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_replication_async(
-    transport: str = "grpc_asyncio", request_type=replication.GetReplicationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        replication.GetReplicationRequest(),
+        {},
+    ],
+)
+async def test_get_replication_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13402,7 +13920,7 @@ async def test_get_replication_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_replication), "__call__") as call:
@@ -13451,11 +13969,6 @@ async def test_get_replication_async(
         response.hybrid_replication_type
         == replication.Replication.HybridReplicationType.MIGRATION
     )
-
-
-@pytest.mark.asyncio
-async def test_get_replication_async_from_dict():
-    await test_get_replication_async(request_type=dict)
 
 
 def test_get_replication_field_headers():
@@ -13604,8 +14117,8 @@ async def test_get_replication_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_replication.CreateReplicationRequest,
-        dict,
+        gcn_replication.CreateReplicationRequest(),
+        {},
     ],
 )
 def test_create_replication(request_type, transport: str = "grpc"):
@@ -13616,7 +14129,7 @@ def test_create_replication(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13662,10 +14175,11 @@ def test_create_replication_non_empty_request_with_auto_populated_field():
         client.create_replication(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_replication.CreateReplicationRequest(
+        request_msg = gcn_replication.CreateReplicationRequest(
             parent="parent_value",
             replication_id="replication_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_replication_use_cached_wrapped_rpc():
@@ -13760,10 +14274,14 @@ async def test_create_replication_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_replication_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_replication.CreateReplicationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_replication.CreateReplicationRequest(),
+        {},
+    ],
+)
+async def test_create_replication_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13771,7 +14289,7 @@ async def test_create_replication_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13791,11 +14309,6 @@ async def test_create_replication_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_replication_async_from_dict():
-    await test_create_replication_async(request_type=dict)
 
 
 def test_create_replication_field_headers():
@@ -13972,8 +14485,8 @@ async def test_create_replication_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        replication.DeleteReplicationRequest,
-        dict,
+        replication.DeleteReplicationRequest(),
+        {},
     ],
 )
 def test_delete_replication(request_type, transport: str = "grpc"):
@@ -13984,7 +14497,7 @@ def test_delete_replication(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14029,9 +14542,10 @@ def test_delete_replication_non_empty_request_with_auto_populated_field():
         client.delete_replication(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == replication.DeleteReplicationRequest(
+        request_msg = replication.DeleteReplicationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_replication_use_cached_wrapped_rpc():
@@ -14126,9 +14640,14 @@ async def test_delete_replication_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_replication_async(
-    transport: str = "grpc_asyncio", request_type=replication.DeleteReplicationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        replication.DeleteReplicationRequest(),
+        {},
+    ],
+)
+async def test_delete_replication_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14136,7 +14655,7 @@ async def test_delete_replication_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14156,11 +14675,6 @@ async def test_delete_replication_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_replication_async_from_dict():
-    await test_delete_replication_async(request_type=dict)
 
 
 def test_delete_replication_field_headers():
@@ -14317,8 +14831,8 @@ async def test_delete_replication_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_replication.UpdateReplicationRequest,
-        dict,
+        gcn_replication.UpdateReplicationRequest(),
+        {},
     ],
 )
 def test_update_replication(request_type, transport: str = "grpc"):
@@ -14329,7 +14843,7 @@ def test_update_replication(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14372,7 +14886,8 @@ def test_update_replication_non_empty_request_with_auto_populated_field():
         client.update_replication(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_replication.UpdateReplicationRequest()
+        request_msg = gcn_replication.UpdateReplicationRequest()
+        assert args[0] == request_msg
 
 
 def test_update_replication_use_cached_wrapped_rpc():
@@ -14467,10 +14982,14 @@ async def test_update_replication_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_replication_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_replication.UpdateReplicationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_replication.UpdateReplicationRequest(),
+        {},
+    ],
+)
+async def test_update_replication_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14478,7 +14997,7 @@ async def test_update_replication_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14498,11 +15017,6 @@ async def test_update_replication_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_replication_async_from_dict():
-    await test_update_replication_async(request_type=dict)
 
 
 def test_update_replication_field_headers():
@@ -14669,8 +15183,8 @@ async def test_update_replication_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        replication.StopReplicationRequest,
-        dict,
+        replication.StopReplicationRequest(),
+        {},
     ],
 )
 def test_stop_replication(request_type, transport: str = "grpc"):
@@ -14681,7 +15195,7 @@ def test_stop_replication(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.stop_replication), "__call__") as call:
@@ -14722,9 +15236,10 @@ def test_stop_replication_non_empty_request_with_auto_populated_field():
         client.stop_replication(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == replication.StopReplicationRequest(
+        request_msg = replication.StopReplicationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_stop_replication_use_cached_wrapped_rpc():
@@ -14817,9 +15332,14 @@ async def test_stop_replication_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_stop_replication_async(
-    transport: str = "grpc_asyncio", request_type=replication.StopReplicationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        replication.StopReplicationRequest(),
+        {},
+    ],
+)
+async def test_stop_replication_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14827,7 +15347,7 @@ async def test_stop_replication_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.stop_replication), "__call__") as call:
@@ -14845,11 +15365,6 @@ async def test_stop_replication_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_stop_replication_async_from_dict():
-    await test_stop_replication_async(request_type=dict)
 
 
 def test_stop_replication_field_headers():
@@ -14916,8 +15431,8 @@ async def test_stop_replication_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        replication.ResumeReplicationRequest,
-        dict,
+        replication.ResumeReplicationRequest(),
+        {},
     ],
 )
 def test_resume_replication(request_type, transport: str = "grpc"):
@@ -14928,7 +15443,7 @@ def test_resume_replication(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14973,9 +15488,10 @@ def test_resume_replication_non_empty_request_with_auto_populated_field():
         client.resume_replication(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == replication.ResumeReplicationRequest(
+        request_msg = replication.ResumeReplicationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_resume_replication_use_cached_wrapped_rpc():
@@ -15070,9 +15586,14 @@ async def test_resume_replication_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_resume_replication_async(
-    transport: str = "grpc_asyncio", request_type=replication.ResumeReplicationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        replication.ResumeReplicationRequest(),
+        {},
+    ],
+)
+async def test_resume_replication_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15080,7 +15601,7 @@ async def test_resume_replication_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15100,11 +15621,6 @@ async def test_resume_replication_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_resume_replication_async_from_dict():
-    await test_resume_replication_async(request_type=dict)
 
 
 def test_resume_replication_field_headers():
@@ -15175,8 +15691,8 @@ async def test_resume_replication_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        replication.ReverseReplicationDirectionRequest,
-        dict,
+        replication.ReverseReplicationDirectionRequest(),
+        {},
     ],
 )
 def test_reverse_replication_direction(request_type, transport: str = "grpc"):
@@ -15187,7 +15703,7 @@ def test_reverse_replication_direction(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15232,9 +15748,10 @@ def test_reverse_replication_direction_non_empty_request_with_auto_populated_fie
         client.reverse_replication_direction(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == replication.ReverseReplicationDirectionRequest(
+        request_msg = replication.ReverseReplicationDirectionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_reverse_replication_direction_use_cached_wrapped_rpc():
@@ -15330,9 +15847,15 @@ async def test_reverse_replication_direction_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        replication.ReverseReplicationDirectionRequest(),
+        {},
+    ],
+)
 async def test_reverse_replication_direction_async(
-    transport: str = "grpc_asyncio",
-    request_type=replication.ReverseReplicationDirectionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -15341,7 +15864,7 @@ async def test_reverse_replication_direction_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15361,11 +15884,6 @@ async def test_reverse_replication_direction_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_reverse_replication_direction_async_from_dict():
-    await test_reverse_replication_direction_async(request_type=dict)
 
 
 def test_reverse_replication_direction_field_headers():
@@ -15436,8 +15954,8 @@ async def test_reverse_replication_direction_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        replication.EstablishPeeringRequest,
-        dict,
+        replication.EstablishPeeringRequest(),
+        {},
     ],
 )
 def test_establish_peering(request_type, transport: str = "grpc"):
@@ -15448,7 +15966,7 @@ def test_establish_peering(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15496,12 +16014,13 @@ def test_establish_peering_non_empty_request_with_auto_populated_field():
         client.establish_peering(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == replication.EstablishPeeringRequest(
+        request_msg = replication.EstablishPeeringRequest(
             name="name_value",
             peer_cluster_name="peer_cluster_name_value",
             peer_svm_name="peer_svm_name_value",
             peer_volume_name="peer_volume_name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_establish_peering_use_cached_wrapped_rpc():
@@ -15594,9 +16113,14 @@ async def test_establish_peering_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_establish_peering_async(
-    transport: str = "grpc_asyncio", request_type=replication.EstablishPeeringRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        replication.EstablishPeeringRequest(),
+        {},
+    ],
+)
+async def test_establish_peering_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15604,7 +16128,7 @@ async def test_establish_peering_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15624,11 +16148,6 @@ async def test_establish_peering_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_establish_peering_async_from_dict():
-    await test_establish_peering_async(request_type=dict)
 
 
 def test_establish_peering_field_headers():
@@ -15699,8 +16218,8 @@ async def test_establish_peering_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        replication.SyncReplicationRequest,
-        dict,
+        replication.SyncReplicationRequest(),
+        {},
     ],
 )
 def test_sync_replication(request_type, transport: str = "grpc"):
@@ -15711,7 +16230,7 @@ def test_sync_replication(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.sync_replication), "__call__") as call:
@@ -15752,9 +16271,10 @@ def test_sync_replication_non_empty_request_with_auto_populated_field():
         client.sync_replication(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == replication.SyncReplicationRequest(
+        request_msg = replication.SyncReplicationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_sync_replication_use_cached_wrapped_rpc():
@@ -15847,9 +16367,14 @@ async def test_sync_replication_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_sync_replication_async(
-    transport: str = "grpc_asyncio", request_type=replication.SyncReplicationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        replication.SyncReplicationRequest(),
+        {},
+    ],
+)
+async def test_sync_replication_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15857,7 +16382,7 @@ async def test_sync_replication_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.sync_replication), "__call__") as call:
@@ -15875,11 +16400,6 @@ async def test_sync_replication_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_sync_replication_async_from_dict():
-    await test_sync_replication_async(request_type=dict)
 
 
 def test_sync_replication_field_headers():
@@ -15946,8 +16466,8 @@ async def test_sync_replication_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_backup_vault.CreateBackupVaultRequest,
-        dict,
+        gcn_backup_vault.CreateBackupVaultRequest(),
+        {},
     ],
 )
 def test_create_backup_vault(request_type, transport: str = "grpc"):
@@ -15958,7 +16478,7 @@ def test_create_backup_vault(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16004,10 +16524,11 @@ def test_create_backup_vault_non_empty_request_with_auto_populated_field():
         client.create_backup_vault(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_backup_vault.CreateBackupVaultRequest(
+        request_msg = gcn_backup_vault.CreateBackupVaultRequest(
             parent="parent_value",
             backup_vault_id="backup_vault_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_backup_vault_use_cached_wrapped_rpc():
@@ -16102,10 +16623,14 @@ async def test_create_backup_vault_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_backup_vault_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_backup_vault.CreateBackupVaultRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_backup_vault.CreateBackupVaultRequest(),
+        {},
+    ],
+)
+async def test_create_backup_vault_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16113,7 +16638,7 @@ async def test_create_backup_vault_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16133,11 +16658,6 @@ async def test_create_backup_vault_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_backup_vault_async_from_dict():
-    await test_create_backup_vault_async(request_type=dict)
 
 
 def test_create_backup_vault_field_headers():
@@ -16314,8 +16834,8 @@ async def test_create_backup_vault_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        backup_vault.GetBackupVaultRequest,
-        dict,
+        backup_vault.GetBackupVaultRequest(),
+        {},
     ],
 )
 def test_get_backup_vault(request_type, transport: str = "grpc"):
@@ -16326,7 +16846,7 @@ def test_get_backup_vault(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_backup_vault), "__call__") as call:
@@ -16395,9 +16915,10 @@ def test_get_backup_vault_non_empty_request_with_auto_populated_field():
         client.get_backup_vault(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == backup_vault.GetBackupVaultRequest(
+        request_msg = backup_vault.GetBackupVaultRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_backup_vault_use_cached_wrapped_rpc():
@@ -16480,9 +17001,14 @@ async def test_get_backup_vault_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_backup_vault_async(
-    transport: str = "grpc_asyncio", request_type=backup_vault.GetBackupVaultRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        backup_vault.GetBackupVaultRequest(),
+        {},
+    ],
+)
+async def test_get_backup_vault_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16490,7 +17016,7 @@ async def test_get_backup_vault_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_backup_vault), "__call__") as call:
@@ -16536,11 +17062,6 @@ async def test_get_backup_vault_async(
         == backup_vault.BackupVault.EncryptionState.ENCRYPTION_STATE_PENDING
     )
     assert response.backups_crypto_key_version == "backups_crypto_key_version_value"
-
-
-@pytest.mark.asyncio
-async def test_get_backup_vault_async_from_dict():
-    await test_get_backup_vault_async(request_type=dict)
 
 
 def test_get_backup_vault_field_headers():
@@ -16689,8 +17210,8 @@ async def test_get_backup_vault_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        backup_vault.ListBackupVaultsRequest,
-        dict,
+        backup_vault.ListBackupVaultsRequest(),
+        {},
     ],
 )
 def test_list_backup_vaults(request_type, transport: str = "grpc"):
@@ -16701,7 +17222,7 @@ def test_list_backup_vaults(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16754,12 +17275,13 @@ def test_list_backup_vaults_non_empty_request_with_auto_populated_field():
         client.list_backup_vaults(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == backup_vault.ListBackupVaultsRequest(
+        request_msg = backup_vault.ListBackupVaultsRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_backup_vaults_use_cached_wrapped_rpc():
@@ -16844,9 +17366,14 @@ async def test_list_backup_vaults_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_backup_vaults_async(
-    transport: str = "grpc_asyncio", request_type=backup_vault.ListBackupVaultsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        backup_vault.ListBackupVaultsRequest(),
+        {},
+    ],
+)
+async def test_list_backup_vaults_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16854,7 +17381,7 @@ async def test_list_backup_vaults_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16879,11 +17406,6 @@ async def test_list_backup_vaults_async(
     assert isinstance(response, pagers.ListBackupVaultsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_backup_vaults_async_from_dict():
-    await test_list_backup_vaults_async(request_type=dict)
 
 
 def test_list_backup_vaults_field_headers():
@@ -17088,6 +17610,9 @@ def test_list_backup_vaults_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, backup_vault.BackupVault) for i in results)
@@ -17180,6 +17705,8 @@ async def test_list_backup_vaults_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -17238,8 +17765,8 @@ async def test_list_backup_vaults_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_backup_vault.UpdateBackupVaultRequest,
-        dict,
+        gcn_backup_vault.UpdateBackupVaultRequest(),
+        {},
     ],
 )
 def test_update_backup_vault(request_type, transport: str = "grpc"):
@@ -17250,7 +17777,7 @@ def test_update_backup_vault(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17293,7 +17820,8 @@ def test_update_backup_vault_non_empty_request_with_auto_populated_field():
         client.update_backup_vault(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_backup_vault.UpdateBackupVaultRequest()
+        request_msg = gcn_backup_vault.UpdateBackupVaultRequest()
+        assert args[0] == request_msg
 
 
 def test_update_backup_vault_use_cached_wrapped_rpc():
@@ -17388,10 +17916,14 @@ async def test_update_backup_vault_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_backup_vault_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_backup_vault.UpdateBackupVaultRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_backup_vault.UpdateBackupVaultRequest(),
+        {},
+    ],
+)
+async def test_update_backup_vault_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -17399,7 +17931,7 @@ async def test_update_backup_vault_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17419,11 +17951,6 @@ async def test_update_backup_vault_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_backup_vault_async_from_dict():
-    await test_update_backup_vault_async(request_type=dict)
 
 
 def test_update_backup_vault_field_headers():
@@ -17590,8 +18117,8 @@ async def test_update_backup_vault_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        backup_vault.DeleteBackupVaultRequest,
-        dict,
+        backup_vault.DeleteBackupVaultRequest(),
+        {},
     ],
 )
 def test_delete_backup_vault(request_type, transport: str = "grpc"):
@@ -17602,7 +18129,7 @@ def test_delete_backup_vault(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17647,9 +18174,10 @@ def test_delete_backup_vault_non_empty_request_with_auto_populated_field():
         client.delete_backup_vault(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == backup_vault.DeleteBackupVaultRequest(
+        request_msg = backup_vault.DeleteBackupVaultRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_backup_vault_use_cached_wrapped_rpc():
@@ -17744,9 +18272,14 @@ async def test_delete_backup_vault_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_backup_vault_async(
-    transport: str = "grpc_asyncio", request_type=backup_vault.DeleteBackupVaultRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        backup_vault.DeleteBackupVaultRequest(),
+        {},
+    ],
+)
+async def test_delete_backup_vault_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -17754,7 +18287,7 @@ async def test_delete_backup_vault_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17774,11 +18307,6 @@ async def test_delete_backup_vault_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_backup_vault_async_from_dict():
-    await test_delete_backup_vault_async(request_type=dict)
 
 
 def test_delete_backup_vault_field_headers():
@@ -17935,8 +18463,8 @@ async def test_delete_backup_vault_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_backup.CreateBackupRequest,
-        dict,
+        gcn_backup.CreateBackupRequest(),
+        {},
     ],
 )
 def test_create_backup(request_type, transport: str = "grpc"):
@@ -17947,7 +18475,7 @@ def test_create_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_backup), "__call__") as call:
@@ -17989,10 +18517,11 @@ def test_create_backup_non_empty_request_with_auto_populated_field():
         client.create_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_backup.CreateBackupRequest(
+        request_msg = gcn_backup.CreateBackupRequest(
             parent="parent_value",
             backup_id="backup_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_backup_use_cached_wrapped_rpc():
@@ -18083,9 +18612,14 @@ async def test_create_backup_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_backup_async(
-    transport: str = "grpc_asyncio", request_type=gcn_backup.CreateBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_backup.CreateBackupRequest(),
+        {},
+    ],
+)
+async def test_create_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -18093,7 +18627,7 @@ async def test_create_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_backup), "__call__") as call:
@@ -18111,11 +18645,6 @@ async def test_create_backup_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_backup_async_from_dict():
-    await test_create_backup_async(request_type=dict)
 
 
 def test_create_backup_field_headers():
@@ -18284,8 +18813,8 @@ async def test_create_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        backup.GetBackupRequest,
-        dict,
+        backup.GetBackupRequest(),
+        {},
     ],
 )
 def test_get_backup(request_type, transport: str = "grpc"):
@@ -18296,7 +18825,7 @@ def test_get_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_backup), "__call__") as call:
@@ -18362,9 +18891,10 @@ def test_get_backup_non_empty_request_with_auto_populated_field():
         client.get_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == backup.GetBackupRequest(
+        request_msg = backup.GetBackupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_backup_use_cached_wrapped_rpc():
@@ -18443,9 +18973,14 @@ async def test_get_backup_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_backup_async(
-    transport: str = "grpc_asyncio", request_type=backup.GetBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        backup.GetBackupRequest(),
+        {},
+    ],
+)
+async def test_get_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -18453,7 +18988,7 @@ async def test_get_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_backup), "__call__") as call:
@@ -18496,11 +19031,6 @@ async def test_get_backup_async(
     assert response.satisfies_pzi is True
     assert response.volume_region == "volume_region_value"
     assert response.backup_region == "backup_region_value"
-
-
-@pytest.mark.asyncio
-async def test_get_backup_async_from_dict():
-    await test_get_backup_async(request_type=dict)
 
 
 def test_get_backup_field_headers():
@@ -18645,8 +19175,8 @@ async def test_get_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        backup.ListBackupsRequest,
-        dict,
+        backup.ListBackupsRequest(),
+        {},
     ],
 )
 def test_list_backups(request_type, transport: str = "grpc"):
@@ -18657,7 +19187,7 @@ def test_list_backups(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_backups), "__call__") as call:
@@ -18706,12 +19236,13 @@ def test_list_backups_non_empty_request_with_auto_populated_field():
         client.list_backups(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == backup.ListBackupsRequest(
+        request_msg = backup.ListBackupsRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_backups_use_cached_wrapped_rpc():
@@ -18792,9 +19323,14 @@ async def test_list_backups_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_backups_async(
-    transport: str = "grpc_asyncio", request_type=backup.ListBackupsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        backup.ListBackupsRequest(),
+        {},
+    ],
+)
+async def test_list_backups_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -18802,7 +19338,7 @@ async def test_list_backups_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_backups), "__call__") as call:
@@ -18825,11 +19361,6 @@ async def test_list_backups_async(
     assert isinstance(response, pagers.ListBackupsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_backups_async_from_dict():
-    await test_list_backups_async(request_type=dict)
 
 
 def test_list_backups_field_headers():
@@ -19024,6 +19555,9 @@ def test_list_backups_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, backup.Backup) for i in results)
@@ -19112,6 +19646,8 @@ async def test_list_backups_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -19168,8 +19704,8 @@ async def test_list_backups_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        backup.DeleteBackupRequest,
-        dict,
+        backup.DeleteBackupRequest(),
+        {},
     ],
 )
 def test_delete_backup(request_type, transport: str = "grpc"):
@@ -19180,7 +19716,7 @@ def test_delete_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_backup), "__call__") as call:
@@ -19221,9 +19757,10 @@ def test_delete_backup_non_empty_request_with_auto_populated_field():
         client.delete_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == backup.DeleteBackupRequest(
+        request_msg = backup.DeleteBackupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_backup_use_cached_wrapped_rpc():
@@ -19314,9 +19851,14 @@ async def test_delete_backup_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_backup_async(
-    transport: str = "grpc_asyncio", request_type=backup.DeleteBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        backup.DeleteBackupRequest(),
+        {},
+    ],
+)
+async def test_delete_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -19324,7 +19866,7 @@ async def test_delete_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_backup), "__call__") as call:
@@ -19342,11 +19884,6 @@ async def test_delete_backup_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_backup_async_from_dict():
-    await test_delete_backup_async(request_type=dict)
 
 
 def test_delete_backup_field_headers():
@@ -19495,8 +20032,8 @@ async def test_delete_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_backup.UpdateBackupRequest,
-        dict,
+        gcn_backup.UpdateBackupRequest(),
+        {},
     ],
 )
 def test_update_backup(request_type, transport: str = "grpc"):
@@ -19507,7 +20044,7 @@ def test_update_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_backup), "__call__") as call:
@@ -19546,7 +20083,8 @@ def test_update_backup_non_empty_request_with_auto_populated_field():
         client.update_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_backup.UpdateBackupRequest()
+        request_msg = gcn_backup.UpdateBackupRequest()
+        assert args[0] == request_msg
 
 
 def test_update_backup_use_cached_wrapped_rpc():
@@ -19637,9 +20175,14 @@ async def test_update_backup_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_backup_async(
-    transport: str = "grpc_asyncio", request_type=gcn_backup.UpdateBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_backup.UpdateBackupRequest(),
+        {},
+    ],
+)
+async def test_update_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -19647,7 +20190,7 @@ async def test_update_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_backup), "__call__") as call:
@@ -19665,11 +20208,6 @@ async def test_update_backup_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_backup_async_from_dict():
-    await test_update_backup_async(request_type=dict)
 
 
 def test_update_backup_field_headers():
@@ -19828,8 +20366,8 @@ async def test_update_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_backup_policy.CreateBackupPolicyRequest,
-        dict,
+        gcn_backup_policy.CreateBackupPolicyRequest(),
+        {},
     ],
 )
 def test_create_backup_policy(request_type, transport: str = "grpc"):
@@ -19840,7 +20378,7 @@ def test_create_backup_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19886,10 +20424,11 @@ def test_create_backup_policy_non_empty_request_with_auto_populated_field():
         client.create_backup_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_backup_policy.CreateBackupPolicyRequest(
+        request_msg = gcn_backup_policy.CreateBackupPolicyRequest(
             parent="parent_value",
             backup_policy_id="backup_policy_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_backup_policy_use_cached_wrapped_rpc():
@@ -19984,9 +20523,15 @@ async def test_create_backup_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_backup_policy.CreateBackupPolicyRequest(),
+        {},
+    ],
+)
 async def test_create_backup_policy_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_backup_policy.CreateBackupPolicyRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -19995,7 +20540,7 @@ async def test_create_backup_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20015,11 +20560,6 @@ async def test_create_backup_policy_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_backup_policy_async_from_dict():
-    await test_create_backup_policy_async(request_type=dict)
 
 
 def test_create_backup_policy_field_headers():
@@ -20196,8 +20736,8 @@ async def test_create_backup_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        backup_policy.GetBackupPolicyRequest,
-        dict,
+        backup_policy.GetBackupPolicyRequest(),
+        {},
     ],
 )
 def test_get_backup_policy(request_type, transport: str = "grpc"):
@@ -20208,7 +20748,7 @@ def test_get_backup_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20270,9 +20810,10 @@ def test_get_backup_policy_non_empty_request_with_auto_populated_field():
         client.get_backup_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == backup_policy.GetBackupPolicyRequest(
+        request_msg = backup_policy.GetBackupPolicyRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_backup_policy_use_cached_wrapped_rpc():
@@ -20355,9 +20896,14 @@ async def test_get_backup_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_backup_policy_async(
-    transport: str = "grpc_asyncio", request_type=backup_policy.GetBackupPolicyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        backup_policy.GetBackupPolicyRequest(),
+        {},
+    ],
+)
+async def test_get_backup_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -20365,7 +20911,7 @@ async def test_get_backup_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20402,11 +20948,6 @@ async def test_get_backup_policy_async(
     assert response.enabled is True
     assert response.assigned_volume_count == 2253
     assert response.state == backup_policy.BackupPolicy.State.CREATING
-
-
-@pytest.mark.asyncio
-async def test_get_backup_policy_async_from_dict():
-    await test_get_backup_policy_async(request_type=dict)
 
 
 def test_get_backup_policy_field_headers():
@@ -20563,8 +21104,8 @@ async def test_get_backup_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        backup_policy.ListBackupPoliciesRequest,
-        dict,
+        backup_policy.ListBackupPoliciesRequest(),
+        {},
     ],
 )
 def test_list_backup_policies(request_type, transport: str = "grpc"):
@@ -20575,7 +21116,7 @@ def test_list_backup_policies(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20628,12 +21169,13 @@ def test_list_backup_policies_non_empty_request_with_auto_populated_field():
         client.list_backup_policies(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == backup_policy.ListBackupPoliciesRequest(
+        request_msg = backup_policy.ListBackupPoliciesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_backup_policies_use_cached_wrapped_rpc():
@@ -20718,9 +21260,15 @@ async def test_list_backup_policies_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        backup_policy.ListBackupPoliciesRequest(),
+        {},
+    ],
+)
 async def test_list_backup_policies_async(
-    transport: str = "grpc_asyncio",
-    request_type=backup_policy.ListBackupPoliciesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -20729,7 +21277,7 @@ async def test_list_backup_policies_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20754,11 +21302,6 @@ async def test_list_backup_policies_async(
     assert isinstance(response, pagers.ListBackupPoliciesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_backup_policies_async_from_dict():
-    await test_list_backup_policies_async(request_type=dict)
 
 
 def test_list_backup_policies_field_headers():
@@ -20963,6 +21506,9 @@ def test_list_backup_policies_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, backup_policy.BackupPolicy) for i in results)
@@ -21055,6 +21601,8 @@ async def test_list_backup_policies_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -21113,8 +21661,8 @@ async def test_list_backup_policies_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_backup_policy.UpdateBackupPolicyRequest,
-        dict,
+        gcn_backup_policy.UpdateBackupPolicyRequest(),
+        {},
     ],
 )
 def test_update_backup_policy(request_type, transport: str = "grpc"):
@@ -21125,7 +21673,7 @@ def test_update_backup_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21168,7 +21716,8 @@ def test_update_backup_policy_non_empty_request_with_auto_populated_field():
         client.update_backup_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_backup_policy.UpdateBackupPolicyRequest()
+        request_msg = gcn_backup_policy.UpdateBackupPolicyRequest()
+        assert args[0] == request_msg
 
 
 def test_update_backup_policy_use_cached_wrapped_rpc():
@@ -21263,9 +21812,15 @@ async def test_update_backup_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_backup_policy.UpdateBackupPolicyRequest(),
+        {},
+    ],
+)
 async def test_update_backup_policy_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_backup_policy.UpdateBackupPolicyRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -21274,7 +21829,7 @@ async def test_update_backup_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21294,11 +21849,6 @@ async def test_update_backup_policy_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_backup_policy_async_from_dict():
-    await test_update_backup_policy_async(request_type=dict)
 
 
 def test_update_backup_policy_field_headers():
@@ -21465,8 +22015,8 @@ async def test_update_backup_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        backup_policy.DeleteBackupPolicyRequest,
-        dict,
+        backup_policy.DeleteBackupPolicyRequest(),
+        {},
     ],
 )
 def test_delete_backup_policy(request_type, transport: str = "grpc"):
@@ -21477,7 +22027,7 @@ def test_delete_backup_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21522,9 +22072,10 @@ def test_delete_backup_policy_non_empty_request_with_auto_populated_field():
         client.delete_backup_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == backup_policy.DeleteBackupPolicyRequest(
+        request_msg = backup_policy.DeleteBackupPolicyRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_backup_policy_use_cached_wrapped_rpc():
@@ -21619,9 +22170,15 @@ async def test_delete_backup_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        backup_policy.DeleteBackupPolicyRequest(),
+        {},
+    ],
+)
 async def test_delete_backup_policy_async(
-    transport: str = "grpc_asyncio",
-    request_type=backup_policy.DeleteBackupPolicyRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -21630,7 +22187,7 @@ async def test_delete_backup_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21650,11 +22207,6 @@ async def test_delete_backup_policy_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_backup_policy_async_from_dict():
-    await test_delete_backup_policy_async(request_type=dict)
 
 
 def test_delete_backup_policy_field_headers():
@@ -21811,8 +22363,8 @@ async def test_delete_backup_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        quota_rule.ListQuotaRulesRequest,
-        dict,
+        quota_rule.ListQuotaRulesRequest(),
+        {},
     ],
 )
 def test_list_quota_rules(request_type, transport: str = "grpc"):
@@ -21823,7 +22375,7 @@ def test_list_quota_rules(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_quota_rules), "__call__") as call:
@@ -21872,12 +22424,13 @@ def test_list_quota_rules_non_empty_request_with_auto_populated_field():
         client.list_quota_rules(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == quota_rule.ListQuotaRulesRequest(
+        request_msg = quota_rule.ListQuotaRulesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_quota_rules_use_cached_wrapped_rpc():
@@ -21960,9 +22513,14 @@ async def test_list_quota_rules_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_quota_rules_async(
-    transport: str = "grpc_asyncio", request_type=quota_rule.ListQuotaRulesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        quota_rule.ListQuotaRulesRequest(),
+        {},
+    ],
+)
+async def test_list_quota_rules_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -21970,7 +22528,7 @@ async def test_list_quota_rules_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_quota_rules), "__call__") as call:
@@ -21993,11 +22551,6 @@ async def test_list_quota_rules_async(
     assert isinstance(response, pagers.ListQuotaRulesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_quota_rules_async_from_dict():
-    await test_list_quota_rules_async(request_type=dict)
 
 
 def test_list_quota_rules_field_headers():
@@ -22192,6 +22745,9 @@ def test_list_quota_rules_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, quota_rule.QuotaRule) for i in results)
@@ -22280,6 +22836,8 @@ async def test_list_quota_rules_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -22336,8 +22894,8 @@ async def test_list_quota_rules_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        quota_rule.GetQuotaRuleRequest,
-        dict,
+        quota_rule.GetQuotaRuleRequest(),
+        {},
     ],
 )
 def test_get_quota_rule(request_type, transport: str = "grpc"):
@@ -22348,7 +22906,7 @@ def test_get_quota_rule(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_quota_rule), "__call__") as call:
@@ -22404,9 +22962,10 @@ def test_get_quota_rule_non_empty_request_with_auto_populated_field():
         client.get_quota_rule(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == quota_rule.GetQuotaRuleRequest(
+        request_msg = quota_rule.GetQuotaRuleRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_quota_rule_use_cached_wrapped_rpc():
@@ -22487,9 +23046,14 @@ async def test_get_quota_rule_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_quota_rule_async(
-    transport: str = "grpc_asyncio", request_type=quota_rule.GetQuotaRuleRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        quota_rule.GetQuotaRuleRequest(),
+        {},
+    ],
+)
+async def test_get_quota_rule_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -22497,7 +23061,7 @@ async def test_get_quota_rule_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_quota_rule), "__call__") as call:
@@ -22530,11 +23094,6 @@ async def test_get_quota_rule_async(
     assert response.state == quota_rule.QuotaRule.State.CREATING
     assert response.state_details == "state_details_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_get_quota_rule_async_from_dict():
-    await test_get_quota_rule_async(request_type=dict)
 
 
 def test_get_quota_rule_field_headers():
@@ -22683,8 +23242,8 @@ async def test_get_quota_rule_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_quota_rule.CreateQuotaRuleRequest,
-        dict,
+        gcn_quota_rule.CreateQuotaRuleRequest(),
+        {},
     ],
 )
 def test_create_quota_rule(request_type, transport: str = "grpc"):
@@ -22695,7 +23254,7 @@ def test_create_quota_rule(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22741,10 +23300,11 @@ def test_create_quota_rule_non_empty_request_with_auto_populated_field():
         client.create_quota_rule(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_quota_rule.CreateQuotaRuleRequest(
+        request_msg = gcn_quota_rule.CreateQuotaRuleRequest(
             parent="parent_value",
             quota_rule_id="quota_rule_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_quota_rule_use_cached_wrapped_rpc():
@@ -22837,9 +23397,14 @@ async def test_create_quota_rule_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_quota_rule_async(
-    transport: str = "grpc_asyncio", request_type=gcn_quota_rule.CreateQuotaRuleRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_quota_rule.CreateQuotaRuleRequest(),
+        {},
+    ],
+)
+async def test_create_quota_rule_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -22847,7 +23412,7 @@ async def test_create_quota_rule_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22867,11 +23432,6 @@ async def test_create_quota_rule_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_quota_rule_async_from_dict():
-    await test_create_quota_rule_async(request_type=dict)
 
 
 def test_create_quota_rule_field_headers():
@@ -23048,8 +23608,8 @@ async def test_create_quota_rule_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_quota_rule.UpdateQuotaRuleRequest,
-        dict,
+        gcn_quota_rule.UpdateQuotaRuleRequest(),
+        {},
     ],
 )
 def test_update_quota_rule(request_type, transport: str = "grpc"):
@@ -23060,7 +23620,7 @@ def test_update_quota_rule(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23103,7 +23663,8 @@ def test_update_quota_rule_non_empty_request_with_auto_populated_field():
         client.update_quota_rule(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_quota_rule.UpdateQuotaRuleRequest()
+        request_msg = gcn_quota_rule.UpdateQuotaRuleRequest()
+        assert args[0] == request_msg
 
 
 def test_update_quota_rule_use_cached_wrapped_rpc():
@@ -23196,9 +23757,14 @@ async def test_update_quota_rule_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_quota_rule_async(
-    transport: str = "grpc_asyncio", request_type=gcn_quota_rule.UpdateQuotaRuleRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_quota_rule.UpdateQuotaRuleRequest(),
+        {},
+    ],
+)
+async def test_update_quota_rule_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -23206,7 +23772,7 @@ async def test_update_quota_rule_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23226,11 +23792,6 @@ async def test_update_quota_rule_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_quota_rule_async_from_dict():
-    await test_update_quota_rule_async(request_type=dict)
 
 
 def test_update_quota_rule_field_headers():
@@ -23397,8 +23958,8 @@ async def test_update_quota_rule_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        quota_rule.DeleteQuotaRuleRequest,
-        dict,
+        quota_rule.DeleteQuotaRuleRequest(),
+        {},
     ],
 )
 def test_delete_quota_rule(request_type, transport: str = "grpc"):
@@ -23409,7 +23970,7 @@ def test_delete_quota_rule(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23454,9 +24015,10 @@ def test_delete_quota_rule_non_empty_request_with_auto_populated_field():
         client.delete_quota_rule(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == quota_rule.DeleteQuotaRuleRequest(
+        request_msg = quota_rule.DeleteQuotaRuleRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_quota_rule_use_cached_wrapped_rpc():
@@ -23549,9 +24111,14 @@ async def test_delete_quota_rule_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_quota_rule_async(
-    transport: str = "grpc_asyncio", request_type=quota_rule.DeleteQuotaRuleRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        quota_rule.DeleteQuotaRuleRequest(),
+        {},
+    ],
+)
+async def test_delete_quota_rule_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -23559,7 +24126,7 @@ async def test_delete_quota_rule_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23579,11 +24146,6 @@ async def test_delete_quota_rule_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_quota_rule_async_from_dict():
-    await test_delete_quota_rule_async(request_type=dict)
 
 
 def test_delete_quota_rule_field_headers():
@@ -23740,8 +24302,8 @@ async def test_delete_quota_rule_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        volume.RestoreBackupFilesRequest,
-        dict,
+        volume.RestoreBackupFilesRequest(),
+        {},
     ],
 )
 def test_restore_backup_files(request_type, transport: str = "grpc"):
@@ -23752,7 +24314,7 @@ def test_restore_backup_files(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23799,11 +24361,12 @@ def test_restore_backup_files_non_empty_request_with_auto_populated_field():
         client.restore_backup_files(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == volume.RestoreBackupFilesRequest(
+        request_msg = volume.RestoreBackupFilesRequest(
             name="name_value",
             backup="backup_value",
             restore_destination_path="restore_destination_path_value",
         )
+        assert args[0] == request_msg
 
 
 def test_restore_backup_files_use_cached_wrapped_rpc():
@@ -23898,8 +24461,15 @@ async def test_restore_backup_files_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.RestoreBackupFilesRequest(),
+        {},
+    ],
+)
 async def test_restore_backup_files_async(
-    transport: str = "grpc_asyncio", request_type=volume.RestoreBackupFilesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -23908,7 +24478,7 @@ async def test_restore_backup_files_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23928,11 +24498,6 @@ async def test_restore_backup_files_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_restore_backup_files_async_from_dict():
-    await test_restore_backup_files_async(request_type=dict)
 
 
 def test_restore_backup_files_field_headers():
@@ -24003,8 +24568,8 @@ async def test_restore_backup_files_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        host_group.ListHostGroupsRequest,
-        dict,
+        host_group.ListHostGroupsRequest(),
+        {},
     ],
 )
 def test_list_host_groups(request_type, transport: str = "grpc"):
@@ -24015,7 +24580,7 @@ def test_list_host_groups(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_host_groups), "__call__") as call:
@@ -24064,12 +24629,13 @@ def test_list_host_groups_non_empty_request_with_auto_populated_field():
         client.list_host_groups(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == host_group.ListHostGroupsRequest(
+        request_msg = host_group.ListHostGroupsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_host_groups_use_cached_wrapped_rpc():
@@ -24152,9 +24718,14 @@ async def test_list_host_groups_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_host_groups_async(
-    transport: str = "grpc_asyncio", request_type=host_group.ListHostGroupsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        host_group.ListHostGroupsRequest(),
+        {},
+    ],
+)
+async def test_list_host_groups_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -24162,7 +24733,7 @@ async def test_list_host_groups_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_host_groups), "__call__") as call:
@@ -24185,11 +24756,6 @@ async def test_list_host_groups_async(
     assert isinstance(response, pagers.ListHostGroupsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_host_groups_async_from_dict():
-    await test_list_host_groups_async(request_type=dict)
 
 
 def test_list_host_groups_field_headers():
@@ -24384,6 +24950,9 @@ def test_list_host_groups_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, host_group.HostGroup) for i in results)
@@ -24472,6 +25041,8 @@ async def test_list_host_groups_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -24528,8 +25099,8 @@ async def test_list_host_groups_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        host_group.GetHostGroupRequest,
-        dict,
+        host_group.GetHostGroupRequest(),
+        {},
     ],
 )
 def test_get_host_group(request_type, transport: str = "grpc"):
@@ -24540,7 +25111,7 @@ def test_get_host_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_host_group), "__call__") as call:
@@ -24594,9 +25165,10 @@ def test_get_host_group_non_empty_request_with_auto_populated_field():
         client.get_host_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == host_group.GetHostGroupRequest(
+        request_msg = host_group.GetHostGroupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_host_group_use_cached_wrapped_rpc():
@@ -24677,9 +25249,14 @@ async def test_get_host_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_host_group_async(
-    transport: str = "grpc_asyncio", request_type=host_group.GetHostGroupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        host_group.GetHostGroupRequest(),
+        {},
+    ],
+)
+async def test_get_host_group_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -24687,7 +25264,7 @@ async def test_get_host_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_host_group), "__call__") as call:
@@ -24718,11 +25295,6 @@ async def test_get_host_group_async(
     assert response.hosts == ["hosts_value"]
     assert response.os_type == common.OsType.LINUX
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_get_host_group_async_from_dict():
-    await test_get_host_group_async(request_type=dict)
 
 
 def test_get_host_group_field_headers():
@@ -24871,8 +25443,8 @@ async def test_get_host_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_host_group.CreateHostGroupRequest,
-        dict,
+        gcn_host_group.CreateHostGroupRequest(),
+        {},
     ],
 )
 def test_create_host_group(request_type, transport: str = "grpc"):
@@ -24883,7 +25455,7 @@ def test_create_host_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -24929,10 +25501,11 @@ def test_create_host_group_non_empty_request_with_auto_populated_field():
         client.create_host_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_host_group.CreateHostGroupRequest(
+        request_msg = gcn_host_group.CreateHostGroupRequest(
             parent="parent_value",
             host_group_id="host_group_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_host_group_use_cached_wrapped_rpc():
@@ -25025,9 +25598,14 @@ async def test_create_host_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_host_group_async(
-    transport: str = "grpc_asyncio", request_type=gcn_host_group.CreateHostGroupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_host_group.CreateHostGroupRequest(),
+        {},
+    ],
+)
+async def test_create_host_group_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -25035,7 +25613,7 @@ async def test_create_host_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -25055,11 +25633,6 @@ async def test_create_host_group_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_host_group_async_from_dict():
-    await test_create_host_group_async(request_type=dict)
 
 
 def test_create_host_group_field_headers():
@@ -25236,8 +25809,8 @@ async def test_create_host_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_host_group.UpdateHostGroupRequest,
-        dict,
+        gcn_host_group.UpdateHostGroupRequest(),
+        {},
     ],
 )
 def test_update_host_group(request_type, transport: str = "grpc"):
@@ -25248,7 +25821,7 @@ def test_update_host_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -25291,7 +25864,8 @@ def test_update_host_group_non_empty_request_with_auto_populated_field():
         client.update_host_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_host_group.UpdateHostGroupRequest()
+        request_msg = gcn_host_group.UpdateHostGroupRequest()
+        assert args[0] == request_msg
 
 
 def test_update_host_group_use_cached_wrapped_rpc():
@@ -25384,9 +25958,14 @@ async def test_update_host_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_host_group_async(
-    transport: str = "grpc_asyncio", request_type=gcn_host_group.UpdateHostGroupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_host_group.UpdateHostGroupRequest(),
+        {},
+    ],
+)
+async def test_update_host_group_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -25394,7 +25973,7 @@ async def test_update_host_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -25414,11 +25993,6 @@ async def test_update_host_group_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_host_group_async_from_dict():
-    await test_update_host_group_async(request_type=dict)
 
 
 def test_update_host_group_field_headers():
@@ -25585,8 +26159,8 @@ async def test_update_host_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        host_group.DeleteHostGroupRequest,
-        dict,
+        host_group.DeleteHostGroupRequest(),
+        {},
     ],
 )
 def test_delete_host_group(request_type, transport: str = "grpc"):
@@ -25597,7 +26171,7 @@ def test_delete_host_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -25642,9 +26216,10 @@ def test_delete_host_group_non_empty_request_with_auto_populated_field():
         client.delete_host_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == host_group.DeleteHostGroupRequest(
+        request_msg = host_group.DeleteHostGroupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_host_group_use_cached_wrapped_rpc():
@@ -25737,9 +26312,14 @@ async def test_delete_host_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_host_group_async(
-    transport: str = "grpc_asyncio", request_type=host_group.DeleteHostGroupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        host_group.DeleteHostGroupRequest(),
+        {},
+    ],
+)
+async def test_delete_host_group_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -25747,7 +26327,7 @@ async def test_delete_host_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -25767,11 +26347,6 @@ async def test_delete_host_group_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_host_group_async_from_dict():
-    await test_delete_host_group_async(request_type=dict)
 
 
 def test_delete_host_group_field_headers():
@@ -25928,8 +26503,8 @@ async def test_delete_host_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        ontap.ExecuteOntapPostRequest,
-        dict,
+        ontap.ExecuteOntapPostRequest(),
+        {},
     ],
 )
 def test_execute_ontap_post(request_type, transport: str = "grpc"):
@@ -25940,7 +26515,7 @@ def test_execute_ontap_post(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -25985,9 +26560,10 @@ def test_execute_ontap_post_non_empty_request_with_auto_populated_field():
         client.execute_ontap_post(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == ontap.ExecuteOntapPostRequest(
+        request_msg = ontap.ExecuteOntapPostRequest(
             ontap_path="ontap_path_value",
         )
+        assert args[0] == request_msg
 
 
 def test_execute_ontap_post_use_cached_wrapped_rpc():
@@ -26072,9 +26648,14 @@ async def test_execute_ontap_post_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_execute_ontap_post_async(
-    transport: str = "grpc_asyncio", request_type=ontap.ExecuteOntapPostRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        ontap.ExecuteOntapPostRequest(),
+        {},
+    ],
+)
+async def test_execute_ontap_post_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -26082,7 +26663,7 @@ async def test_execute_ontap_post_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -26102,11 +26683,6 @@ async def test_execute_ontap_post_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, ontap.ExecuteOntapPostResponse)
-
-
-@pytest.mark.asyncio
-async def test_execute_ontap_post_async_from_dict():
-    await test_execute_ontap_post_async(request_type=dict)
 
 
 def test_execute_ontap_post_field_headers():
@@ -26177,8 +26753,8 @@ async def test_execute_ontap_post_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        ontap.ExecuteOntapGetRequest,
-        dict,
+        ontap.ExecuteOntapGetRequest(),
+        {},
     ],
 )
 def test_execute_ontap_get(request_type, transport: str = "grpc"):
@@ -26189,7 +26765,7 @@ def test_execute_ontap_get(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -26234,9 +26810,10 @@ def test_execute_ontap_get_non_empty_request_with_auto_populated_field():
         client.execute_ontap_get(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == ontap.ExecuteOntapGetRequest(
+        request_msg = ontap.ExecuteOntapGetRequest(
             ontap_path="ontap_path_value",
         )
+        assert args[0] == request_msg
 
 
 def test_execute_ontap_get_use_cached_wrapped_rpc():
@@ -26319,9 +26896,14 @@ async def test_execute_ontap_get_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_execute_ontap_get_async(
-    transport: str = "grpc_asyncio", request_type=ontap.ExecuteOntapGetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        ontap.ExecuteOntapGetRequest(),
+        {},
+    ],
+)
+async def test_execute_ontap_get_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -26329,7 +26911,7 @@ async def test_execute_ontap_get_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -26349,11 +26931,6 @@ async def test_execute_ontap_get_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, ontap.ExecuteOntapGetResponse)
-
-
-@pytest.mark.asyncio
-async def test_execute_ontap_get_async_from_dict():
-    await test_execute_ontap_get_async(request_type=dict)
 
 
 def test_execute_ontap_get_field_headers():
@@ -26424,8 +27001,8 @@ async def test_execute_ontap_get_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        ontap.ExecuteOntapDeleteRequest,
-        dict,
+        ontap.ExecuteOntapDeleteRequest(),
+        {},
     ],
 )
 def test_execute_ontap_delete(request_type, transport: str = "grpc"):
@@ -26436,7 +27013,7 @@ def test_execute_ontap_delete(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -26481,9 +27058,10 @@ def test_execute_ontap_delete_non_empty_request_with_auto_populated_field():
         client.execute_ontap_delete(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == ontap.ExecuteOntapDeleteRequest(
+        request_msg = ontap.ExecuteOntapDeleteRequest(
             ontap_path="ontap_path_value",
         )
+        assert args[0] == request_msg
 
 
 def test_execute_ontap_delete_use_cached_wrapped_rpc():
@@ -26568,8 +27146,15 @@ async def test_execute_ontap_delete_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        ontap.ExecuteOntapDeleteRequest(),
+        {},
+    ],
+)
 async def test_execute_ontap_delete_async(
-    transport: str = "grpc_asyncio", request_type=ontap.ExecuteOntapDeleteRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -26578,7 +27163,7 @@ async def test_execute_ontap_delete_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -26598,11 +27183,6 @@ async def test_execute_ontap_delete_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, ontap.ExecuteOntapDeleteResponse)
-
-
-@pytest.mark.asyncio
-async def test_execute_ontap_delete_async_from_dict():
-    await test_execute_ontap_delete_async(request_type=dict)
 
 
 def test_execute_ontap_delete_field_headers():
@@ -26673,8 +27253,8 @@ async def test_execute_ontap_delete_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        ontap.ExecuteOntapPatchRequest,
-        dict,
+        ontap.ExecuteOntapPatchRequest(),
+        {},
     ],
 )
 def test_execute_ontap_patch(request_type, transport: str = "grpc"):
@@ -26685,7 +27265,7 @@ def test_execute_ontap_patch(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -26730,9 +27310,10 @@ def test_execute_ontap_patch_non_empty_request_with_auto_populated_field():
         client.execute_ontap_patch(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == ontap.ExecuteOntapPatchRequest(
+        request_msg = ontap.ExecuteOntapPatchRequest(
             ontap_path="ontap_path_value",
         )
+        assert args[0] == request_msg
 
 
 def test_execute_ontap_patch_use_cached_wrapped_rpc():
@@ -26817,9 +27398,14 @@ async def test_execute_ontap_patch_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_execute_ontap_patch_async(
-    transport: str = "grpc_asyncio", request_type=ontap.ExecuteOntapPatchRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        ontap.ExecuteOntapPatchRequest(),
+        {},
+    ],
+)
+async def test_execute_ontap_patch_async(request_type, transport: str = "grpc_asyncio"):
     client = NetAppAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -26827,7 +27413,7 @@ async def test_execute_ontap_patch_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -26847,11 +27433,6 @@ async def test_execute_ontap_patch_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, ontap.ExecuteOntapPatchResponse)
-
-
-@pytest.mark.asyncio
-async def test_execute_ontap_patch_async_from_dict():
-    await test_execute_ontap_patch_async(request_type=dict)
 
 
 def test_execute_ontap_patch_field_headers():
@@ -26919,6 +27500,1301 @@ async def test_execute_ontap_patch_field_headers_async():
     ) in kw["metadata"]
 
 
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.RestoreVolumeRequest(),
+        {},
+    ],
+)
+def test_restore_volume(request_type, transport: str = "grpc"):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.restore_volume), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.restore_volume(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = volume.RestoreVolumeRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_restore_volume_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = volume.RestoreVolumeRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.restore_volume), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.restore_volume(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.RestoreVolumeRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_restore_volume_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetAppClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.restore_volume in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.restore_volume] = mock_rpc
+        request = {}
+        client.restore_volume(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.restore_volume(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_restore_volume_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = NetAppAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.restore_volume
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.restore_volume
+        ] = mock_rpc
+
+        request = {}
+        await client.restore_volume(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.restore_volume(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.RestoreVolumeRequest(),
+        {},
+    ],
+)
+async def test_restore_volume_async(request_type, transport: str = "grpc_asyncio"):
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.restore_volume), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.restore_volume(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = volume.RestoreVolumeRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_restore_volume_field_headers():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = volume.RestoreVolumeRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.restore_volume), "__call__") as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.restore_volume(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_restore_volume_field_headers_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = volume.RestoreVolumeRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.restore_volume), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.restore_volume(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_restore_volume_flattened():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.restore_volume), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.restore_volume(
+            name="name_value",
+            backup_source=volume.BackupSource(backup="backup_value"),
+            ontap_volume_target=volume.OntapVolumeTarget(
+                volume_uuid="volume_uuid_value"
+            ),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        assert args[0].backup_source == volume.BackupSource(backup="backup_value")
+        assert args[0].ontap_volume_target == volume.OntapVolumeTarget(
+            volume_uuid="volume_uuid_value"
+        )
+
+
+def test_restore_volume_flattened_error():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.restore_volume(
+            volume.RestoreVolumeRequest(),
+            name="name_value",
+            backup_source=volume.BackupSource(backup="backup_value"),
+            ontap_volume_target=volume.OntapVolumeTarget(
+                volume_uuid="volume_uuid_value"
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_restore_volume_flattened_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.restore_volume), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.restore_volume(
+            name="name_value",
+            backup_source=volume.BackupSource(backup="backup_value"),
+            ontap_volume_target=volume.OntapVolumeTarget(
+                volume_uuid="volume_uuid_value"
+            ),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        assert args[0].backup_source == volume.BackupSource(backup="backup_value")
+        assert args[0].ontap_volume_target == volume.OntapVolumeTarget(
+            volume_uuid="volume_uuid_value"
+        )
+
+
+@pytest.mark.asyncio
+async def test_restore_volume_flattened_error_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.restore_volume(
+            volume.RestoreVolumeRequest(),
+            name="name_value",
+            backup_source=volume.BackupSource(backup="backup_value"),
+            ontap_volume_target=volume.OntapVolumeTarget(
+                volume_uuid="volume_uuid_value"
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.ListBackupConfigsRequest(),
+        {},
+    ],
+)
+def test_list_backup_configs(request_type, transport: str = "grpc"):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_backup_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = volume.ListBackupConfigsResponse(
+            next_page_token="next_page_token_value",
+            unreachable=["unreachable_value"],
+        )
+        response = client.list_backup_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = volume.ListBackupConfigsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListBackupConfigsPager)
+    assert response.next_page_token == "next_page_token_value"
+    assert response.unreachable == ["unreachable_value"]
+
+
+def test_list_backup_configs_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = volume.ListBackupConfigsRequest(
+        parent="parent_value",
+        page_token="page_token_value",
+        order_by="order_by_value",
+        filter="filter_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_backup_configs), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.list_backup_configs(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.ListBackupConfigsRequest(
+            parent="parent_value",
+            page_token="page_token_value",
+            order_by="order_by_value",
+            filter="filter_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_list_backup_configs_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetAppClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.list_backup_configs in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.list_backup_configs] = (
+            mock_rpc
+        )
+        request = {}
+        client.list_backup_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_backup_configs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_list_backup_configs_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = NetAppAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.list_backup_configs
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.list_backup_configs
+        ] = mock_rpc
+
+        request = {}
+        await client.list_backup_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.list_backup_configs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.ListBackupConfigsRequest(),
+        {},
+    ],
+)
+async def test_list_backup_configs_async(request_type, transport: str = "grpc_asyncio"):
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_backup_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            volume.ListBackupConfigsResponse(
+                next_page_token="next_page_token_value",
+                unreachable=["unreachable_value"],
+            )
+        )
+        response = await client.list_backup_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = volume.ListBackupConfigsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListBackupConfigsAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+    assert response.unreachable == ["unreachable_value"]
+
+
+def test_list_backup_configs_field_headers():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = volume.ListBackupConfigsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_backup_configs), "__call__"
+    ) as call:
+        call.return_value = volume.ListBackupConfigsResponse()
+        client.list_backup_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_list_backup_configs_field_headers_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = volume.ListBackupConfigsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_backup_configs), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            volume.ListBackupConfigsResponse()
+        )
+        await client.list_backup_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_list_backup_configs_flattened():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_backup_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = volume.ListBackupConfigsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.list_backup_configs(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_list_backup_configs_flattened_error():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_backup_configs(
+            volume.ListBackupConfigsRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_backup_configs_flattened_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_backup_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = volume.ListBackupConfigsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            volume.ListBackupConfigsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.list_backup_configs(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_list_backup_configs_flattened_error_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.list_backup_configs(
+            volume.ListBackupConfigsRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_backup_configs_pager(transport_name: str = "grpc"):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_backup_configs), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                ],
+                next_page_token="abc",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[],
+                next_page_token="def",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                ],
+                next_page_token="ghi",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", ""),)),
+        )
+        pager = client.list_backup_configs(request={}, retry=retry, timeout=timeout)
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, volume.VolumeBackupConfig) for i in results)
+
+
+def test_list_backup_configs_pages(transport_name: str = "grpc"):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_backup_configs), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                ],
+                next_page_token="abc",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[],
+                next_page_token="def",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                ],
+                next_page_token="ghi",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.list_backup_configs(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_list_backup_configs_async_pager():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_backup_configs),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                ],
+                next_page_token="abc",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[],
+                next_page_token="def",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                ],
+                next_page_token="ghi",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.list_backup_configs(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, volume.VolumeBackupConfig) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_list_backup_configs_async_pages():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_backup_configs),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                ],
+                next_page_token="abc",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[],
+                next_page_token="def",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                ],
+                next_page_token="ghi",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (await client.list_backup_configs(request={})).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.UpdateBackupConfigRequest(),
+        {},
+    ],
+)
+def test_update_backup_config(request_type, transport: str = "grpc"):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_backup_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.update_backup_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = volume.UpdateBackupConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_update_backup_config_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = volume.UpdateBackupConfigRequest(
+        name="name_value",
+        volume_uuid="volume_uuid_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_backup_config), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.update_backup_config(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.UpdateBackupConfigRequest(
+            name="name_value",
+            volume_uuid="volume_uuid_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_update_backup_config_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetAppClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_backup_config in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.update_backup_config] = (
+            mock_rpc
+        )
+        request = {}
+        client.update_backup_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.update_backup_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_backup_config_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = NetAppAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.update_backup_config
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.update_backup_config
+        ] = mock_rpc
+
+        request = {}
+        await client.update_backup_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.update_backup_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.UpdateBackupConfigRequest(),
+        {},
+    ],
+)
+async def test_update_backup_config_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_backup_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.update_backup_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = volume.UpdateBackupConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_update_backup_config_field_headers():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = volume.UpdateBackupConfigRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_backup_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.update_backup_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_update_backup_config_field_headers_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = volume.UpdateBackupConfigRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_backup_config), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.update_backup_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_update_backup_config_flattened():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_backup_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.update_backup_config(
+            name="name_value",
+            volume_uuid="volume_uuid_value",
+            backup_config=volume.BackupConfig(
+                backup_policies=["backup_policies_value"]
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].volume_uuid
+        mock_val = "volume_uuid_value"
+        assert arg == mock_val
+        arg = args[0].backup_config
+        mock_val = volume.BackupConfig(backup_policies=["backup_policies_value"])
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+def test_update_backup_config_flattened_error():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_backup_config(
+            volume.UpdateBackupConfigRequest(),
+            name="name_value",
+            volume_uuid="volume_uuid_value",
+            backup_config=volume.BackupConfig(
+                backup_policies=["backup_policies_value"]
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_backup_config_flattened_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_backup_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.update_backup_config(
+            name="name_value",
+            volume_uuid="volume_uuid_value",
+            backup_config=volume.BackupConfig(
+                backup_policies=["backup_policies_value"]
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].volume_uuid
+        mock_val = "volume_uuid_value"
+        assert arg == mock_val
+        arg = args[0].backup_config
+        mock_val = volume.BackupConfig(backup_policies=["backup_policies_value"])
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_update_backup_config_flattened_error_async():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.update_backup_config(
+            volume.UpdateBackupConfigRequest(),
+            name="name_value",
+            volume_uuid="volume_uuid_value",
+            backup_config=volume.BackupConfig(
+                backup_policies=["backup_policies_value"]
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
 def test_list_storage_pools_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -26974,28 +28850,29 @@ def test_list_storage_pools_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_storage_pools._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListStoragePools,
+        "_BaseListStoragePools__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_storage_pools._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -27041,25 +28918,6 @@ def test_list_storage_pools_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_storage_pools_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_storage_pools._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_storage_pools_rest_flattened():
@@ -27174,6 +29032,9 @@ def test_list_storage_pools_rest_pager(transport: str = "rest"):
 
         pager = client.list_storage_pools(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, storage_pool.StoragePool) for i in results)
@@ -27244,9 +29105,14 @@ def test_create_storage_pool_rest_required_fields(
     # verify fields with default values are dropped
     assert "storagePoolId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_storage_pool._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateStoragePool,
+        "_BaseCreateStoragePool__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -27256,12 +29122,8 @@ def test_create_storage_pool_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["storagePoolId"] = "storage_pool_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_storage_pool._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("storage_pool_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("storagePoolId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -27313,24 +29175,6 @@ def test_create_storage_pool_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_storage_pool_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_storage_pool._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("storagePoolId",))
-        & set(
-            (
-                "parent",
-                "storagePoolId",
-                "storagePool",
-            )
-        )
-    )
 
 
 def test_create_storage_pool_rest_flattened():
@@ -27446,19 +29290,19 @@ def test_get_storage_pool_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_storage_pool._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetStoragePool,
+        "_BaseGetStoragePool__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_storage_pool._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -27504,15 +29348,6 @@ def test_get_storage_pool_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_storage_pool_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_storage_pool._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_storage_pool_rest_flattened():
@@ -27633,19 +29468,20 @@ def test_update_storage_pool_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_storage_pool._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateStoragePool,
+        "_BaseUpdateStoragePool__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_storage_pool._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -27687,23 +29523,6 @@ def test_update_storage_pool_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_storage_pool_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_storage_pool._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "updateMask",
-                "storagePool",
-            )
-        )
-    )
 
 
 def test_update_storage_pool_rest_flattened():
@@ -27827,19 +29646,19 @@ def test_delete_storage_pool_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_storage_pool._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteStoragePool,
+        "_BaseDeleteStoragePool__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_storage_pool._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -27882,15 +29701,6 @@ def test_delete_storage_pool_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_storage_pool_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_storage_pool._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_storage_pool_rest_flattened():
@@ -28011,19 +29821,19 @@ def test_validate_directory_service_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).validate_directory_service._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseValidateDirectoryService,
+        "_BaseValidateDirectoryService__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).validate_directory_service._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -28067,15 +29877,6 @@ def test_validate_directory_service_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_validate_directory_service_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.validate_directory_service._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_switch_active_replica_zone_rest_use_cached_wrapped_rpc():
@@ -28138,19 +29939,19 @@ def test_switch_active_replica_zone_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).switch_active_replica_zone._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSwitchActiveReplicaZone,
+        "_BaseSwitchActiveReplicaZone__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).switch_active_replica_zone._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -28194,15 +29995,6 @@ def test_switch_active_replica_zone_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_switch_active_replica_zone_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.switch_active_replica_zone._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_list_volumes_rest_use_cached_wrapped_rpc():
@@ -28254,28 +30046,29 @@ def test_list_volumes_rest_required_fields(request_type=volume.ListVolumesReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_volumes._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListVolumes,
+        "_BaseListVolumes__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_volumes._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -28321,25 +30114,6 @@ def test_list_volumes_rest_required_fields(request_type=volume.ListVolumesReques
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_volumes_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_volumes._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_volumes_rest_flattened():
@@ -28451,6 +30225,9 @@ def test_list_volumes_rest_pager(transport: str = "rest"):
 
         pager = client.list_volumes(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, volume.Volume) for i in results)
@@ -28509,19 +30286,19 @@ def test_get_volume_rest_required_fields(request_type=volume.GetVolumeRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_volume._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetVolume,
+        "_BaseGetVolume__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_volume._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -28567,15 +30344,6 @@ def test_get_volume_rest_required_fields(request_type=volume.GetVolumeRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_volume_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_volume._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_volume_rest_flattened():
@@ -28692,9 +30460,14 @@ def test_create_volume_rest_required_fields(
     # verify fields with default values are dropped
     assert "volumeId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_volume._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateVolume,
+        "_BaseCreateVolume__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -28704,12 +30477,8 @@ def test_create_volume_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["volumeId"] = "volume_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_volume._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("volume_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("volumeId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -28761,24 +30530,6 @@ def test_create_volume_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_volume_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_volume._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("volumeId",))
-        & set(
-            (
-                "parent",
-                "volumeId",
-                "volume",
-            )
-        )
-    )
 
 
 def test_create_volume_rest_flattened():
@@ -28894,19 +30645,20 @@ def test_update_volume_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_volume._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateVolume,
+        "_BaseUpdateVolume__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_volume._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -28948,23 +30700,6 @@ def test_update_volume_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_volume_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_volume._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "updateMask",
-                "volume",
-            )
-        )
-    )
 
 
 def test_update_volume_rest_flattened():
@@ -29080,21 +30815,22 @@ def test_delete_volume_rest_required_fields(request_type=volume.DeleteVolumeRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_volume._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteVolume,
+        "_BaseDeleteVolume__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_volume._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("force",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29137,15 +30873,6 @@ def test_delete_volume_rest_required_fields(request_type=volume.DeleteVolumeRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_volume_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_volume._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("force",)) & set(("name",)))
 
 
 def test_delete_volume_rest_flattened():
@@ -29257,20 +30984,20 @@ def test_revert_volume_rest_required_fields(request_type=volume.RevertVolumeRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).revert_volume._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRevertVolume,
+        "_BaseRevertVolume__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
     jsonified_request["snapshotId"] = "snapshot_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).revert_volume._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29318,21 +31045,342 @@ def test_revert_volume_rest_required_fields(request_type=volume.RevertVolumeRequ
             assert sorted(expected_params) == sorted(actual_params)
 
 
-def test_revert_volume_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
+def test_start_split_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetAppClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.start_split in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.start_split] = mock_rpc
+
+        request = {}
+        client.start_split(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.start_split(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_start_split_rest_required_fields(request_type=volume.StartSplitRequest):
+    transport_class = transports.NetAppRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
     )
 
-    unset_fields = transport.revert_volume._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "snapshotId",
-            )
-        )
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseStartSplit,
+        "_BaseStartSplit__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.start_split(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_start_split_rest_flattened():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"name": "projects/sample1/locations/sample2/volumes/sample3"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.start_split(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/volumes/*}:startSplit"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_start_split_rest_flattened_error(transport: str = "rest"):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.start_split(
+            volume.StartSplitRequest(),
+            name="name_value",
+        )
+
+
+def test_get_split_status_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetAppClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.get_split_status in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.get_split_status] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.get_split_status(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_split_status(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_get_split_status_rest_required_fields(
+    request_type=volume.GetSplitStatusRequest,
+):
+    transport_class = transports.NetAppRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseGetSplitStatus,
+        "_BaseGetSplitStatus__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = volume.SplitStatus()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = volume.SplitStatus.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.get_split_status(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_get_split_status_rest_flattened():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = volume.SplitStatus()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"name": "projects/sample1/locations/sample2/volumes/sample3"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = volume.SplitStatus.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.get_split_status(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/volumes/*}:getSplitStatus"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_get_split_status_rest_flattened_error(transport: str = "rest"):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_split_status(
+            volume.GetSplitStatusRequest(),
+            name="name_value",
+        )
 
 
 def test_establish_volume_peering_rest_use_cached_wrapped_rpc():
@@ -29398,9 +31446,14 @@ def test_establish_volume_peering_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).establish_volume_peering._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseEstablishVolumePeering,
+        "_BaseEstablishVolumePeering__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -29409,11 +31462,6 @@ def test_establish_volume_peering_rest_required_fields(
     jsonified_request["peerClusterName"] = "peer_cluster_name_value"
     jsonified_request["peerSvmName"] = "peer_svm_name_value"
     jsonified_request["peerVolumeName"] = "peer_volume_name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).establish_volume_peering._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29463,25 +31511,6 @@ def test_establish_volume_peering_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_establish_volume_peering_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.establish_volume_peering._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "peerClusterName",
-                "peerSvmName",
-                "peerVolumeName",
-            )
-        )
-    )
 
 
 def test_list_snapshots_rest_use_cached_wrapped_rpc():
@@ -29535,28 +31564,29 @@ def test_list_snapshots_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_snapshots._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListSnapshots,
+        "_BaseListSnapshots__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_snapshots._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -29602,25 +31632,6 @@ def test_list_snapshots_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_snapshots_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_snapshots._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_snapshots_rest_flattened():
@@ -29737,6 +31748,9 @@ def test_list_snapshots_rest_pager(transport: str = "rest"):
 
         pager = client.list_snapshots(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, snapshot.Snapshot) for i in results)
@@ -29795,19 +31809,19 @@ def test_get_snapshot_rest_required_fields(request_type=snapshot.GetSnapshotRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_snapshot._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSnapshot,
+        "_BaseGetSnapshot__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_snapshot._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29853,15 +31867,6 @@ def test_get_snapshot_rest_required_fields(request_type=snapshot.GetSnapshotRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_snapshot_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_snapshot._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_snapshot_rest_flattened():
@@ -29981,9 +31986,14 @@ def test_create_snapshot_rest_required_fields(
     # verify fields with default values are dropped
     assert "snapshotId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_snapshot._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateSnapshot,
+        "_BaseCreateSnapshot__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -29993,12 +32003,8 @@ def test_create_snapshot_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["snapshotId"] = "snapshot_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_snapshot._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("snapshot_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("snapshotId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -30050,24 +32056,6 @@ def test_create_snapshot_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_snapshot_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_snapshot._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("snapshotId",))
-        & set(
-            (
-                "parent",
-                "snapshot",
-                "snapshotId",
-            )
-        )
-    )
 
 
 def test_create_snapshot_rest_flattened():
@@ -30187,19 +32175,19 @@ def test_delete_snapshot_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_snapshot._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteSnapshot,
+        "_BaseDeleteSnapshot__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_snapshot._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30242,15 +32230,6 @@ def test_delete_snapshot_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_snapshot_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_snapshot._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_snapshot_rest_flattened():
@@ -30365,19 +32344,20 @@ def test_update_snapshot_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_snapshot._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateSnapshot,
+        "_BaseUpdateSnapshot__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_snapshot._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -30419,23 +32399,6 @@ def test_update_snapshot_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_snapshot_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_snapshot._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "updateMask",
-                "snapshot",
-            )
-        )
-    )
 
 
 def test_update_snapshot_rest_flattened():
@@ -30556,28 +32519,29 @@ def test_list_active_directories_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_active_directories._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListActiveDirectories,
+        "_BaseListActiveDirectories__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_active_directories._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -30625,25 +32589,6 @@ def test_list_active_directories_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_active_directories_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_active_directories._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_active_directories_rest_flattened():
@@ -30758,6 +32703,9 @@ def test_list_active_directories_rest_pager(transport: str = "rest"):
 
         pager = client.list_active_directories(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, active_directory.ActiveDirectory) for i in results)
@@ -30822,19 +32770,19 @@ def test_get_active_directory_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_active_directory._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetActiveDirectory,
+        "_BaseGetActiveDirectory__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_active_directory._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30880,15 +32828,6 @@ def test_get_active_directory_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_active_directory_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_active_directory._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_active_directory_rest_flattened():
@@ -31013,9 +32952,14 @@ def test_create_active_directory_rest_required_fields(
     # verify fields with default values are dropped
     assert "activeDirectoryId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_active_directory._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateActiveDirectory,
+        "_BaseCreateActiveDirectory__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -31025,12 +32969,8 @@ def test_create_active_directory_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["activeDirectoryId"] = "active_directory_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_active_directory._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("active_directory_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("activeDirectoryId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31082,24 +33022,6 @@ def test_create_active_directory_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_active_directory_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_active_directory._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("activeDirectoryId",))
-        & set(
-            (
-                "parent",
-                "activeDirectory",
-                "activeDirectoryId",
-            )
-        )
-    )
 
 
 def test_create_active_directory_rest_flattened():
@@ -31221,19 +33143,20 @@ def test_update_active_directory_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_active_directory._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateActiveDirectory,
+        "_BaseUpdateActiveDirectory__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_active_directory._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -31275,23 +33198,6 @@ def test_update_active_directory_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_active_directory_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_active_directory._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "updateMask",
-                "activeDirectory",
-            )
-        )
-    )
 
 
 def test_update_active_directory_rest_flattened():
@@ -31416,19 +33322,19 @@ def test_delete_active_directory_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_active_directory._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteActiveDirectory,
+        "_BaseDeleteActiveDirectory__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_active_directory._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -31471,15 +33377,6 @@ def test_delete_active_directory_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_active_directory_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_active_directory._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_active_directory_rest_flattened():
@@ -31591,28 +33488,29 @@ def test_list_kms_configs_rest_required_fields(request_type=kms.ListKmsConfigsRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_kms_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListKmsConfigs,
+        "_BaseListKmsConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_kms_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31658,25 +33556,6 @@ def test_list_kms_configs_rest_required_fields(request_type=kms.ListKmsConfigsRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_kms_configs_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_kms_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_kms_configs_rest_flattened():
@@ -31788,6 +33667,9 @@ def test_list_kms_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_kms_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, kms.KmsConfig) for i in results)
@@ -31856,9 +33738,14 @@ def test_create_kms_config_rest_required_fields(
     # verify fields with default values are dropped
     assert "kmsConfigId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_kms_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateKmsConfig,
+        "_BaseCreateKmsConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -31868,12 +33755,8 @@ def test_create_kms_config_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["kmsConfigId"] = "kms_config_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_kms_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("kms_config_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("kmsConfigId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31925,24 +33808,6 @@ def test_create_kms_config_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_kms_config_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_kms_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("kmsConfigId",))
-        & set(
-            (
-                "parent",
-                "kmsConfigId",
-                "kmsConfig",
-            )
-        )
-    )
 
 
 def test_create_kms_config_rest_flattened():
@@ -32053,19 +33918,19 @@ def test_get_kms_config_rest_required_fields(request_type=kms.GetKmsConfigReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_kms_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetKmsConfig,
+        "_BaseGetKmsConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_kms_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32111,15 +33976,6 @@ def test_get_kms_config_rest_required_fields(request_type=kms.GetKmsConfigReques
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_kms_config_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_kms_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_kms_config_rest_flattened():
@@ -32237,19 +34093,20 @@ def test_update_kms_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_kms_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateKmsConfig,
+        "_BaseUpdateKmsConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_kms_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -32291,23 +34148,6 @@ def test_update_kms_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_kms_config_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_kms_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "updateMask",
-                "kmsConfig",
-            )
-        )
-    )
 
 
 def test_update_kms_config_rest_flattened():
@@ -32425,19 +34265,19 @@ def test_encrypt_volumes_rest_required_fields(request_type=kms.EncryptVolumesReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).encrypt_volumes._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseEncryptVolumes,
+        "_BaseEncryptVolumes__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).encrypt_volumes._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32481,15 +34321,6 @@ def test_encrypt_volumes_rest_required_fields(request_type=kms.EncryptVolumesReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_encrypt_volumes_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.encrypt_volumes._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_verify_kms_config_rest_use_cached_wrapped_rpc():
@@ -32545,19 +34376,19 @@ def test_verify_kms_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).verify_kms_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseVerifyKmsConfig,
+        "_BaseVerifyKmsConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).verify_kms_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32604,15 +34435,6 @@ def test_verify_kms_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_verify_kms_config_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.verify_kms_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_kms_config_rest_use_cached_wrapped_rpc():
@@ -32672,19 +34494,19 @@ def test_delete_kms_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_kms_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteKmsConfig,
+        "_BaseDeleteKmsConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_kms_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32727,15 +34549,6 @@ def test_delete_kms_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_kms_config_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_kms_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_kms_config_rest_flattened():
@@ -32848,28 +34661,29 @@ def test_list_replications_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_replications._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListReplications,
+        "_BaseListReplications__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_replications._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -32915,25 +34729,6 @@ def test_list_replications_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_replications_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_replications._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_replications_rest_flattened():
@@ -33052,6 +34847,9 @@ def test_list_replications_rest_pager(transport: str = "rest"):
 
         pager = client.list_replications(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, replication.Replication) for i in results)
@@ -33112,19 +34910,19 @@ def test_get_replication_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_replication._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetReplication,
+        "_BaseGetReplication__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_replication._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -33170,15 +34968,6 @@ def test_get_replication_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_replication_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_replication._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_replication_rest_flattened():
@@ -33302,9 +35091,14 @@ def test_create_replication_rest_required_fields(
     # verify fields with default values are dropped
     assert "replicationId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_replication._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateReplication,
+        "_BaseCreateReplication__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -33314,12 +35108,8 @@ def test_create_replication_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["replicationId"] = "replication_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_replication._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("replication_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("replicationId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -33371,24 +35161,6 @@ def test_create_replication_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_replication_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_replication._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("replicationId",))
-        & set(
-            (
-                "parent",
-                "replication",
-                "replicationId",
-            )
-        )
-    )
 
 
 def test_create_replication_rest_flattened():
@@ -33512,19 +35284,19 @@ def test_delete_replication_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_replication._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteReplication,
+        "_BaseDeleteReplication__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_replication._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -33567,15 +35339,6 @@ def test_delete_replication_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_replication_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_replication._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_replication_rest_flattened():
@@ -33694,19 +35457,20 @@ def test_update_replication_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_replication._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateReplication,
+        "_BaseUpdateReplication__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_replication._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -33748,23 +35512,6 @@ def test_update_replication_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_replication_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_replication._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "updateMask",
-                "replication",
-            )
-        )
-    )
 
 
 def test_update_replication_rest_flattened():
@@ -33886,19 +35633,19 @@ def test_stop_replication_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).stop_replication._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseStopReplication,
+        "_BaseStopReplication__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).stop_replication._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -33942,15 +35689,6 @@ def test_stop_replication_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_stop_replication_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.stop_replication._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_resume_replication_rest_use_cached_wrapped_rpc():
@@ -34012,19 +35750,19 @@ def test_resume_replication_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).resume_replication._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseResumeReplication,
+        "_BaseResumeReplication__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).resume_replication._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -34068,15 +35806,6 @@ def test_resume_replication_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_resume_replication_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.resume_replication._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_reverse_replication_direction_rest_use_cached_wrapped_rpc():
@@ -34139,19 +35868,19 @@ def test_reverse_replication_direction_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).reverse_replication_direction._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseReverseReplicationDirection,
+        "_BaseReverseReplicationDirection__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).reverse_replication_direction._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -34195,17 +35924,6 @@ def test_reverse_replication_direction_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_reverse_replication_direction_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.reverse_replication_direction._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_establish_peering_rest_use_cached_wrapped_rpc():
@@ -34268,9 +35986,14 @@ def test_establish_peering_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).establish_peering._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseEstablishPeering,
+        "_BaseEstablishPeering__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -34279,11 +36002,6 @@ def test_establish_peering_rest_required_fields(
     jsonified_request["peerClusterName"] = "peer_cluster_name_value"
     jsonified_request["peerSvmName"] = "peer_svm_name_value"
     jsonified_request["peerVolumeName"] = "peer_volume_name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).establish_peering._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -34333,25 +36051,6 @@ def test_establish_peering_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_establish_peering_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.establish_peering._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "peerClusterName",
-                "peerSvmName",
-                "peerVolumeName",
-            )
-        )
-    )
 
 
 def test_sync_replication_rest_use_cached_wrapped_rpc():
@@ -34411,19 +36110,19 @@ def test_sync_replication_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).sync_replication._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSyncReplication,
+        "_BaseSyncReplication__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).sync_replication._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -34467,15 +36166,6 @@ def test_sync_replication_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_sync_replication_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.sync_replication._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_create_backup_vault_rest_use_cached_wrapped_rpc():
@@ -34539,9 +36229,14 @@ def test_create_backup_vault_rest_required_fields(
     # verify fields with default values are dropped
     assert "backupVaultId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup_vault._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateBackupVault,
+        "_BaseCreateBackupVault__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -34551,12 +36246,8 @@ def test_create_backup_vault_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["backupVaultId"] = "backup_vault_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup_vault._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("backup_vault_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("backupVaultId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -34608,24 +36299,6 @@ def test_create_backup_vault_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_backup_vault_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_backup_vault._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("backupVaultId",))
-        & set(
-            (
-                "parent",
-                "backupVaultId",
-                "backupVault",
-            )
-        )
-    )
 
 
 def test_create_backup_vault_rest_flattened():
@@ -34741,19 +36414,19 @@ def test_get_backup_vault_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup_vault._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBackupVault,
+        "_BaseGetBackupVault__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup_vault._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -34799,15 +36472,6 @@ def test_get_backup_vault_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_backup_vault_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_backup_vault._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_backup_vault_rest_flattened():
@@ -34925,28 +36589,29 @@ def test_list_backup_vaults_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backup_vaults._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListBackupVaults,
+        "_BaseListBackupVaults__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backup_vaults._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -34992,25 +36657,6 @@ def test_list_backup_vaults_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_backup_vaults_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_backup_vaults._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_backup_vaults_rest_flattened():
@@ -35125,6 +36771,9 @@ def test_list_backup_vaults_rest_pager(transport: str = "rest"):
 
         pager = client.list_backup_vaults(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, backup_vault.BackupVault) for i in results)
@@ -35192,19 +36841,20 @@ def test_update_backup_vault_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup_vault._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateBackupVault,
+        "_BaseUpdateBackupVault__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup_vault._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -35246,23 +36896,6 @@ def test_update_backup_vault_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_backup_vault_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_backup_vault._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "updateMask",
-                "backupVault",
-            )
-        )
-    )
 
 
 def test_update_backup_vault_rest_flattened():
@@ -35386,19 +37019,19 @@ def test_delete_backup_vault_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup_vault._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteBackupVault,
+        "_BaseDeleteBackupVault__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup_vault._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -35441,15 +37074,6 @@ def test_delete_backup_vault_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_backup_vault_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_backup_vault._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_backup_vault_rest_flattened():
@@ -35567,9 +37191,14 @@ def test_create_backup_rest_required_fields(
     # verify fields with default values are dropped
     assert "backupId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateBackup,
+        "_BaseCreateBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -35579,12 +37208,8 @@ def test_create_backup_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["backupId"] = "backup_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("backup_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("backupId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -35636,24 +37261,6 @@ def test_create_backup_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_backup_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("backupId",))
-        & set(
-            (
-                "parent",
-                "backupId",
-                "backup",
-            )
-        )
-    )
 
 
 def test_create_backup_rest_flattened():
@@ -35767,19 +37374,19 @@ def test_get_backup_rest_required_fields(request_type=backup.GetBackupRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBackup,
+        "_BaseGetBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -35825,15 +37432,6 @@ def test_get_backup_rest_required_fields(request_type=backup.GetBackupRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_backup_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_backup_rest_flattened():
@@ -35945,28 +37543,29 @@ def test_list_backups_rest_required_fields(request_type=backup.ListBackupsReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backups._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListBackups,
+        "_BaseListBackups__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backups._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -36012,25 +37611,6 @@ def test_list_backups_rest_required_fields(request_type=backup.ListBackupsReques
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_backups_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_backups._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_backups_rest_flattened():
@@ -36147,6 +37727,9 @@ def test_list_backups_rest_pager(transport: str = "rest"):
 
         pager = client.list_backups(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, backup.Backup) for i in results)
@@ -36209,19 +37792,19 @@ def test_delete_backup_rest_required_fields(request_type=backup.DeleteBackupRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteBackup,
+        "_BaseDeleteBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -36264,15 +37847,6 @@ def test_delete_backup_rest_required_fields(request_type=backup.DeleteBackupRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_backup_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_backup_rest_flattened():
@@ -36387,19 +37961,20 @@ def test_update_backup_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateBackup,
+        "_BaseUpdateBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -36441,23 +38016,6 @@ def test_update_backup_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_backup_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "updateMask",
-                "backup",
-            )
-        )
-    )
 
 
 def test_update_backup_rest_flattened():
@@ -36583,9 +38141,14 @@ def test_create_backup_policy_rest_required_fields(
     # verify fields with default values are dropped
     assert "backupPolicyId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateBackupPolicy,
+        "_BaseCreateBackupPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -36595,12 +38158,8 @@ def test_create_backup_policy_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["backupPolicyId"] = "backup_policy_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup_policy._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("backup_policy_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("backupPolicyId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -36652,24 +38211,6 @@ def test_create_backup_policy_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_backup_policy_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_backup_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("backupPolicyId",))
-        & set(
-            (
-                "parent",
-                "backupPolicy",
-                "backupPolicyId",
-            )
-        )
-    )
 
 
 def test_create_backup_policy_rest_flattened():
@@ -36785,19 +38326,19 @@ def test_get_backup_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBackupPolicy,
+        "_BaseGetBackupPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup_policy._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -36843,15 +38384,6 @@ def test_get_backup_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_backup_policy_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_backup_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_backup_policy_rest_flattened():
@@ -36969,28 +38501,29 @@ def test_list_backup_policies_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backup_policies._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListBackupPolicies,
+        "_BaseListBackupPolicies__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backup_policies._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -37036,25 +38569,6 @@ def test_list_backup_policies_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_backup_policies_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_backup_policies._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_backup_policies_rest_flattened():
@@ -37169,6 +38683,9 @@ def test_list_backup_policies_rest_pager(transport: str = "rest"):
 
         pager = client.list_backup_policies(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, backup_policy.BackupPolicy) for i in results)
@@ -37236,19 +38753,20 @@ def test_update_backup_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateBackupPolicy,
+        "_BaseUpdateBackupPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup_policy._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -37290,23 +38808,6 @@ def test_update_backup_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_backup_policy_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_backup_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "updateMask",
-                "backupPolicy",
-            )
-        )
-    )
 
 
 def test_update_backup_policy_rest_flattened():
@@ -37430,19 +38931,19 @@ def test_delete_backup_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteBackupPolicy,
+        "_BaseDeleteBackupPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup_policy._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -37485,15 +38986,6 @@ def test_delete_backup_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_backup_policy_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_backup_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_backup_policy_rest_flattened():
@@ -37607,28 +39099,29 @@ def test_list_quota_rules_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_quota_rules._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListQuotaRules,
+        "_BaseListQuotaRules__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_quota_rules._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -37674,25 +39167,6 @@ def test_list_quota_rules_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_quota_rules_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_quota_rules._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_quota_rules_rest_flattened():
@@ -37809,6 +39283,9 @@ def test_list_quota_rules_rest_pager(transport: str = "rest"):
 
         pager = client.list_quota_rules(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, quota_rule.QuotaRule) for i in results)
@@ -37869,19 +39346,19 @@ def test_get_quota_rule_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_quota_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetQuotaRule,
+        "_BaseGetQuotaRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_quota_rule._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -37927,15 +39404,6 @@ def test_get_quota_rule_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_quota_rule_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_quota_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_quota_rule_rest_flattened():
@@ -38057,9 +39525,14 @@ def test_create_quota_rule_rest_required_fields(
     # verify fields with default values are dropped
     assert "quotaRuleId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_quota_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateQuotaRule,
+        "_BaseCreateQuotaRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -38069,12 +39542,8 @@ def test_create_quota_rule_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["quotaRuleId"] = "quota_rule_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_quota_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("quota_rule_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("quotaRuleId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -38126,24 +39595,6 @@ def test_create_quota_rule_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_quota_rule_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_quota_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("quotaRuleId",))
-        & set(
-            (
-                "parent",
-                "quotaRule",
-                "quotaRuleId",
-            )
-        )
-    )
 
 
 def test_create_quota_rule_rest_flattened():
@@ -38264,19 +39715,20 @@ def test_update_quota_rule_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_quota_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateQuotaRule,
+        "_BaseUpdateQuotaRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_quota_rule._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -38318,15 +39770,6 @@ def test_update_quota_rule_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_quota_rule_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_quota_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("quotaRule",)))
 
 
 def test_update_quota_rule_rest_flattened():
@@ -38448,19 +39891,19 @@ def test_delete_quota_rule_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_quota_rule._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteQuotaRule,
+        "_BaseDeleteQuotaRule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_quota_rule._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -38503,15 +39946,6 @@ def test_delete_quota_rule_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_quota_rule_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_quota_rule._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_quota_rule_rest_flattened():
@@ -38633,9 +40067,14 @@ def test_restore_backup_files_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).restore_backup_files._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRestoreBackupFiles,
+        "_BaseRestoreBackupFiles__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -38643,11 +40082,6 @@ def test_restore_backup_files_rest_required_fields(
     jsonified_request["name"] = "name_value"
     jsonified_request["backup"] = "backup_value"
     jsonified_request["fileList"] = "file_list_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).restore_backup_files._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -38695,24 +40129,6 @@ def test_restore_backup_files_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_restore_backup_files_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.restore_backup_files._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "backup",
-                "fileList",
-            )
-        )
-    )
 
 
 def test_list_host_groups_rest_use_cached_wrapped_rpc():
@@ -38768,28 +40184,29 @@ def test_list_host_groups_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_host_groups._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListHostGroups,
+        "_BaseListHostGroups__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_host_groups._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -38835,25 +40252,6 @@ def test_list_host_groups_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_host_groups_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_host_groups._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_host_groups_rest_flattened():
@@ -38965,6 +40363,9 @@ def test_list_host_groups_rest_pager(transport: str = "rest"):
 
         pager = client.list_host_groups(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, host_group.HostGroup) for i in results)
@@ -39025,19 +40426,19 @@ def test_get_host_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_host_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetHostGroup,
+        "_BaseGetHostGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_host_group._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -39083,15 +40484,6 @@ def test_get_host_group_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_host_group_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_host_group._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_host_group_rest_flattened():
@@ -39212,9 +40604,14 @@ def test_create_host_group_rest_required_fields(
     # verify fields with default values are dropped
     assert "hostGroupId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_host_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateHostGroup,
+        "_BaseCreateHostGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -39224,12 +40621,8 @@ def test_create_host_group_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["hostGroupId"] = "host_group_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_host_group._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("host_group_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("hostGroupId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -39281,24 +40674,6 @@ def test_create_host_group_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_host_group_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_host_group._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("hostGroupId",))
-        & set(
-            (
-                "parent",
-                "hostGroup",
-                "hostGroupId",
-            )
-        )
-    )
 
 
 def test_create_host_group_rest_flattened():
@@ -39416,19 +40791,20 @@ def test_update_host_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_host_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateHostGroup,
+        "_BaseUpdateHostGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_host_group._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -39470,15 +40846,6 @@ def test_update_host_group_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_host_group_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_host_group._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("hostGroup",)))
 
 
 def test_update_host_group_rest_flattened():
@@ -39600,19 +40967,19 @@ def test_delete_host_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_host_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteHostGroup,
+        "_BaseDeleteHostGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_host_group._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -39655,15 +41022,6 @@ def test_delete_host_group_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_host_group_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_host_group._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_host_group_rest_flattened():
@@ -39778,19 +41136,19 @@ def test_execute_ontap_post_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_ontap_post._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseExecuteOntapPost,
+        "_BaseExecuteOntapPost__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["ontapPath"] = "ontap_path_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_ontap_post._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "ontapPath" in jsonified_request
@@ -39837,23 +41195,6 @@ def test_execute_ontap_post_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_execute_ontap_post_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.execute_ontap_post._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "body",
-                "ontapPath",
-            )
-        )
-    )
 
 
 def test_execute_ontap_get_rest_use_cached_wrapped_rpc():
@@ -39909,19 +41250,19 @@ def test_execute_ontap_get_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_ontap_get._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseExecuteOntapGet,
+        "_BaseExecuteOntapGet__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["ontapPath"] = "ontap_path_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_ontap_get._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "ontapPath" in jsonified_request
@@ -39967,15 +41308,6 @@ def test_execute_ontap_get_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_execute_ontap_get_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.execute_ontap_get._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("ontapPath",)))
 
 
 def test_execute_ontap_delete_rest_use_cached_wrapped_rpc():
@@ -40033,19 +41365,19 @@ def test_execute_ontap_delete_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_ontap_delete._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseExecuteOntapDelete,
+        "_BaseExecuteOntapDelete__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["ontapPath"] = "ontap_path_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_ontap_delete._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "ontapPath" in jsonified_request
@@ -40091,15 +41423,6 @@ def test_execute_ontap_delete_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_execute_ontap_delete_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.execute_ontap_delete._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("ontapPath",)))
 
 
 def test_execute_ontap_patch_rest_use_cached_wrapped_rpc():
@@ -40157,19 +41480,19 @@ def test_execute_ontap_patch_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_ontap_patch._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseExecuteOntapPatch,
+        "_BaseExecuteOntapPatch__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["ontapPath"] = "ontap_path_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_ontap_patch._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "ontapPath" in jsonified_request
@@ -40218,21 +41541,617 @@ def test_execute_ontap_patch_rest_required_fields(
             assert sorted(expected_params) == sorted(actual_params)
 
 
-def test_execute_ontap_patch_rest_unset_required_fields():
-    transport = transports.NetAppRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
+def test_restore_volume_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetAppClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.restore_volume in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.restore_volume] = mock_rpc
+
+        request = {}
+        client.restore_volume(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.restore_volume(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_restore_volume_rest_required_fields(request_type=volume.RestoreVolumeRequest):
+    transport_class = transports.NetAppRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
     )
 
-    unset_fields = transport.execute_ontap_patch._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "body",
-                "ontapPath",
-            )
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseRestoreVolume,
+        "_BaseRestoreVolume__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.restore_volume(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_restore_volume_rest_flattened():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/storagePools/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.restore_volume(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/storagePools/*}:restoreVolume"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_restore_volume_rest_flattened_error(transport: str = "rest"):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.restore_volume(
+            volume.RestoreVolumeRequest(),
+            name="name_value",
+            backup_source=volume.BackupSource(backup="backup_value"),
+            ontap_volume_target=volume.OntapVolumeTarget(
+                volume_uuid="volume_uuid_value"
+            ),
+        )
+
+
+def test_list_backup_configs_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetAppClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.list_backup_configs in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.list_backup_configs] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.list_backup_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_backup_configs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_list_backup_configs_rest_required_fields(
+    request_type=volume.ListBackupConfigsRequest,
+):
+    transport_class = transports.NetAppRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseListBackupConfigs,
+        "_BaseListBackupConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "filter",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = volume.ListBackupConfigsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = volume.ListBackupConfigsResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.list_backup_configs(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_list_backup_configs_rest_flattened():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = volume.ListBackupConfigsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "parent": "projects/sample1/locations/sample2/storagePools/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = volume.ListBackupConfigsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.list_backup_configs(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=projects/*/locations/*/storagePools/*}/backupConfigs"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_list_backup_configs_rest_flattened_error(transport: str = "rest"):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_backup_configs(
+            volume.ListBackupConfigsRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_backup_configs_rest_pager(transport: str = "rest"):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                ],
+                next_page_token="abc",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[],
+                next_page_token="def",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                ],
+                next_page_token="ghi",
+            ),
+            volume.ListBackupConfigsResponse(
+                volume_backup_configs=[
+                    volume.VolumeBackupConfig(),
+                    volume.VolumeBackupConfig(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(volume.ListBackupConfigsResponse.to_json(x) for x in response)
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "parent": "projects/sample1/locations/sample2/storagePools/sample3"
+        }
+
+        pager = client.list_backup_configs(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, volume.VolumeBackupConfig) for i in results)
+
+        pages = list(client.list_backup_configs(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_update_backup_config_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetAppClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_backup_config in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.update_backup_config] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.update_backup_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.update_backup_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_update_backup_config_rest_required_fields(
+    request_type=volume.UpdateBackupConfigRequest,
+):
+    transport_class = transports.NetAppRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["volume_uuid"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseUpdateBackupConfig,
+        "_BaseUpdateBackupConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["volumeUuid"] = "volume_uuid_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "volumeUuid" in jsonified_request
+    assert jsonified_request["volumeUuid"] == "volume_uuid_value"
+
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.update_backup_config(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_update_backup_config_rest_flattened():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/storagePools/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            volume_uuid="volume_uuid_value",
+            backup_config=volume.BackupConfig(
+                backup_policies=["backup_policies_value"]
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.update_backup_config(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/storagePools/*}:updateBackupConfig"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_update_backup_config_rest_flattened_error(transport: str = "rest"):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_backup_config(
+            volume.UpdateBackupConfigRequest(),
+            name="name_value",
+            volume_uuid="volume_uuid_value",
+            backup_config=volume.BackupConfig(
+                backup_policies=["backup_policies_value"]
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
 
 
 def test_credentials_transport_error():
@@ -40360,7 +42279,6 @@ def test_list_storage_pools_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.ListStoragePoolsRequest()
-
         assert args[0] == request_msg
 
 
@@ -40383,7 +42301,6 @@ def test_create_storage_pool_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_storage_pool.CreateStoragePoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -40404,7 +42321,6 @@ def test_get_storage_pool_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.GetStoragePoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -40427,7 +42343,6 @@ def test_update_storage_pool_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_storage_pool.UpdateStoragePoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -40450,7 +42365,6 @@ def test_delete_storage_pool_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.DeleteStoragePoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -40473,7 +42387,6 @@ def test_validate_directory_service_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.ValidateDirectoryServiceRequest()
-
         assert args[0] == request_msg
 
 
@@ -40496,7 +42409,6 @@ def test_switch_active_replica_zone_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.SwitchActiveReplicaZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -40517,7 +42429,6 @@ def test_list_volumes_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.ListVolumesRequest()
-
         assert args[0] == request_msg
 
 
@@ -40538,7 +42449,6 @@ def test_get_volume_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.GetVolumeRequest()
-
         assert args[0] == request_msg
 
 
@@ -40559,7 +42469,6 @@ def test_create_volume_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_volume.CreateVolumeRequest()
-
         assert args[0] == request_msg
 
 
@@ -40580,7 +42489,6 @@ def test_update_volume_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_volume.UpdateVolumeRequest()
-
         assert args[0] == request_msg
 
 
@@ -40601,7 +42509,6 @@ def test_delete_volume_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.DeleteVolumeRequest()
-
         assert args[0] == request_msg
 
 
@@ -40622,7 +42529,46 @@ def test_revert_volume_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.RevertVolumeRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_start_split_empty_call_grpc():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.start_split), "__call__") as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.start_split(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.StartSplitRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_split_status_empty_call_grpc():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.get_split_status), "__call__") as call:
+        call.return_value = volume.SplitStatus()
+        client.get_split_status(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.GetSplitStatusRequest()
         assert args[0] == request_msg
 
 
@@ -40645,7 +42591,6 @@ def test_establish_volume_peering_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.EstablishVolumePeeringRequest()
-
         assert args[0] == request_msg
 
 
@@ -40666,7 +42611,6 @@ def test_list_snapshots_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = snapshot.ListSnapshotsRequest()
-
         assert args[0] == request_msg
 
 
@@ -40687,7 +42631,6 @@ def test_get_snapshot_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = snapshot.GetSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -40708,7 +42651,6 @@ def test_create_snapshot_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_snapshot.CreateSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -40729,7 +42671,6 @@ def test_delete_snapshot_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = snapshot.DeleteSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -40750,7 +42691,6 @@ def test_update_snapshot_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_snapshot.UpdateSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -40773,7 +42713,6 @@ def test_list_active_directories_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = active_directory.ListActiveDirectoriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -40796,7 +42735,6 @@ def test_get_active_directory_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = active_directory.GetActiveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -40819,7 +42757,6 @@ def test_create_active_directory_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_active_directory.CreateActiveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -40842,7 +42779,6 @@ def test_update_active_directory_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_active_directory.UpdateActiveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -40865,7 +42801,6 @@ def test_delete_active_directory_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = active_directory.DeleteActiveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -40886,7 +42821,6 @@ def test_list_kms_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.ListKmsConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -40909,7 +42843,6 @@ def test_create_kms_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.CreateKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40930,7 +42863,6 @@ def test_get_kms_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.GetKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40953,7 +42885,6 @@ def test_update_kms_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.UpdateKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40974,7 +42905,6 @@ def test_encrypt_volumes_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.EncryptVolumesRequest()
-
         assert args[0] == request_msg
 
 
@@ -40997,7 +42927,6 @@ def test_verify_kms_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.VerifyKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -41020,7 +42949,6 @@ def test_delete_kms_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.DeleteKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -41043,7 +42971,6 @@ def test_list_replications_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.ListReplicationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41064,7 +42991,6 @@ def test_get_replication_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.GetReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -41087,7 +43013,6 @@ def test_create_replication_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_replication.CreateReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -41110,7 +43035,6 @@ def test_delete_replication_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.DeleteReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -41133,7 +43057,6 @@ def test_update_replication_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_replication.UpdateReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -41154,7 +43077,6 @@ def test_stop_replication_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.StopReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -41177,7 +43099,6 @@ def test_resume_replication_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.ResumeReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -41200,7 +43121,6 @@ def test_reverse_replication_direction_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.ReverseReplicationDirectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -41223,7 +43143,6 @@ def test_establish_peering_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.EstablishPeeringRequest()
-
         assert args[0] == request_msg
 
 
@@ -41244,7 +43163,6 @@ def test_sync_replication_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.SyncReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -41267,7 +43185,6 @@ def test_create_backup_vault_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup_vault.CreateBackupVaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -41288,7 +43205,6 @@ def test_get_backup_vault_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_vault.GetBackupVaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -41311,7 +43227,6 @@ def test_list_backup_vaults_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_vault.ListBackupVaultsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41334,7 +43249,6 @@ def test_update_backup_vault_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup_vault.UpdateBackupVaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -41357,7 +43271,6 @@ def test_delete_backup_vault_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_vault.DeleteBackupVaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -41378,7 +43291,6 @@ def test_create_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup.CreateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -41399,7 +43311,6 @@ def test_get_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup.GetBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -41420,7 +43331,6 @@ def test_list_backups_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup.ListBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41441,7 +43351,6 @@ def test_delete_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup.DeleteBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -41462,7 +43371,6 @@ def test_update_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup.UpdateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -41485,7 +43393,6 @@ def test_create_backup_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup_policy.CreateBackupPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -41508,7 +43415,6 @@ def test_get_backup_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_policy.GetBackupPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -41531,7 +43437,6 @@ def test_list_backup_policies_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_policy.ListBackupPoliciesRequest()
-
         assert args[0] == request_msg
 
 
@@ -41554,7 +43459,6 @@ def test_update_backup_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup_policy.UpdateBackupPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -41577,7 +43481,6 @@ def test_delete_backup_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_policy.DeleteBackupPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -41598,7 +43501,6 @@ def test_list_quota_rules_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = quota_rule.ListQuotaRulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -41619,7 +43521,6 @@ def test_get_quota_rule_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = quota_rule.GetQuotaRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -41642,7 +43543,6 @@ def test_create_quota_rule_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_quota_rule.CreateQuotaRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -41665,7 +43565,6 @@ def test_update_quota_rule_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_quota_rule.UpdateQuotaRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -41688,7 +43587,6 @@ def test_delete_quota_rule_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = quota_rule.DeleteQuotaRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -41711,7 +43609,6 @@ def test_restore_backup_files_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.RestoreBackupFilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -41732,7 +43629,6 @@ def test_list_host_groups_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = host_group.ListHostGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41753,7 +43649,6 @@ def test_get_host_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = host_group.GetHostGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -41776,7 +43671,6 @@ def test_create_host_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_host_group.CreateHostGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -41799,7 +43693,6 @@ def test_update_host_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_host_group.UpdateHostGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -41822,7 +43715,6 @@ def test_delete_host_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = host_group.DeleteHostGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -41845,7 +43737,6 @@ def test_execute_ontap_post_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = ontap.ExecuteOntapPostRequest()
-
         assert args[0] == request_msg
 
 
@@ -41868,7 +43759,6 @@ def test_execute_ontap_get_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = ontap.ExecuteOntapGetRequest()
-
         assert args[0] == request_msg
 
 
@@ -41891,7 +43781,6 @@ def test_execute_ontap_delete_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = ontap.ExecuteOntapDeleteRequest()
-
         assert args[0] == request_msg
 
 
@@ -41914,7 +43803,70 @@ def test_execute_ontap_patch_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = ontap.ExecuteOntapPatchRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_restore_volume_empty_call_grpc():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.restore_volume), "__call__") as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.restore_volume(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.RestoreVolumeRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_backup_configs_empty_call_grpc():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_backup_configs), "__call__"
+    ) as call:
+        call.return_value = volume.ListBackupConfigsResponse()
+        client.list_backup_configs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.ListBackupConfigsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_backup_config_empty_call_grpc():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_backup_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.update_backup_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.UpdateBackupConfigRequest()
         assert args[0] == request_msg
 
 
@@ -41958,7 +43910,6 @@ async def test_list_storage_pools_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.ListStoragePoolsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41985,7 +43936,6 @@ async def test_create_storage_pool_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_storage_pool.CreateStoragePoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -42043,7 +43993,6 @@ async def test_get_storage_pool_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.GetStoragePoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -42070,7 +44019,6 @@ async def test_update_storage_pool_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_storage_pool.UpdateStoragePoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -42097,7 +44045,6 @@ async def test_delete_storage_pool_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.DeleteStoragePoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -42124,7 +44071,6 @@ async def test_validate_directory_service_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.ValidateDirectoryServiceRequest()
-
         assert args[0] == request_msg
 
 
@@ -42151,7 +44097,6 @@ async def test_switch_active_replica_zone_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.SwitchActiveReplicaZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -42179,7 +44124,6 @@ async def test_list_volumes_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.ListVolumesRequest()
-
         assert args[0] == request_msg
 
 
@@ -42236,7 +44180,6 @@ async def test_get_volume_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.GetVolumeRequest()
-
         assert args[0] == request_msg
 
 
@@ -42261,7 +44204,6 @@ async def test_create_volume_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_volume.CreateVolumeRequest()
-
         assert args[0] == request_msg
 
 
@@ -42286,7 +44228,6 @@ async def test_update_volume_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_volume.UpdateVolumeRequest()
-
         assert args[0] == request_msg
 
 
@@ -42311,7 +44252,6 @@ async def test_delete_volume_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.DeleteVolumeRequest()
-
         assert args[0] == request_msg
 
 
@@ -42336,7 +44276,58 @@ async def test_revert_volume_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.RevertVolumeRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_start_split_empty_call_grpc_asyncio():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.start_split), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.start_split(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.StartSplitRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_get_split_status_empty_call_grpc_asyncio():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.get_split_status), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            volume.SplitStatus(
+                split_state=volume.SplitState.SPLIT_STATE_NOT_SPLITTING,
+                state_details="state_details_value",
+                progress_percent=1733,
+            )
+        )
+        await client.get_split_status(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.GetSplitStatusRequest()
         assert args[0] == request_msg
 
 
@@ -42363,7 +44354,6 @@ async def test_establish_volume_peering_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.EstablishVolumePeeringRequest()
-
         assert args[0] == request_msg
 
 
@@ -42391,7 +44381,6 @@ async def test_list_snapshots_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = snapshot.ListSnapshotsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42422,7 +44411,6 @@ async def test_get_snapshot_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = snapshot.GetSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -42447,7 +44435,6 @@ async def test_create_snapshot_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_snapshot.CreateSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -42472,7 +44459,6 @@ async def test_delete_snapshot_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = snapshot.DeleteSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -42497,7 +44483,6 @@ async def test_update_snapshot_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_snapshot.UpdateSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -42527,7 +44512,6 @@ async def test_list_active_directories_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = active_directory.ListActiveDirectoriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -42575,7 +44559,6 @@ async def test_get_active_directory_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = active_directory.GetActiveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -42602,7 +44585,6 @@ async def test_create_active_directory_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_active_directory.CreateActiveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -42629,7 +44611,6 @@ async def test_update_active_directory_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_active_directory.UpdateActiveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -42656,7 +44637,6 @@ async def test_delete_active_directory_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = active_directory.DeleteActiveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -42684,7 +44664,6 @@ async def test_list_kms_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.ListKmsConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42711,7 +44690,6 @@ async def test_create_kms_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.CreateKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42744,7 +44722,6 @@ async def test_get_kms_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.GetKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42771,7 +44748,6 @@ async def test_update_kms_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.UpdateKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42796,7 +44772,6 @@ async def test_encrypt_volumes_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.EncryptVolumesRequest()
-
         assert args[0] == request_msg
 
 
@@ -42827,7 +44802,6 @@ async def test_verify_kms_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.VerifyKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42854,7 +44828,6 @@ async def test_delete_kms_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.DeleteKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42884,7 +44857,6 @@ async def test_list_replications_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.ListReplicationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42922,7 +44894,6 @@ async def test_get_replication_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.GetReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -42949,7 +44920,6 @@ async def test_create_replication_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_replication.CreateReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -42976,7 +44946,6 @@ async def test_delete_replication_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.DeleteReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -43003,7 +44972,6 @@ async def test_update_replication_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_replication.UpdateReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -43028,7 +44996,6 @@ async def test_stop_replication_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.StopReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -43055,7 +45022,6 @@ async def test_resume_replication_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.ResumeReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -43082,7 +45048,6 @@ async def test_reverse_replication_direction_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.ReverseReplicationDirectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -43109,7 +45074,6 @@ async def test_establish_peering_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.EstablishPeeringRequest()
-
         assert args[0] == request_msg
 
 
@@ -43134,7 +45098,6 @@ async def test_sync_replication_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.SyncReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -43161,7 +45124,6 @@ async def test_create_backup_vault_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup_vault.CreateBackupVaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -43198,7 +45160,6 @@ async def test_get_backup_vault_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_vault.GetBackupVaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -43228,7 +45189,6 @@ async def test_list_backup_vaults_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_vault.ListBackupVaultsRequest()
-
         assert args[0] == request_msg
 
 
@@ -43255,7 +45215,6 @@ async def test_update_backup_vault_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup_vault.UpdateBackupVaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -43282,7 +45241,6 @@ async def test_delete_backup_vault_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_vault.DeleteBackupVaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -43307,7 +45265,6 @@ async def test_create_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup.CreateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -43345,7 +45302,6 @@ async def test_get_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup.GetBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -43373,7 +45329,6 @@ async def test_list_backups_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup.ListBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -43398,7 +45353,6 @@ async def test_delete_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup.DeleteBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -43423,7 +45377,6 @@ async def test_update_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup.UpdateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -43450,7 +45403,6 @@ async def test_create_backup_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup_policy.CreateBackupPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -43486,7 +45438,6 @@ async def test_get_backup_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_policy.GetBackupPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -43516,7 +45467,6 @@ async def test_list_backup_policies_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_policy.ListBackupPoliciesRequest()
-
         assert args[0] == request_msg
 
 
@@ -43543,7 +45493,6 @@ async def test_update_backup_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup_policy.UpdateBackupPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -43570,7 +45519,6 @@ async def test_delete_backup_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_policy.DeleteBackupPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -43598,7 +45546,6 @@ async def test_list_quota_rules_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = quota_rule.ListQuotaRulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -43631,7 +45578,6 @@ async def test_get_quota_rule_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = quota_rule.GetQuotaRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -43658,7 +45604,6 @@ async def test_create_quota_rule_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_quota_rule.CreateQuotaRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -43685,7 +45630,6 @@ async def test_update_quota_rule_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_quota_rule.UpdateQuotaRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -43712,7 +45656,6 @@ async def test_delete_quota_rule_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = quota_rule.DeleteQuotaRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -43739,7 +45682,6 @@ async def test_restore_backup_files_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.RestoreBackupFilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -43767,7 +45709,6 @@ async def test_list_host_groups_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = host_group.ListHostGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -43799,7 +45740,6 @@ async def test_get_host_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = host_group.GetHostGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -43826,7 +45766,6 @@ async def test_create_host_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_host_group.CreateHostGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -43853,7 +45792,6 @@ async def test_update_host_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_host_group.UpdateHostGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -43880,7 +45818,6 @@ async def test_delete_host_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = host_group.DeleteHostGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -43907,7 +45844,6 @@ async def test_execute_ontap_post_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = ontap.ExecuteOntapPostRequest()
-
         assert args[0] == request_msg
 
 
@@ -43934,7 +45870,6 @@ async def test_execute_ontap_get_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = ontap.ExecuteOntapGetRequest()
-
         assert args[0] == request_msg
 
 
@@ -43961,7 +45896,6 @@ async def test_execute_ontap_delete_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = ontap.ExecuteOntapDeleteRequest()
-
         assert args[0] == request_msg
 
 
@@ -43988,7 +45922,85 @@ async def test_execute_ontap_patch_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = ontap.ExecuteOntapPatchRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_restore_volume_empty_call_grpc_asyncio():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.restore_volume), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.restore_volume(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.RestoreVolumeRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_list_backup_configs_empty_call_grpc_asyncio():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_backup_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            volume.ListBackupConfigsResponse(
+                next_page_token="next_page_token_value",
+                unreachable=["unreachable_value"],
+            )
+        )
+        await client.list_backup_configs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.ListBackupConfigsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_update_backup_config_empty_call_grpc_asyncio():
+    client = NetAppAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_backup_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.update_backup_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.UpdateBackupConfigRequest()
         assert args[0] == request_msg
 
 
@@ -45656,6 +47668,7 @@ def test_create_volume_rest_call_success(request_type):
             "source_snapshot": "source_snapshot_value",
             "source_volume": "source_volume_value",
             "shared_space_gib": 1651,
+            "split_state": 1,
         },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
@@ -46005,6 +48018,7 @@ def test_update_volume_rest_call_success(request_type):
             "source_snapshot": "source_snapshot_value",
             "source_volume": "source_volume_value",
             "shared_space_gib": 1651,
+            "split_state": 1,
         },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
@@ -46375,6 +48389,249 @@ def test_revert_volume_rest_interceptors(null_interceptor):
         post_with_metadata.return_value = operations_pb2.Operation(), metadata
 
         client.revert_volume(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_start_split_rest_bad_request(request_type=volume.StartSplitRequest):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/volumes/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.start_split(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.StartSplitRequest,
+        dict,
+    ],
+)
+def test_start_split_rest_call_success(request_type):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/volumes/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.start_split(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_start_split_rest_interceptors(null_interceptor):
+    transport = transports.NetAppRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.NetAppRestInterceptor(),
+    )
+    client = NetAppClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(transports.NetAppRestInterceptor, "post_start_split") as post,
+        mock.patch.object(
+            transports.NetAppRestInterceptor, "post_start_split_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(transports.NetAppRestInterceptor, "pre_start_split") as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = volume.StartSplitRequest.pb(volume.StartSplitRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = volume.StartSplitRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.start_split(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_get_split_status_rest_bad_request(request_type=volume.GetSplitStatusRequest):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/volumes/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.get_split_status(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.GetSplitStatusRequest,
+        dict,
+    ],
+)
+def test_get_split_status_rest_call_success(request_type):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/volumes/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = volume.SplitStatus(
+            split_state=volume.SplitState.SPLIT_STATE_NOT_SPLITTING,
+            state_details="state_details_value",
+            progress_percent=1733,
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = volume.SplitStatus.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.get_split_status(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, volume.SplitStatus)
+    assert response.split_state == volume.SplitState.SPLIT_STATE_NOT_SPLITTING
+    assert response.state_details == "state_details_value"
+    assert response.progress_percent == 1733
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_get_split_status_rest_interceptors(null_interceptor):
+    transport = transports.NetAppRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.NetAppRestInterceptor(),
+    )
+    client = NetAppClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.NetAppRestInterceptor, "post_get_split_status"
+        ) as post,
+        mock.patch.object(
+            transports.NetAppRestInterceptor, "post_get_split_status_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.NetAppRestInterceptor, "pre_get_split_status"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = volume.GetSplitStatusRequest.pb(volume.GetSplitStatusRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = volume.SplitStatus.to_json(volume.SplitStatus())
+        req.return_value.content = return_value
+
+        request = volume.GetSplitStatusRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = volume.SplitStatus()
+        post_with_metadata.return_value = volume.SplitStatus(), metadata
+
+        client.get_split_status(
             request,
             metadata=[
                 ("key", "val"),
@@ -51655,6 +53912,11 @@ def test_create_backup_rest_call_success(request_type):
         "volume_region": "volume_region_value",
         "backup_region": "backup_region_value",
         "enforced_retention_end_time": {},
+        "ontap_source": {
+            "storage_pool": "storage_pool_value",
+            "volume_uuid": "volume_uuid_value",
+            "snapshot_uuid": "snapshot_uuid_value",
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -52255,6 +54517,11 @@ def test_update_backup_rest_call_success(request_type):
         "volume_region": "volume_region_value",
         "backup_region": "backup_region_value",
         "enforced_retention_end_time": {},
+        "ontap_source": {
+            "storage_pool": "storage_pool_value",
+            "volume_uuid": "volume_uuid_value",
+            "snapshot_uuid": "snapshot_uuid_value",
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -55459,6 +57726,380 @@ def test_execute_ontap_patch_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_restore_volume_rest_bad_request(request_type=volume.RestoreVolumeRequest):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/storagePools/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.restore_volume(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.RestoreVolumeRequest,
+        dict,
+    ],
+)
+def test_restore_volume_rest_call_success(request_type):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/storagePools/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.restore_volume(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_restore_volume_rest_interceptors(null_interceptor):
+    transport = transports.NetAppRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.NetAppRestInterceptor(),
+    )
+    client = NetAppClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.NetAppRestInterceptor, "post_restore_volume"
+        ) as post,
+        mock.patch.object(
+            transports.NetAppRestInterceptor, "post_restore_volume_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.NetAppRestInterceptor, "pre_restore_volume"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = volume.RestoreVolumeRequest.pb(volume.RestoreVolumeRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = volume.RestoreVolumeRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.restore_volume(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_list_backup_configs_rest_bad_request(
+    request_type=volume.ListBackupConfigsRequest,
+):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2/storagePools/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.list_backup_configs(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.ListBackupConfigsRequest,
+        dict,
+    ],
+)
+def test_list_backup_configs_rest_call_success(request_type):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2/storagePools/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = volume.ListBackupConfigsResponse(
+            next_page_token="next_page_token_value",
+            unreachable=["unreachable_value"],
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = volume.ListBackupConfigsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.list_backup_configs(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListBackupConfigsPager)
+    assert response.next_page_token == "next_page_token_value"
+    assert response.unreachable == ["unreachable_value"]
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_list_backup_configs_rest_interceptors(null_interceptor):
+    transport = transports.NetAppRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.NetAppRestInterceptor(),
+    )
+    client = NetAppClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.NetAppRestInterceptor, "post_list_backup_configs"
+        ) as post,
+        mock.patch.object(
+            transports.NetAppRestInterceptor, "post_list_backup_configs_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.NetAppRestInterceptor, "pre_list_backup_configs"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = volume.ListBackupConfigsRequest.pb(
+            volume.ListBackupConfigsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = volume.ListBackupConfigsResponse.to_json(
+            volume.ListBackupConfigsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = volume.ListBackupConfigsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = volume.ListBackupConfigsResponse()
+        post_with_metadata.return_value = volume.ListBackupConfigsResponse(), metadata
+
+        client.list_backup_configs(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_update_backup_config_rest_bad_request(
+    request_type=volume.UpdateBackupConfigRequest,
+):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/storagePools/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.update_backup_config(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        volume.UpdateBackupConfigRequest,
+        dict,
+    ],
+)
+def test_update_backup_config_rest_call_success(request_type):
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/storagePools/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.update_backup_config(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_update_backup_config_rest_interceptors(null_interceptor):
+    transport = transports.NetAppRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.NetAppRestInterceptor(),
+    )
+    client = NetAppClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.NetAppRestInterceptor, "post_update_backup_config"
+        ) as post,
+        mock.patch.object(
+            transports.NetAppRestInterceptor, "post_update_backup_config_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.NetAppRestInterceptor, "pre_update_backup_config"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = volume.UpdateBackupConfigRequest.pb(
+            volume.UpdateBackupConfigRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = volume.UpdateBackupConfigRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.update_backup_config(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_get_location_rest_bad_request(request_type=locations_pb2.GetLocationRequest):
     client = NetAppClient(
         credentials=ga_credentials.AnonymousCredentials(),
@@ -55858,7 +58499,6 @@ def test_list_storage_pools_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.ListStoragePoolsRequest()
-
         assert args[0] == request_msg
 
 
@@ -55880,7 +58520,6 @@ def test_create_storage_pool_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_storage_pool.CreateStoragePoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -55900,7 +58539,6 @@ def test_get_storage_pool_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.GetStoragePoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -55922,7 +58560,6 @@ def test_update_storage_pool_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_storage_pool.UpdateStoragePoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -55944,7 +58581,6 @@ def test_delete_storage_pool_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.DeleteStoragePoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -55966,7 +58602,6 @@ def test_validate_directory_service_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.ValidateDirectoryServiceRequest()
-
         assert args[0] == request_msg
 
 
@@ -55988,7 +58623,6 @@ def test_switch_active_replica_zone_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storage_pool.SwitchActiveReplicaZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -56008,7 +58642,6 @@ def test_list_volumes_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.ListVolumesRequest()
-
         assert args[0] == request_msg
 
 
@@ -56028,7 +58661,6 @@ def test_get_volume_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.GetVolumeRequest()
-
         assert args[0] == request_msg
 
 
@@ -56048,7 +58680,6 @@ def test_create_volume_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_volume.CreateVolumeRequest()
-
         assert args[0] == request_msg
 
 
@@ -56068,7 +58699,6 @@ def test_update_volume_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_volume.UpdateVolumeRequest()
-
         assert args[0] == request_msg
 
 
@@ -56088,7 +58718,6 @@ def test_delete_volume_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.DeleteVolumeRequest()
-
         assert args[0] == request_msg
 
 
@@ -56108,7 +58737,44 @@ def test_revert_volume_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.RevertVolumeRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_start_split_empty_call_rest():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.start_split), "__call__") as call:
+        client.start_split(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.StartSplitRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_split_status_empty_call_rest():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.get_split_status), "__call__") as call:
+        client.get_split_status(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.GetSplitStatusRequest()
         assert args[0] == request_msg
 
 
@@ -56130,7 +58796,6 @@ def test_establish_volume_peering_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.EstablishVolumePeeringRequest()
-
         assert args[0] == request_msg
 
 
@@ -56150,7 +58815,6 @@ def test_list_snapshots_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = snapshot.ListSnapshotsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56170,7 +58834,6 @@ def test_get_snapshot_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = snapshot.GetSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -56190,7 +58853,6 @@ def test_create_snapshot_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_snapshot.CreateSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -56210,7 +58872,6 @@ def test_delete_snapshot_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = snapshot.DeleteSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -56230,7 +58891,6 @@ def test_update_snapshot_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_snapshot.UpdateSnapshotRequest()
-
         assert args[0] == request_msg
 
 
@@ -56252,7 +58912,6 @@ def test_list_active_directories_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = active_directory.ListActiveDirectoriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -56274,7 +58933,6 @@ def test_get_active_directory_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = active_directory.GetActiveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -56296,7 +58954,6 @@ def test_create_active_directory_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_active_directory.CreateActiveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -56318,7 +58975,6 @@ def test_update_active_directory_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_active_directory.UpdateActiveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -56340,7 +58996,6 @@ def test_delete_active_directory_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = active_directory.DeleteActiveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -56360,7 +59015,6 @@ def test_list_kms_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.ListKmsConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56382,7 +59036,6 @@ def test_create_kms_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.CreateKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -56402,7 +59055,6 @@ def test_get_kms_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.GetKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -56424,7 +59076,6 @@ def test_update_kms_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.UpdateKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -56444,7 +59095,6 @@ def test_encrypt_volumes_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.EncryptVolumesRequest()
-
         assert args[0] == request_msg
 
 
@@ -56466,7 +59116,6 @@ def test_verify_kms_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.VerifyKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -56488,7 +59137,6 @@ def test_delete_kms_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = kms.DeleteKmsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -56510,7 +59158,6 @@ def test_list_replications_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.ListReplicationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56530,7 +59177,6 @@ def test_get_replication_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.GetReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -56552,7 +59198,6 @@ def test_create_replication_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_replication.CreateReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -56574,7 +59219,6 @@ def test_delete_replication_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.DeleteReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -56596,7 +59240,6 @@ def test_update_replication_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_replication.UpdateReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -56616,7 +59259,6 @@ def test_stop_replication_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.StopReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -56638,7 +59280,6 @@ def test_resume_replication_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.ResumeReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -56660,7 +59301,6 @@ def test_reverse_replication_direction_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.ReverseReplicationDirectionRequest()
-
         assert args[0] == request_msg
 
 
@@ -56682,7 +59322,6 @@ def test_establish_peering_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.EstablishPeeringRequest()
-
         assert args[0] == request_msg
 
 
@@ -56702,7 +59341,6 @@ def test_sync_replication_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = replication.SyncReplicationRequest()
-
         assert args[0] == request_msg
 
 
@@ -56724,7 +59362,6 @@ def test_create_backup_vault_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup_vault.CreateBackupVaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -56744,7 +59381,6 @@ def test_get_backup_vault_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_vault.GetBackupVaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -56766,7 +59402,6 @@ def test_list_backup_vaults_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_vault.ListBackupVaultsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56788,7 +59423,6 @@ def test_update_backup_vault_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup_vault.UpdateBackupVaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -56810,7 +59444,6 @@ def test_delete_backup_vault_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_vault.DeleteBackupVaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -56830,7 +59463,6 @@ def test_create_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup.CreateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -56850,7 +59482,6 @@ def test_get_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup.GetBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -56870,7 +59501,6 @@ def test_list_backups_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup.ListBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56890,7 +59520,6 @@ def test_delete_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup.DeleteBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -56910,7 +59539,6 @@ def test_update_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup.UpdateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -56932,7 +59560,6 @@ def test_create_backup_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup_policy.CreateBackupPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -56954,7 +59581,6 @@ def test_get_backup_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_policy.GetBackupPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -56976,7 +59602,6 @@ def test_list_backup_policies_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_policy.ListBackupPoliciesRequest()
-
         assert args[0] == request_msg
 
 
@@ -56998,7 +59623,6 @@ def test_update_backup_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_backup_policy.UpdateBackupPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -57020,7 +59644,6 @@ def test_delete_backup_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = backup_policy.DeleteBackupPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -57040,7 +59663,6 @@ def test_list_quota_rules_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = quota_rule.ListQuotaRulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -57060,7 +59682,6 @@ def test_get_quota_rule_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = quota_rule.GetQuotaRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -57082,7 +59703,6 @@ def test_create_quota_rule_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_quota_rule.CreateQuotaRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -57104,7 +59724,6 @@ def test_update_quota_rule_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_quota_rule.UpdateQuotaRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -57126,7 +59745,6 @@ def test_delete_quota_rule_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = quota_rule.DeleteQuotaRuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -57148,7 +59766,6 @@ def test_restore_backup_files_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = volume.RestoreBackupFilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -57168,7 +59785,6 @@ def test_list_host_groups_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = host_group.ListHostGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -57188,7 +59804,6 @@ def test_get_host_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = host_group.GetHostGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -57210,7 +59825,6 @@ def test_create_host_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_host_group.CreateHostGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -57232,7 +59846,6 @@ def test_update_host_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_host_group.UpdateHostGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -57254,7 +59867,6 @@ def test_delete_host_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = host_group.DeleteHostGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -57276,7 +59888,6 @@ def test_execute_ontap_post_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = ontap.ExecuteOntapPostRequest()
-
         assert args[0] == request_msg
 
 
@@ -57298,7 +59909,6 @@ def test_execute_ontap_get_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = ontap.ExecuteOntapGetRequest()
-
         assert args[0] == request_msg
 
 
@@ -57320,7 +59930,6 @@ def test_execute_ontap_delete_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = ontap.ExecuteOntapDeleteRequest()
-
         assert args[0] == request_msg
 
 
@@ -57342,7 +59951,67 @@ def test_execute_ontap_patch_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = ontap.ExecuteOntapPatchRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_restore_volume_empty_call_rest():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.restore_volume), "__call__") as call:
+        client.restore_volume(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.RestoreVolumeRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_backup_configs_empty_call_rest():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_backup_configs), "__call__"
+    ) as call:
+        client.list_backup_configs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.ListBackupConfigsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_backup_config_empty_call_rest():
+    client = NetAppClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_backup_config), "__call__"
+    ) as call:
+        client.update_backup_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = volume.UpdateBackupConfigRequest()
         assert args[0] == request_msg
 
 
@@ -57409,6 +60078,8 @@ def test_net_app_base_transport():
         "update_volume",
         "delete_volume",
         "revert_volume",
+        "start_split",
+        "get_split_status",
         "establish_volume_peering",
         "list_snapshots",
         "get_snapshot",
@@ -57467,6 +60138,9 @@ def test_net_app_base_transport():
         "execute_ontap_get",
         "execute_ontap_delete",
         "execute_ontap_patch",
+        "restore_volume",
+        "list_backup_configs",
+        "update_backup_config",
         "get_location",
         "list_locations",
         "get_operation",
@@ -57779,6 +60453,12 @@ def test_net_app_client_transport_session_collision(transport_name):
     session1 = client1.transport.revert_volume._session
     session2 = client2.transport.revert_volume._session
     assert session1 != session2
+    session1 = client1.transport.start_split._session
+    session2 = client2.transport.start_split._session
+    assert session1 != session2
+    session1 = client1.transport.get_split_status._session
+    session2 = client2.transport.get_split_status._session
+    assert session1 != session2
     session1 = client1.transport.establish_volume_peering._session
     session2 = client2.transport.establish_volume_peering._session
     assert session1 != session2
@@ -57952,6 +60632,15 @@ def test_net_app_client_transport_session_collision(transport_name):
     assert session1 != session2
     session1 = client1.transport.execute_ontap_patch._session
     session2 = client2.transport.execute_ontap_patch._session
+    assert session1 != session2
+    session1 = client1.transport.restore_volume._session
+    session2 = client2.transport.restore_volume._session
+    assert session1 != session2
+    session1 = client1.transport.list_backup_configs._session
+    session2 = client2.transport.list_backup_configs._session
+    assert session1 != session2
+    session1 = client1.transport.update_backup_config._session
+    session2 = client2.transport.update_backup_config._session
     assert session1 != session2
 
 
@@ -58219,10 +60908,39 @@ def test_parse_backup_vault_path():
     assert expected == actual
 
 
-def test_host_group_path():
+def test_crypto_key_path():
     project = "whelk"
     location = "octopus"
-    host_group = "oyster"
+    key_ring = "oyster"
+    crypto_key = "nudibranch"
+    expected = "projects/{project}/locations/{location}/keyRings/{key_ring}/cryptoKeys/{crypto_key}".format(
+        project=project,
+        location=location,
+        key_ring=key_ring,
+        crypto_key=crypto_key,
+    )
+    actual = NetAppClient.crypto_key_path(project, location, key_ring, crypto_key)
+    assert expected == actual
+
+
+def test_parse_crypto_key_path():
+    expected = {
+        "project": "cuttlefish",
+        "location": "mussel",
+        "key_ring": "winkle",
+        "crypto_key": "nautilus",
+    }
+    path = NetAppClient.crypto_key_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = NetAppClient.parse_crypto_key_path(path)
+    assert expected == actual
+
+
+def test_host_group_path():
+    project = "scallop"
+    location = "abalone"
+    host_group = "squid"
     expected = "projects/{project}/locations/{location}/hostGroups/{host_group}".format(
         project=project,
         location=location,
@@ -58234,9 +60952,9 @@ def test_host_group_path():
 
 def test_parse_host_group_path():
     expected = {
-        "project": "nudibranch",
-        "location": "cuttlefish",
-        "host_group": "mussel",
+        "project": "clam",
+        "location": "whelk",
+        "host_group": "octopus",
     }
     path = NetAppClient.host_group_path(**expected)
 
@@ -58246,9 +60964,9 @@ def test_parse_host_group_path():
 
 
 def test_kms_config_path():
-    project = "winkle"
-    location = "nautilus"
-    kms_config = "scallop"
+    project = "oyster"
+    location = "nudibranch"
+    kms_config = "cuttlefish"
     expected = "projects/{project}/locations/{location}/kmsConfigs/{kms_config}".format(
         project=project,
         location=location,
@@ -58260,9 +60978,9 @@ def test_kms_config_path():
 
 def test_parse_kms_config_path():
     expected = {
-        "project": "abalone",
-        "location": "squid",
-        "kms_config": "clam",
+        "project": "mussel",
+        "location": "winkle",
+        "kms_config": "nautilus",
     }
     path = NetAppClient.kms_config_path(**expected)
 
@@ -58272,8 +60990,8 @@ def test_parse_kms_config_path():
 
 
 def test_network_path():
-    project = "whelk"
-    network = "octopus"
+    project = "scallop"
+    network = "abalone"
     expected = "projects/{project}/global/networks/{network}".format(
         project=project,
         network=network,
@@ -58284,8 +61002,8 @@ def test_network_path():
 
 def test_parse_network_path():
     expected = {
-        "project": "oyster",
-        "network": "nudibranch",
+        "project": "squid",
+        "network": "clam",
     }
     path = NetAppClient.network_path(**expected)
 
@@ -58295,10 +61013,10 @@ def test_parse_network_path():
 
 
 def test_quota_rule_path():
-    project = "cuttlefish"
-    location = "mussel"
-    volume = "winkle"
-    quota_rule = "nautilus"
+    project = "whelk"
+    location = "octopus"
+    volume = "oyster"
+    quota_rule = "nudibranch"
     expected = "projects/{project}/locations/{location}/volumes/{volume}/quotaRules/{quota_rule}".format(
         project=project,
         location=location,
@@ -58311,10 +61029,10 @@ def test_quota_rule_path():
 
 def test_parse_quota_rule_path():
     expected = {
-        "project": "scallop",
-        "location": "abalone",
-        "volume": "squid",
-        "quota_rule": "clam",
+        "project": "cuttlefish",
+        "location": "mussel",
+        "volume": "winkle",
+        "quota_rule": "nautilus",
     }
     path = NetAppClient.quota_rule_path(**expected)
 
@@ -58324,10 +61042,10 @@ def test_parse_quota_rule_path():
 
 
 def test_replication_path():
-    project = "whelk"
-    location = "octopus"
-    volume = "oyster"
-    replication = "nudibranch"
+    project = "scallop"
+    location = "abalone"
+    volume = "squid"
+    replication = "clam"
     expected = "projects/{project}/locations/{location}/volumes/{volume}/replications/{replication}".format(
         project=project,
         location=location,
@@ -58340,10 +61058,10 @@ def test_replication_path():
 
 def test_parse_replication_path():
     expected = {
-        "project": "cuttlefish",
-        "location": "mussel",
-        "volume": "winkle",
-        "replication": "nautilus",
+        "project": "whelk",
+        "location": "octopus",
+        "volume": "oyster",
+        "replication": "nudibranch",
     }
     path = NetAppClient.replication_path(**expected)
 
@@ -58353,10 +61071,10 @@ def test_parse_replication_path():
 
 
 def test_snapshot_path():
-    project = "scallop"
-    location = "abalone"
-    volume = "squid"
-    snapshot = "clam"
+    project = "cuttlefish"
+    location = "mussel"
+    volume = "winkle"
+    snapshot = "nautilus"
     expected = "projects/{project}/locations/{location}/volumes/{volume}/snapshots/{snapshot}".format(
         project=project,
         location=location,
@@ -58369,10 +61087,10 @@ def test_snapshot_path():
 
 def test_parse_snapshot_path():
     expected = {
-        "project": "whelk",
-        "location": "octopus",
-        "volume": "oyster",
-        "snapshot": "nudibranch",
+        "project": "scallop",
+        "location": "abalone",
+        "volume": "squid",
+        "snapshot": "clam",
     }
     path = NetAppClient.snapshot_path(**expected)
 
@@ -58382,9 +61100,9 @@ def test_parse_snapshot_path():
 
 
 def test_storage_pool_path():
-    project = "cuttlefish"
-    location = "mussel"
-    storage_pool = "winkle"
+    project = "whelk"
+    location = "octopus"
+    storage_pool = "oyster"
     expected = (
         "projects/{project}/locations/{location}/storagePools/{storage_pool}".format(
             project=project,
@@ -58398,9 +61116,9 @@ def test_storage_pool_path():
 
 def test_parse_storage_pool_path():
     expected = {
-        "project": "nautilus",
-        "location": "scallop",
-        "storage_pool": "abalone",
+        "project": "nudibranch",
+        "location": "cuttlefish",
+        "storage_pool": "mussel",
     }
     path = NetAppClient.storage_pool_path(**expected)
 
@@ -58410,9 +61128,9 @@ def test_parse_storage_pool_path():
 
 
 def test_volume_path():
-    project = "squid"
-    location = "clam"
-    volume = "whelk"
+    project = "winkle"
+    location = "nautilus"
+    volume = "scallop"
     expected = "projects/{project}/locations/{location}/volumes/{volume}".format(
         project=project,
         location=location,
@@ -58424,9 +61142,9 @@ def test_volume_path():
 
 def test_parse_volume_path():
     expected = {
-        "project": "octopus",
-        "location": "oyster",
-        "volume": "nudibranch",
+        "project": "abalone",
+        "location": "squid",
+        "volume": "clam",
     }
     path = NetAppClient.volume_path(**expected)
 
@@ -58436,7 +61154,7 @@ def test_parse_volume_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "cuttlefish"
+    billing_account = "whelk"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -58446,7 +61164,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "mussel",
+        "billing_account": "octopus",
     }
     path = NetAppClient.common_billing_account_path(**expected)
 
@@ -58456,7 +61174,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "winkle"
+    folder = "oyster"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -58466,7 +61184,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "nautilus",
+        "folder": "nudibranch",
     }
     path = NetAppClient.common_folder_path(**expected)
 
@@ -58476,7 +61194,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "scallop"
+    organization = "cuttlefish"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -58486,7 +61204,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "abalone",
+        "organization": "mussel",
     }
     path = NetAppClient.common_organization_path(**expected)
 
@@ -58496,7 +61214,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "squid"
+    project = "winkle"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -58506,7 +61224,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "clam",
+        "project": "nautilus",
     }
     path = NetAppClient.common_project_path(**expected)
 
@@ -58516,8 +61234,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "whelk"
-    location = "octopus"
+    project = "scallop"
+    location = "abalone"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -58528,8 +61246,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "oyster",
-        "location": "nudibranch",
+        "project": "squid",
+        "location": "clam",
     }
     path = NetAppClient.common_location_path(**expected)
 

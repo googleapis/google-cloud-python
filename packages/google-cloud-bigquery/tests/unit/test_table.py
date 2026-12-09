@@ -16,24 +16,22 @@ import copy
 import datetime
 import logging
 import re
+import sys
 import time
 import types
 import unittest
-from unittest import mock
 import warnings
-
-import pytest
+from unittest import mock
 
 import google.api_core.exceptions
-from test_utils.imports import maybe_fail_import
-
-from google.cloud.bigquery import _versions_helpers
-from google.cloud.bigquery import exceptions
-from google.cloud.bigquery import external_config
-from google.cloud.bigquery import schema
+import pytest
+from google.cloud.bigquery import _versions_helpers, exceptions, external_config, schema
+from google.cloud.bigquery.dataset import DatasetReference
 from google.cloud.bigquery.enums import DefaultPandasDTypes
 from google.cloud.bigquery.table import TableReference
-from google.cloud.bigquery.dataset import DatasetReference
+from test_utils.imports import maybe_fail_import
+
+from .helpers import make_credentials
 
 
 def _mock_client():
@@ -77,6 +75,82 @@ class TestEncryptionConfiguration(unittest.TestCase):
     def test_ctor_with_key(self):
         encryption_config = self._make_one(kms_key_name=self.KMS_KEY_NAME)
         self.assertEqual(encryption_config.kms_key_name, self.KMS_KEY_NAME)
+
+
+class TestPropertyGraphReference(unittest.TestCase):
+    PROJECT = "my-project"
+    DATASET_ID = "my_dataset"
+    PROPERTY_GRAPH_ID = "my_pg"
+
+    def _get_target_class(self):
+        from google.cloud.bigquery.table import PropertyGraphReference
+
+        return PropertyGraphReference
+
+    def _make_one(self, *args, **kw):
+        return self._get_target_class()(*args, **kw)
+
+    def test_ctor(self):
+        dataset_ref = DatasetReference(self.PROJECT, self.DATASET_ID)
+        ref = self._make_one(dataset_ref, self.PROPERTY_GRAPH_ID)
+        self.assertEqual(ref.project, self.PROJECT)
+        self.assertEqual(ref.dataset_id, self.DATASET_ID)
+        self.assertEqual(ref.property_graph_id, self.PROPERTY_GRAPH_ID)
+
+    def test_from_api_repr(self):
+        resource = {
+            "projectId": self.PROJECT,
+            "datasetId": self.DATASET_ID,
+            "propertyGraphId": self.PROPERTY_GRAPH_ID,
+        }
+        ref = self._get_target_class().from_api_repr(resource)
+        self.assertEqual(ref.project, self.PROJECT)
+        self.assertEqual(ref.dataset_id, self.DATASET_ID)
+        self.assertEqual(ref.property_graph_id, self.PROPERTY_GRAPH_ID)
+
+    def test_to_api_repr(self):
+        dataset_ref = DatasetReference(self.PROJECT, self.DATASET_ID)
+        ref = self._make_one(dataset_ref, self.PROPERTY_GRAPH_ID)
+        resource = ref.to_api_repr()
+        expected = {
+            "projectId": self.PROJECT,
+            "datasetId": self.DATASET_ID,
+            "propertyGraphId": self.PROPERTY_GRAPH_ID,
+        }
+        self.assertEqual(resource, expected)
+
+    def test___str__(self):
+        dataset_ref = DatasetReference(self.PROJECT, self.DATASET_ID)
+        ref = self._make_one(dataset_ref, self.PROPERTY_GRAPH_ID)
+        self.assertEqual(
+            str(ref), f"{self.PROJECT}.{self.DATASET_ID}.{self.PROPERTY_GRAPH_ID}"
+        )
+
+    def test___repr__(self):
+        dataset_ref = DatasetReference(self.PROJECT, self.DATASET_ID)
+        ref = self._make_one(dataset_ref, self.PROPERTY_GRAPH_ID)
+        expected = (
+            f"PropertyGraphReference({dataset_ref!r}, '{self.PROPERTY_GRAPH_ID}')"
+        )
+        self.assertEqual(repr(ref), expected)
+
+    def test___eq__(self):
+        dataset_ref1 = DatasetReference(self.PROJECT, self.DATASET_ID)
+        ref1 = self._make_one(dataset_ref1, self.PROPERTY_GRAPH_ID)
+        dataset_ref2 = DatasetReference(self.PROJECT, self.DATASET_ID)
+        ref2 = self._make_one(dataset_ref2, self.PROPERTY_GRAPH_ID)
+        self.assertEqual(ref1, ref2)
+
+        ref3 = self._make_one(dataset_ref1, "other_pg")
+        self.assertNotEqual(ref1, ref3)
+        self.assertNotEqual(ref1, object())
+
+    def test___hash__(self):
+        dataset_ref1 = DatasetReference(self.PROJECT, self.DATASET_ID)
+        ref1 = self._make_one(dataset_ref1, self.PROPERTY_GRAPH_ID)
+        dataset_ref2 = DatasetReference(self.PROJECT, self.DATASET_ID)
+        ref2 = self._make_one(dataset_ref2, self.PROPERTY_GRAPH_ID)
+        self.assertEqual(hash(ref1), hash(ref2))
 
 
 class TestTableBase:
@@ -305,9 +379,7 @@ class TestTableReference(unittest.TestCase):
     def test___repr__(self):
         dataset = DatasetReference("project1", "dataset1")
         table1 = self._make_one(dataset, "table1")
-        expected = (
-            "TableReference(DatasetReference('project1', 'dataset1'), " "'table1')"
-        )
+        expected = "TableReference(DatasetReference('project1', 'dataset1'), 'table1')"
         self.assertEqual(repr(table1), expected)
 
     def test___str__(self):
@@ -338,6 +410,7 @@ class TestTable(unittest.TestCase, _SchemaBase):
 
     def _setUpConstants(self):
         import datetime
+
         from google.cloud._helpers import UTC
 
         self.WHEN_TS = 1437767599.006
@@ -542,10 +615,10 @@ class TestTable(unittest.TestCase, _SchemaBase):
         self.assertEqual(table.table_id, "some_tbl")
 
     def test_ctor_tablelistitem(self):
-        from google.cloud.bigquery.table import Table, TableListItem
-
         import datetime
-        from google.cloud._helpers import _millis, UTC
+
+        from google.cloud._helpers import UTC, _millis
+        from google.cloud.bigquery.table import Table, TableListItem
 
         self.WHEN_TS = 1437767599.125
         self.EXP_TIME = datetime.datetime(2015, 8, 1, 23, 59, 59, tzinfo=UTC)
@@ -742,8 +815,8 @@ class TestTable(unittest.TestCase, _SchemaBase):
 
     def test_props_set_by_server(self):
         import datetime
-        from google.cloud._helpers import UTC
-        from google.cloud._helpers import _millis
+
+        from google.cloud._helpers import UTC, _millis
 
         CREATED = datetime.datetime(2015, 7, 29, 12, 13, 22, tzinfo=UTC)
         MODIFIED = datetime.datetime(2015, 7, 29, 14, 47, 15, tzinfo=UTC)
@@ -1086,6 +1159,7 @@ class TestTable(unittest.TestCase, _SchemaBase):
 
     def test_expires_setter(self):
         import datetime
+
         from google.cloud._helpers import UTC
 
         WHEN = datetime.datetime(2015, 7, 28, 16, 39, tzinfo=UTC)
@@ -1298,8 +1372,8 @@ class TestTable(unittest.TestCase, _SchemaBase):
 
     def test_from_api_repr_w_properties(self):
         import datetime
-        from google.cloud._helpers import UTC
-        from google.cloud._helpers import _millis
+
+        from google.cloud._helpers import UTC, _millis
 
         RESOURCE = self._make_resource()
         RESOURCE["view"] = {"query": "select fullname, age from person_ages"}
@@ -1313,8 +1387,8 @@ class TestTable(unittest.TestCase, _SchemaBase):
 
     def test_from_api_repr_w_partial_streamingbuffer(self):
         import datetime
-        from google.cloud._helpers import UTC
-        from google.cloud._helpers import _millis
+
+        from google.cloud._helpers import UTC, _millis
 
         RESOURCE = self._make_resource()
         self.OLDEST_TIME = datetime.datetime(2015, 8, 1, 23, 59, 59, tzinfo=UTC)
@@ -1478,8 +1552,7 @@ class TestTable(unittest.TestCase, _SchemaBase):
             table._build_resource(["bad"])
 
     def test_range_partitioning(self):
-        from google.cloud.bigquery.table import RangePartitioning
-        from google.cloud.bigquery.table import PartitionRange
+        from google.cloud.bigquery.table import PartitionRange, RangePartitioning
 
         table = self._make_one("proj.dset.tbl")
         assert table.range_partitioning is None
@@ -1512,8 +1585,7 @@ class TestTable(unittest.TestCase, _SchemaBase):
         assert table.require_partition_filter is None
 
     def test_time_partitioning_getter(self):
-        from google.cloud.bigquery.table import TimePartitioning
-        from google.cloud.bigquery.table import TimePartitioningType
+        from google.cloud.bigquery.table import TimePartitioning, TimePartitioningType
 
         dataset = DatasetReference(self.PROJECT, self.DS_ID)
         table_ref = dataset.table(self.TABLE_NAME)
@@ -1570,8 +1642,7 @@ class TestTable(unittest.TestCase, _SchemaBase):
             self.assertIs(warning.category, PendingDeprecationWarning)
 
     def test_time_partitioning_setter(self):
-        from google.cloud.bigquery.table import TimePartitioning
-        from google.cloud.bigquery.table import TimePartitioningType
+        from google.cloud.bigquery.table import TimePartitioning, TimePartitioningType
 
         dataset = DatasetReference(self.PROJECT, self.DS_ID)
         table_ref = dataset.table(self.TABLE_NAME)
@@ -1761,9 +1832,7 @@ class TestTable(unittest.TestCase, _SchemaBase):
         dataset = DatasetReference("project1", "dataset1")
         table1 = self._make_one(TableReference(dataset, "table1"))
         expected = (
-            "Table(TableReference("
-            "DatasetReference('project1', 'dataset1'), "
-            "'table1'))"
+            "Table(TableReference(DatasetReference('project1', 'dataset1'), 'table1'))"
         )
         self.assertEqual(repr(table1), expected)
 
@@ -1827,7 +1896,7 @@ class Test_row_from_mapping(unittest.TestCase, _SchemaBase):
         return _row_from_mapping(mapping, schema)
 
     def test__row_from_mapping_wo_schema(self):
-        from google.cloud.bigquery.table import Table, _TABLE_HAS_NO_SCHEMA
+        from google.cloud.bigquery.table import _TABLE_HAS_NO_SCHEMA, Table
 
         MAPPING = {"full_name": "Phred Phlyntstone", "age": 32}
         dataset = DatasetReference(self.PROJECT, self.DS_ID)
@@ -2441,6 +2510,31 @@ class Test_EmptyRowIterator(unittest.TestCase):
         else:
             assert not hasattr(df, "crs")
 
+    def test_to_arrow_does_not_emit_deprecation_warning(self):
+        pytest.importorskip("pyarrow")
+        row_iterator = self._make_one()
+
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            row_iterator.to_arrow()
+
+        deprecation_warnings = [
+            w
+            for w in record
+            if issubclass(w.category, (PendingDeprecationWarning, DeprecationWarning))
+        ]
+        self.assertEqual(len(deprecation_warnings), 0)
+
+    def test_to_dataframe_emits_pending_deprecation_warning(self):
+        pytest.importorskip("pandas")
+        row_iterator = self._make_one()
+
+        with pytest.warns(
+            PendingDeprecationWarning,
+            match="Retrieving DataFrames via google-cloud-bigquery is deprecated",
+        ):
+            row_iterator.to_dataframe()
+
     def test_methods_w_timeout(self):
         pytest.importorskip("pyarrow")
         pytest.importorskip("geopandas")
@@ -2505,8 +2599,7 @@ class TestRowIterator(unittest.TestCase):
         return self._make_one(_mock_client(), api_request, path, schema)
 
     def test_constructor(self):
-        from google.cloud.bigquery.table import _item_to_row
-        from google.cloud.bigquery.table import _rows_page_start
+        from google.cloud.bigquery.table import _item_to_row, _rows_page_start
 
         client = _mock_client()
         path = "/some/path"
@@ -2804,7 +2897,8 @@ class TestRowIterator(unittest.TestCase):
 
     def test__should_use_bqstorage_returns_false_if_page_token_set(self):
         iterator = self._make_one(
-            page_token="abc", first_page_response=None  # not cached
+            page_token="abc",
+            first_page_response=None,  # not cached
         )
         result = iterator._should_use_bqstorage(
             bqstorage_client=None, create_bqstorage_client=True
@@ -2813,7 +2907,8 @@ class TestRowIterator(unittest.TestCase):
 
     def test__should_use_bqstorage_returns_false_if_max_results_set(self):
         iterator = self._make_one(
-            max_results=10, first_page_response=None  # not cached
+            max_results=10,
+            first_page_response=None,  # not cached
         )
         result = iterator._should_use_bqstorage(
             bqstorage_client=None, create_bqstorage_client=True
@@ -2972,13 +3067,12 @@ class TestRowIterator(unittest.TestCase):
         pyarrow = pytest.importorskip("pyarrow")
         pytest.importorskip("google.cloud.bigquery_storage")
         from google.cloud import bigquery_storage
+        from google.cloud.bigquery import schema
+        from google.cloud.bigquery import table as mut
         from google.cloud.bigquery_storage_v1 import reader
         from google.cloud.bigquery_storage_v1.services.big_query_read.transports import (
             grpc as big_query_read_grpc_transport,
         )
-
-        from google.cloud.bigquery import schema
-        from google.cloud.bigquery import table as mut
 
         bqstorage_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
         bqstorage_client._transport = mock.create_autospec(
@@ -3048,7 +3142,7 @@ class TestRowIterator(unittest.TestCase):
             self.assertEqual(record_batch, expected_record_batch)
 
         # Don't close the client if it was passed in.
-        bqstorage_client._transport.grpc_channel.close.assert_not_called()
+        bqstorage_client._transport.close.assert_not_called()
 
     def test_to_arrow(self):
         pytest.importorskip("numpy")
@@ -3346,9 +3440,9 @@ class TestRowIterator(unittest.TestCase):
         pytest.importorskip("numpy")
         pyarrow = pytest.importorskip("pyarrow")
         pytest.importorskip("google.cloud.bigquery_storage")
+        from google.cloud import bigquery_storage
         from google.cloud.bigquery import schema
         from google.cloud.bigquery import table as mut
-        from google.cloud import bigquery_storage
         from google.cloud.bigquery_storage_v1 import reader
         from google.cloud.bigquery_storage_v1.services.big_query_read.transports import (
             grpc as big_query_read_grpc_transport,
@@ -3424,15 +3518,15 @@ class TestRowIterator(unittest.TestCase):
         self.assertEqual(actual_tbl.num_rows, total_rows)
 
         # Don't close the client if it was passed in.
-        bqstorage_client._transport.grpc_channel.close.assert_not_called()
+        bqstorage_client._transport.close.assert_not_called()
 
     def test_to_arrow_w_bqstorage_creates_client(self):
         pytest.importorskip("numpy")
         pytest.importorskip("pyarrow")
         pytest.importorskip("google.cloud.bigquery_storage")
+        from google.cloud import bigquery_storage
         from google.cloud.bigquery import schema
         from google.cloud.bigquery import table as mut
-        from google.cloud import bigquery_storage
         from google.cloud.bigquery_storage_v1.services.big_query_read.transports import (
             grpc as big_query_read_grpc_transport,
         )
@@ -3458,7 +3552,116 @@ class TestRowIterator(unittest.TestCase):
         )
         row_iterator.to_arrow(create_bqstorage_client=True)
         mock_client._ensure_bqstorage_client.assert_called_once()
-        bqstorage_client._transport.grpc_channel.close.assert_called_once()
+        bqstorage_client._transport.close.assert_called_once()
+
+    def test_to_arrow_create_read_session_user_agent(self):
+        pytest.importorskip("numpy")
+        pytest.importorskip("pyarrow")
+        pytest.importorskip("google.cloud.bigquery_storage")
+        from google.cloud import bigquery_storage
+        from google.cloud.bigquery import client as client_module
+        from google.cloud.bigquery import schema, version
+        from google.cloud.bigquery import table as mut
+        from google.cloud.bigquery_storage_v1.services.big_query_read.transports import (
+            grpc as big_query_read_grpc_transport,
+        )
+
+        mock_channel = mock.MagicMock()
+        mock_unary = mock.MagicMock()
+        mock_channel.unary_unary.return_value = mock_unary
+        mock_session = bigquery_storage.types.ReadSession(
+            name="projects/proj/locations/us/sessions/s1",
+            streams=[],
+        )
+        mock_unary.with_call.return_value = (mock_session, mock.MagicMock())
+
+        mock_pandas_gbq = mock.Mock()
+        mock_pandas_gbq.__version__ = "0.13.0"
+
+        with (
+            mock.patch.object(
+                big_query_read_grpc_transport.BigQueryReadGrpcTransport,
+                "create_channel",
+                return_value=mock_channel,
+            ),
+            mock.patch.dict(sys.modules, {"pandas_gbq": mock_pandas_gbq}),
+        ):
+            client = client_module.Client(
+                project="proj",
+                credentials=make_credentials(),
+            )
+            row_iterator = mut.RowIterator(
+                client,
+                None,  # api_request: ignored
+                None,  # path: ignored
+                [schema.SchemaField("colA", "STRING")],
+                table=mut.TableReference.from_string("proj.dset.tbl"),
+                total_rows=0,
+            )
+            row_iterator.to_arrow(create_bqstorage_client=True)
+
+        mock_unary.with_call.assert_called_once()
+        _, kwargs = mock_unary.with_call.call_args
+        metadata_dict = dict(kwargs["metadata"])
+        self.assertIn("x-goog-api-client", metadata_dict)
+        user_agent = metadata_dict["x-goog-api-client"]
+        self.assertIn(
+            f"legacy-gcb/{version.__version__} pandas-gbq/0.13.0",
+            user_agent,
+        )
+
+    def test_to_arrow_create_read_session_user_agent_pandas_gbq_not_installed(self):
+        pytest.importorskip("numpy")
+        pytest.importorskip("pyarrow")
+        pytest.importorskip("google.cloud.bigquery_storage")
+        from google.cloud import bigquery_storage
+        from google.cloud.bigquery import client as client_module
+        from google.cloud.bigquery import schema, version
+        from google.cloud.bigquery import table as mut
+        from google.cloud.bigquery_storage_v1.services.big_query_read.transports import (
+            grpc as big_query_read_grpc_transport,
+        )
+
+        mock_channel = mock.MagicMock()
+        mock_unary = mock.MagicMock()
+        mock_channel.unary_unary.return_value = mock_unary
+        mock_session = bigquery_storage.types.ReadSession(
+            name="projects/proj/locations/us/sessions/s1",
+            streams=[],
+        )
+        mock_unary.with_call.return_value = (mock_session, mock.MagicMock())
+
+        with (
+            mock.patch.object(
+                big_query_read_grpc_transport.BigQueryReadGrpcTransport,
+                "create_channel",
+                return_value=mock_channel,
+            ),
+            mock.patch.dict(sys.modules, {"pandas_gbq": None}),
+        ):
+            client = client_module.Client(
+                project="proj",
+                credentials=make_credentials(),
+            )
+            row_iterator = mut.RowIterator(
+                client,
+                None,  # api_request: ignored
+                None,  # path: ignored
+                [schema.SchemaField("colA", "STRING")],
+                table=mut.TableReference.from_string("proj.dset.tbl"),
+                total_rows=0,
+            )
+            row_iterator.to_arrow(create_bqstorage_client=True)
+
+        mock_unary.with_call.assert_called_once()
+        _, kwargs = mock_unary.with_call.call_args
+        metadata_dict = dict(kwargs["metadata"])
+        self.assertIn("x-goog-api-client", metadata_dict)
+        user_agent = metadata_dict["x-goog-api-client"]
+        self.assertIn(
+            f"legacy-gcb/{version.__version__} pandas-gbq/0.0.0",
+            user_agent,
+        )
 
     def test_to_arrow_ensure_bqstorage_client_wo_bqstorage(self):
         pytest.importorskip("numpy")
@@ -3498,9 +3701,9 @@ class TestRowIterator(unittest.TestCase):
         pytest.importorskip("numpy")
         pyarrow = pytest.importorskip("pyarrow")
         pytest.importorskip("google.cloud.bigquery_storage")
+        from google.cloud import bigquery_storage
         from google.cloud.bigquery import schema
         from google.cloud.bigquery import table as mut
-        from google.cloud import bigquery_storage
 
         bqstorage_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
         session = bigquery_storage.types.ReadSession()
@@ -3673,9 +3876,9 @@ class TestRowIterator(unittest.TestCase):
         pandas = pytest.importorskip("pandas")
         pyarrow = pytest.importorskip("pyarrow")
         pytest.importorskip("google.cloud.bigquery_storage")
+        from google.cloud import bigquery_storage
         from google.cloud.bigquery import schema
         from google.cloud.bigquery import table as mut
-        from google.cloud import bigquery_storage
         from google.cloud.bigquery_storage_v1 import reader
         from google.cloud.bigquery_storage_v1.services.big_query_read.transports import (
             grpc as big_query_read_grpc_transport,
@@ -3741,15 +3944,15 @@ class TestRowIterator(unittest.TestCase):
         self.assertEqual(len(got), total_pages)
 
         # Don't close the client if it was passed in.
-        bqstorage_client._transport.grpc_channel.close.assert_not_called()
+        bqstorage_client._transport.close.assert_not_called()
 
     def test_to_dataframe_iterable_w_bqstorage_max_results_warning(self):
         pytest.importorskip("numpy")
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("google.cloud.bigquery_storage")
+        from google.cloud import bigquery_storage
         from google.cloud.bigquery import schema
         from google.cloud.bigquery import table as mut
-        from google.cloud import bigquery_storage
 
         bqstorage_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
 
@@ -3991,11 +4194,7 @@ class TestRowIterator(unittest.TestCase):
         user_warnings = [
             warning for warning in warned if warning.category is UserWarning
         ]
-        # With pandas < 1.5, pandas.ArrowDtype is not supported
-        # and len(user_warnings) = 3.
-        # We raise warnings because range columns have to be converted to object.
-        # With higher pandas versions and noextra tests, len(user_warnings) = 0
-        self.assertIn(len(user_warnings), [0, 3])
+        self.assertEqual(len(user_warnings), 0)
         self.assertEqual(len(df), 4)
 
     @mock.patch("google.cloud.bigquery._tqdm_helpers.tqdm", new=None)
@@ -4026,11 +4225,7 @@ class TestRowIterator(unittest.TestCase):
         user_warnings = [
             warning for warning in warned if warning.category is UserWarning
         ]
-        # With pandas < 1.5, pandas.ArrowDtype is not supported
-        # and len(user_warnings) = 4.
-        # We raise warnings because range columns have to be converted to object.
-        # With higher pandas versions and noextra tests, len(user_warnings) = 1
-        self.assertIn(len(user_warnings), [1, 4])
+        self.assertEqual(len(user_warnings), 1)
 
         # Even though the progress bar won't show, downloading the dataframe
         # should still work.
@@ -4077,7 +4272,12 @@ class TestRowIterator(unittest.TestCase):
                     continue
                 self.assertIn(
                     warning.category,
-                    [UserWarning, DeprecationWarning, tqdm.TqdmExperimentalWarning],
+                    [
+                        UserWarning,
+                        DeprecationWarning,
+                        PendingDeprecationWarning,
+                        tqdm.TqdmExperimentalWarning,
+                    ],
                 )
 
     def test_to_dataframe_w_empty_results(self):
@@ -4100,6 +4300,7 @@ class TestRowIterator(unittest.TestCase):
     def test_to_dataframe_w_various_types_nullable(self):
         pandas = pytest.importorskip("pandas")
         import datetime
+
         from google.cloud.bigquery.schema import SchemaField
 
         schema = [
@@ -4210,64 +4411,30 @@ class TestRowIterator(unittest.TestCase):
             create_bqstorage_client=False,
             bool_dtype=pandas.BooleanDtype(),
             int_dtype=pandas.Int32Dtype(),
-            float_dtype=(
-                pandas.Float64Dtype()
-                if hasattr(pandas, "Float64Dtype")
-                else pandas.StringDtype()
-            ),
+            float_dtype=pandas.Float64Dtype(),
             string_dtype=pandas.StringDtype(),
-            date_dtype=(
-                pandas.ArrowDtype(pyarrow.date32())
-                if hasattr(pandas, "ArrowDtype")
-                else None
+            date_dtype=pandas.ArrowDtype(pyarrow.date32()),
+            datetime_dtype=pandas.ArrowDtype(pyarrow.timestamp("us")),
+            time_dtype=pandas.ArrowDtype(pyarrow.time64("us")),
+            timestamp_dtype=pandas.ArrowDtype(pyarrow.timestamp("us", tz="UTC")),
+            range_date_dtype=pandas.ArrowDtype(
+                pyarrow.struct([("start", pyarrow.date32()), ("end", pyarrow.date32())])
             ),
-            datetime_dtype=(
-                pandas.ArrowDtype(pyarrow.timestamp("us"))
-                if hasattr(pandas, "ArrowDtype")
-                else None
-            ),
-            time_dtype=(
-                pandas.ArrowDtype(pyarrow.time64("us"))
-                if hasattr(pandas, "ArrowDtype")
-                else None
-            ),
-            timestamp_dtype=(
-                pandas.ArrowDtype(pyarrow.timestamp("us", tz="UTC"))
-                if hasattr(pandas, "ArrowDtype")
-                else None
-            ),
-            range_date_dtype=(
-                pandas.ArrowDtype(
-                    pyarrow.struct(
-                        [("start", pyarrow.date32()), ("end", pyarrow.date32())]
-                    )
+            range_datetime_dtype=pandas.ArrowDtype(
+                pyarrow.struct(
+                    [
+                        ("start", pyarrow.timestamp("us")),
+                        ("end", pyarrow.timestamp("us")),
+                    ]
                 )
-                if hasattr(pandas, "ArrowDtype")
-                else None
             ),
-            range_datetime_dtype=(
-                pandas.ArrowDtype(
-                    pyarrow.struct(
-                        [
-                            ("start", pyarrow.timestamp("us")),
-                            ("end", pyarrow.timestamp("us")),
-                        ]
-                    )
+            range_timestamp_dtype=pandas.ArrowDtype(
+                pyarrow.struct(
+                    [
+                        ("start", pyarrow.timestamp("us", tz="UTC")),
+                        ("end", pyarrow.timestamp("us", tz="UTC")),
+                    ]
                 )
-                if hasattr(pandas, "ArrowDtype")
-                else None
-            ),
-            range_timestamp_dtype=(
-                pandas.ArrowDtype(
-                    pyarrow.struct(
-                        [
-                            ("start", pyarrow.timestamp("us", tz="UTC")),
-                            ("end", pyarrow.timestamp("us", tz="UTC")),
-                        ]
-                    )
-                )
-                if hasattr(pandas, "ArrowDtype")
-                else None
             ),
         )
 
@@ -4290,135 +4457,92 @@ class TestRowIterator(unittest.TestCase):
         self.assertEqual(list(df.miles), [1.77, 6.66, 2.0])
         self.assertEqual(df.miles.dtype.name, "Float64")
 
-        if hasattr(pandas, "ArrowDtype"):
-            self.assertEqual(
-                list(df.date),
-                [
-                    datetime.date(1999, 12, 1),
-                    datetime.date(4567, 6, 14),
-                    datetime.date(9999, 12, 31),
-                ],
-            )
-            self.assertEqual(df.date.dtype.name, "date32[day][pyarrow]")
+        self.assertEqual(
+            list(df.date),
+            [
+                datetime.date(1999, 12, 1),
+                datetime.date(4567, 6, 14),
+                datetime.date(9999, 12, 31),
+            ],
+        )
+        self.assertEqual(df.date.dtype.name, "date32[day][pyarrow]")
 
-            self.assertEqual(
-                list(df.datetime),
-                [
-                    datetime.datetime(1999, 12, 31, 0, 0),
-                    datetime.datetime(4567, 12, 31, 0, 0),
-                    datetime.datetime(9999, 12, 31, 23, 59, 59, 999999),
-                ],
-            )
-            self.assertEqual(df.datetime.dtype.name, "timestamp[us][pyarrow]")
+        self.assertEqual(
+            list(df.datetime),
+            [
+                datetime.datetime(1999, 12, 31, 0, 0),
+                datetime.datetime(4567, 12, 31, 0, 0),
+                datetime.datetime(9999, 12, 31, 23, 59, 59, 999999),
+            ],
+        )
+        self.assertEqual(df.datetime.dtype.name, "timestamp[us][pyarrow]")
 
-            self.assertEqual(
-                list(df.time),
-                [
-                    datetime.time(0, 0),
-                    datetime.time(12, 0, 0, 232413),
-                    datetime.time(23, 59, 59, 999999),
-                ],
-            )
-            self.assertEqual(df.time.dtype.name, "time64[us][pyarrow]")
+        self.assertEqual(
+            list(df.time),
+            [
+                datetime.time(0, 0),
+                datetime.time(12, 0, 0, 232413),
+                datetime.time(23, 59, 59, 999999),
+            ],
+        )
+        self.assertEqual(df.time.dtype.name, "time64[us][pyarrow]")
 
-            self.assertEqual(
-                list(df.timestamp),
-                [
-                    datetime.datetime(2015, 6, 9, 8, 0, tzinfo=datetime.timezone.utc),
-                    datetime.datetime(4567, 1, 1, 0, 0, tzinfo=datetime.timezone.utc),
-                    datetime.datetime(
-                        9999, 12, 31, 12, 59, 59, 999999, tzinfo=datetime.timezone.utc
+        self.assertEqual(
+            list(df.timestamp),
+            [
+                datetime.datetime(2015, 6, 9, 8, 0, tzinfo=datetime.timezone.utc),
+                datetime.datetime(4567, 1, 1, 0, 0, tzinfo=datetime.timezone.utc),
+                datetime.datetime(
+                    9999, 12, 31, 12, 59, 59, 999999, tzinfo=datetime.timezone.utc
+                ),
+            ],
+        )
+        self.assertEqual(df.timestamp.dtype.name, "timestamp[us, tz=UTC][pyarrow]")
+
+        self.assertEqual(
+            list(df.range_timestamp),
+            [
+                {
+                    "start": datetime.datetime(
+                        2015, 6, 9, 8, 0, 0, tzinfo=datetime.timezone.utc
                     ),
-                ],
-            )
-            self.assertEqual(df.timestamp.dtype.name, "timestamp[us, tz=UTC][pyarrow]")
-
-            self.assertEqual(
-                list(df.range_timestamp),
-                [
-                    {
-                        "start": datetime.datetime(
-                            2015, 6, 9, 8, 0, 0, tzinfo=datetime.timezone.utc
-                        ),
-                        "end": datetime.datetime(
-                            2015, 6, 11, 5, 18, 20, tzinfo=datetime.timezone.utc
-                        ),
-                    },
-                    {
-                        "start": datetime.datetime(
-                            2015, 6, 9, 8, 0, 0, tzinfo=datetime.timezone.utc
-                        ),
-                        "end": None,
-                    },
-                    {"start": None, "end": None},
-                ],
-            )
-
-            self.assertEqual(
-                list(df.range_datetime),
-                [
-                    {
-                        "start": datetime.datetime(2009, 6, 17, 13, 45, 30),
-                        "end": datetime.datetime(2019, 7, 17, 13, 45, 30),
-                    },
-                    {"start": datetime.datetime(2009, 6, 17, 13, 45, 30), "end": None},
-                    {"start": None, "end": None},
-                ],
-            )
-
-            self.assertEqual(
-                list(df.range_date),
-                [
-                    {
-                        "start": datetime.date(2020, 10, 1),
-                        "end": datetime.date(2021, 10, 2),
-                    },
-                    {"start": datetime.date(2020, 10, 1), "end": None},
-                    {"start": None, "end": None},
-                ],
-            )
-        else:
-            self.assertEqual(
-                list(df.date),
-                [
-                    pandas.Timestamp("1999-12-01 00:00:00"),
-                    pandas.Timestamp("2229-03-27 01:41:45.161793536"),
-                    pandas.Timestamp("1816-03-29 05:56:08.066277376"),
-                ],
-            )
-            self.assertEqual(df.date.dtype.name, "datetime64[ns]")
-
-            self.assertEqual(
-                list(df.datetime),
-                [
-                    datetime.datetime(1999, 12, 31, 0, 0),
-                    datetime.datetime(4567, 12, 31, 0, 0),
-                    datetime.datetime(9999, 12, 31, 23, 59, 59, 999999),
-                ],
-            )
-            self.assertEqual(df.datetime.dtype.name, "object")
-
-            self.assertEqual(
-                list(df.time),
-                [
-                    datetime.time(0, 0),
-                    datetime.time(12, 0, 0, 232413),
-                    datetime.time(23, 59, 59, 999999),
-                ],
-            )
-            self.assertEqual(df.time.dtype.name, "object")
-
-            self.assertEqual(
-                list(df.timestamp),
-                [
-                    datetime.datetime(2015, 6, 9, 8, 0, tzinfo=datetime.timezone.utc),
-                    datetime.datetime(4567, 1, 1, 0, 0, tzinfo=datetime.timezone.utc),
-                    datetime.datetime(
-                        9999, 12, 31, 12, 59, 59, 999999, tzinfo=datetime.timezone.utc
+                    "end": datetime.datetime(
+                        2015, 6, 11, 5, 18, 20, tzinfo=datetime.timezone.utc
                     ),
-                ],
-            )
-            self.assertEqual(df.timestamp.dtype.name, "object")
+                },
+                {
+                    "start": datetime.datetime(
+                        2015, 6, 9, 8, 0, 0, tzinfo=datetime.timezone.utc
+                    ),
+                    "end": None,
+                },
+                {"start": None, "end": None},
+            ],
+        )
+
+        self.assertEqual(
+            list(df.range_datetime),
+            [
+                {
+                    "start": datetime.datetime(2009, 6, 17, 13, 45, 30),
+                    "end": datetime.datetime(2019, 7, 17, 13, 45, 30),
+                },
+                {"start": datetime.datetime(2009, 6, 17, 13, 45, 30), "end": None},
+                {"start": None, "end": None},
+            ],
+        )
+
+        self.assertEqual(
+            list(df.range_date),
+            [
+                {
+                    "start": datetime.date(2020, 10, 1),
+                    "end": datetime.date(2021, 10, 2),
+                },
+                {"start": datetime.date(2020, 10, 1), "end": None},
+                {"start": None, "end": None},
+            ],
+        )
 
     def test_to_dataframe_w_none_dtypes_mapper(self):
         pandas = pytest.importorskip("pandas")
@@ -4779,9 +4903,9 @@ class TestRowIterator(unittest.TestCase):
         pytest.importorskip("numpy")
         pytest.importorskip("pandas")
         pytest.importorskip("google.cloud.bigquery_storage")
+        from google.cloud import bigquery_storage
         from google.cloud.bigquery import schema
         from google.cloud.bigquery import table as mut
-        from google.cloud import bigquery_storage
         from google.cloud.bigquery_storage_v1.services.big_query_read.transports import (
             grpc as big_query_read_grpc_transport,
         )
@@ -4807,15 +4931,124 @@ class TestRowIterator(unittest.TestCase):
         )
         row_iterator.to_dataframe(create_bqstorage_client=True)
         mock_client._ensure_bqstorage_client.assert_called_once()
-        bqstorage_client._transport.grpc_channel.close.assert_called_once()
+        bqstorage_client._transport.close.assert_called_once()
+
+    def test_to_dataframe_create_read_session_user_agent(self):
+        pytest.importorskip("numpy")
+        pytest.importorskip("pandas")
+        pytest.importorskip("google.cloud.bigquery_storage")
+        from google.cloud import bigquery_storage
+        from google.cloud.bigquery import client as client_module
+        from google.cloud.bigquery import schema, version
+        from google.cloud.bigquery import table as mut
+        from google.cloud.bigquery_storage_v1.services.big_query_read.transports import (
+            grpc as big_query_read_grpc_transport,
+        )
+
+        mock_channel = mock.MagicMock()
+        mock_unary = mock.MagicMock()
+        mock_channel.unary_unary.return_value = mock_unary
+        mock_session = bigquery_storage.types.ReadSession(
+            name="projects/proj/locations/us/sessions/s1",
+            streams=[],
+        )
+        mock_unary.with_call.return_value = (mock_session, mock.MagicMock())
+
+        mock_pandas_gbq = mock.Mock()
+        mock_pandas_gbq.__version__ = "0.13.0"
+
+        with (
+            mock.patch.object(
+                big_query_read_grpc_transport.BigQueryReadGrpcTransport,
+                "create_channel",
+                return_value=mock_channel,
+            ),
+            mock.patch.dict(sys.modules, {"pandas_gbq": mock_pandas_gbq}),
+        ):
+            client = client_module.Client(
+                project="proj",
+                credentials=make_credentials(),
+            )
+            row_iterator = mut.RowIterator(
+                client,
+                None,  # api_request: ignored
+                None,  # path: ignored
+                [schema.SchemaField("colA", "STRING")],
+                table=mut.TableReference.from_string("proj.dset.tbl"),
+                total_rows=0,
+            )
+            row_iterator.to_dataframe(create_bqstorage_client=True)
+
+        mock_unary.with_call.assert_called_once()
+        _, kwargs = mock_unary.with_call.call_args
+        metadata_dict = dict(kwargs["metadata"])
+        self.assertIn("x-goog-api-client", metadata_dict)
+        user_agent = metadata_dict["x-goog-api-client"]
+        self.assertIn(
+            f"legacy-gcb/{version.__version__} pandas-gbq/0.13.0",
+            user_agent,
+        )
+
+    def test_to_dataframe_create_read_session_user_agent_pandas_gbq_not_installed(self):
+        pytest.importorskip("numpy")
+        pytest.importorskip("pandas")
+        pytest.importorskip("google.cloud.bigquery_storage")
+        from google.cloud import bigquery_storage
+        from google.cloud.bigquery import client as client_module
+        from google.cloud.bigquery import schema, version
+        from google.cloud.bigquery import table as mut
+        from google.cloud.bigquery_storage_v1.services.big_query_read.transports import (
+            grpc as big_query_read_grpc_transport,
+        )
+
+        mock_channel = mock.MagicMock()
+        mock_unary = mock.MagicMock()
+        mock_channel.unary_unary.return_value = mock_unary
+        mock_session = bigquery_storage.types.ReadSession(
+            name="projects/proj/locations/us/sessions/s1",
+            streams=[],
+        )
+        mock_unary.with_call.return_value = (mock_session, mock.MagicMock())
+
+        with (
+            mock.patch.object(
+                big_query_read_grpc_transport.BigQueryReadGrpcTransport,
+                "create_channel",
+                return_value=mock_channel,
+            ),
+            mock.patch.dict(sys.modules, {"pandas_gbq": None}),
+        ):
+            client = client_module.Client(
+                project="proj",
+                credentials=make_credentials(),
+            )
+            row_iterator = mut.RowIterator(
+                client,
+                None,  # api_request: ignored
+                None,  # path: ignored
+                [schema.SchemaField("colA", "STRING")],
+                table=mut.TableReference.from_string("proj.dset.tbl"),
+                total_rows=0,
+            )
+            row_iterator.to_dataframe(create_bqstorage_client=True)
+
+        mock_unary.with_call.assert_called_once()
+        _, kwargs = mock_unary.with_call.call_args
+        metadata_dict = dict(kwargs["metadata"])
+        self.assertIn("x-goog-api-client", metadata_dict)
+        user_agent = metadata_dict["x-goog-api-client"]
+        self.assertIn(
+            f"legacy-gcb/{version.__version__} pandas-gbq/0.0.0",
+            user_agent,
+        )
 
     def test_to_dataframe_w_bqstorage_no_streams(self):
         pytest.importorskip("numpy")
         pytest.importorskip("pandas")
         pytest.importorskip("google.cloud.bigquery_storage")
+        from google.cloud import bigquery_storage
         from google.cloud.bigquery import schema
         from google.cloud.bigquery import table as mut
-        from google.cloud import bigquery_storage
 
         bqstorage_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
         session = bigquery_storage.types.ReadSession()
@@ -4843,8 +5076,8 @@ class TestRowIterator(unittest.TestCase):
         pytest.importorskip("google.cloud.bigquery_storage")
         pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.table import Table
         from google.cloud import bigquery_storage
+        from google.cloud.bigquery.table import Table
 
         bqstorage_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
         session = bigquery_storage.types.ReadSession()
@@ -4923,9 +5156,9 @@ class TestRowIterator(unittest.TestCase):
         pytest.importorskip("google.cloud.bigquery_storage")
         pytest.importorskip("pandas")
         pyarrow = pytest.importorskip("pyarrow")
+        from google.cloud import bigquery_storage
         from google.cloud.bigquery import schema
         from google.cloud.bigquery import table as mut
-        from google.cloud import bigquery_storage
         from google.cloud.bigquery_storage_v1 import reader
         from google.cloud.bigquery_storage_v1.services.big_query_read.transports import (
             grpc as big_query_read_grpc_transport,
@@ -4999,7 +5232,7 @@ class TestRowIterator(unittest.TestCase):
         self.assertEqual(len(got.index), total_rows)
 
         # Don't close the client if it was passed in.
-        bqstorage_client._transport.grpc_channel.close.assert_not_called()
+        bqstorage_client._transport.close.assert_not_called()
 
     def test_to_dataframe_w_bqstorage_multiple_streams_return_unique_index(self):
         pytest.importorskip("numpy")
@@ -5421,7 +5654,7 @@ class TestRowIterator(unittest.TestCase):
         )
 
         # Don't close the client if it was passed in.
-        bqstorage_client._transport.grpc_channel.close.assert_not_called()
+        bqstorage_client._transport.close.assert_not_called()
 
     def test_to_dataframe_geography_as_object(self):
         pandas = pytest.importorskip("pandas")
@@ -5528,8 +5761,7 @@ class TestRowIterator(unittest.TestCase):
         with self.assertRaisesRegex(
             TypeError,
             re.escape(
-                "There must be at least one GEOGRAPHY column"
-                " to create a GeoDataFrame"
+                "There must be at least one GEOGRAPHY column to create a GeoDataFrame"
             ),
         ):
             row_iterator.to_geodataframe(create_bqstorage_client=False)
@@ -5646,6 +5878,60 @@ class TestRowIterator(unittest.TestCase):
             self.assertEqual(list(map(str, df.g.area)), ["0.0"])
 
         self.assertEqual([v.__class__.__name__ for v in df.g], ["Point"])
+
+    def test_to_arrow_does_not_emit_deprecation_warning(self):
+        pytest.importorskip("pyarrow")
+        row_iterator = self._make_one_from_data((("name", "STRING"),), (("foo",),))
+
+        with warnings.catch_warnings(record=True) as record:
+            warnings.simplefilter("always")
+            row_iterator.to_arrow(create_bqstorage_client=False)
+
+        deprecation_warnings = [
+            w
+            for w in record
+            if issubclass(w.category, (PendingDeprecationWarning, DeprecationWarning))
+        ]
+        self.assertEqual(len(deprecation_warnings), 0)
+
+    def test_to_dataframe_emits_pending_deprecation_warning(self):
+        pytest.importorskip("pandas")
+        row_iterator = self._make_one_from_data((("name", "STRING"),), (("foo",),))
+
+        with pytest.warns(
+            PendingDeprecationWarning,
+            match="Retrieving DataFrames via google-cloud-bigquery is deprecated",
+        ):
+            row_iterator.to_dataframe(create_bqstorage_client=False)
+
+    def test_to_geodataframe_does_not_emit_deprecation_warning(self):
+        pytest.importorskip("pandas")
+        mock_geopandas = mock.Mock()
+        mock_shapely = mock.Mock()
+        row_iterator = self._make_one_from_data(
+            (("name", "STRING"), ("geo", "GEOGRAPHY")),
+            (("foo", "POINT(1 2)"),),
+        )
+
+        with (
+            mock.patch("google.cloud.bigquery.table.geopandas", mock_geopandas),
+            mock.patch("google.cloud.bigquery.table.shapely", mock_shapely),
+            mock.patch(
+                "google.cloud.bigquery.table._read_wkt",
+                lambda x: x,
+                create=True,
+            ),
+        ):
+            with warnings.catch_warnings(record=True) as record:
+                warnings.simplefilter("always")
+                row_iterator.to_geodataframe(create_bqstorage_client=False)
+
+        deprecation_warnings = [
+            w
+            for w in record
+            if issubclass(w.category, (PendingDeprecationWarning, DeprecationWarning))
+        ]
+        self.assertEqual(len(deprecation_warnings), 0)
 
 
 class TestPartitionRange(unittest.TestCase):
@@ -6253,10 +6539,10 @@ class TestTableConstraint(unittest.TestCase):
 
     def test_constructor_explicit(self):
         from google.cloud.bigquery.table import (
-            PrimaryKey,
-            ForeignKey,
-            TableReference,
             ColumnReference,
+            ForeignKey,
+            PrimaryKey,
+            TableReference,
         )
 
         primary_key = PrimaryKey(columns=["my_pk_id"])
@@ -6288,10 +6574,10 @@ class TestTableConstraint(unittest.TestCase):
 
     def test__eq__other_type(self):
         from google.cloud.bigquery.table import (
-            PrimaryKey,
-            ForeignKey,
-            TableReference,
             ColumnReference,
+            ForeignKey,
+            PrimaryKey,
+            TableReference,
         )
 
         table_constraint = self._make_one(
@@ -6526,8 +6812,8 @@ def test_table_constraint_eq_parametrized(
         ColumnReference,
         ForeignKey,
         PrimaryKey,
-        TableReference,
         TableConstraints,
+        TableReference,
     )
 
     # Helper function to create a PrimaryKey object or None
@@ -6774,9 +7060,9 @@ def test_table_reference_to_bqstorage_v1_stable(table_path):
 def test_to_arrow_iterable_w_bqstorage_max_stream_count(preserve_order):
     pytest.importorskip("pandas")
     pytest.importorskip("google.cloud.bigquery_storage")
+    from google.cloud import bigquery_storage
     from google.cloud.bigquery import schema
     from google.cloud.bigquery import table as mut
-    from google.cloud import bigquery_storage
 
     bqstorage_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
     session = bigquery_storage.types.ReadSession()
@@ -6811,9 +7097,9 @@ def test_to_arrow_iterable_w_bqstorage_max_stream_count(preserve_order):
 def test_to_dataframe_iterable_w_bqstorage_max_stream_count(preserve_order):
     pytest.importorskip("pandas")
     pytest.importorskip("google.cloud.bigquery_storage")
+    from google.cloud import bigquery_storage
     from google.cloud.bigquery import schema
     from google.cloud.bigquery import table as mut
-    from google.cloud import bigquery_storage
 
     bqstorage_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
     session = bigquery_storage.types.ReadSession()

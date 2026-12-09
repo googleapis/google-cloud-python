@@ -56,9 +56,7 @@ from google.cloud.ces_v1beta.types import toolset as gcc_toolset
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class AgentServiceTransport(abc.ABC):
@@ -397,6 +395,11 @@ class AgentServiceTransport(abc.ABC):
             ),
             self.create_app_version: gapic_v1.method.wrap_method(
                 self.create_app_version,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_app_version: gapic_v1.method.wrap_method(
+                self.update_app_version,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -906,6 +909,15 @@ class AgentServiceTransport(abc.ABC):
         self,
     ) -> Callable[
         [agent_service.CreateAppVersionRequest],
+        Union[gcc_app_version.AppVersion, Awaitable[gcc_app_version.AppVersion]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_app_version(
+        self,
+    ) -> Callable[
+        [agent_service.UpdateAppVersionRequest],
         Union[gcc_app_version.AppVersion, Awaitable[gcc_app_version.AppVersion]],
     ]:
         raise NotImplementedError()

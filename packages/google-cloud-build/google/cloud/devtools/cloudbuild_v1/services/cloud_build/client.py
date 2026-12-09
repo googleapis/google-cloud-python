@@ -46,6 +46,13 @@ from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
 from google.cloud.devtools.cloudbuild_v1 import gapic_version as package_version
+from google.cloud.devtools.cloudbuild_v1._compat import (
+    get_api_endpoint,
+    get_default_mtls_endpoint,
+    get_universe_domain,
+    read_environment_variables,
+    should_use_client_cert,
+)
 
 try:
     OptionalRetry = Union[retries.Retry, gapic_v1.method._MethodDefault, None]
@@ -67,6 +74,12 @@ import google.protobuf.duration_pb2 as duration_pb2  # type: ignore
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
+from google.cloud.location import locations_pb2  # type: ignore
+from google.iam.v1 import (
+    iam_policy_pb2,  # type: ignore
+    policy_pb2,  # type: ignore
+)
+from google.longrunning import operations_pb2  # type: ignore
 
 from google.cloud.devtools.cloudbuild_v1.services.cloud_build import pagers
 from google.cloud.devtools.cloudbuild_v1.types import cloudbuild
@@ -123,76 +136,12 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
     ID to determine the status of the build.
     """
 
-    @staticmethod
-    def _get_default_mtls_endpoint(api_endpoint) -> Optional[str]:
-        """Converts api endpoint to mTLS endpoint.
-
-        Convert "*.sandbox.googleapis.com" and "*.googleapis.com" to
-        "*.mtls.sandbox.googleapis.com" and "*.mtls.googleapis.com" respectively.
-        Args:
-            api_endpoint (Optional[str]): the api endpoint to convert.
-        Returns:
-            Optional[str]: converted mTLS api endpoint.
-        """
-        if not api_endpoint:
-            return api_endpoint
-
-        mtls_endpoint_re = re.compile(
-            r"(?P<name>[^.]+)(?P<mtls>\.mtls)?(?P<sandbox>\.sandbox)?(?P<googledomain>\.googleapis\.com)?"
-        )
-
-        m = mtls_endpoint_re.match(api_endpoint)
-        if m is None:
-            # Could not parse api_endpoint; return as-is.
-            return api_endpoint
-
-        name, mtls, sandbox, googledomain = m.groups()
-        if mtls or not googledomain:
-            return api_endpoint
-
-        if sandbox:
-            return api_endpoint.replace(
-                "sandbox.googleapis.com", "mtls.sandbox.googleapis.com"
-            )
-
-        return api_endpoint.replace(".googleapis.com", ".mtls.googleapis.com")
-
     # Note: DEFAULT_ENDPOINT is deprecated. Use _DEFAULT_ENDPOINT_TEMPLATE instead.
     DEFAULT_ENDPOINT = "cloudbuild.googleapis.com"
-    DEFAULT_MTLS_ENDPOINT = _get_default_mtls_endpoint.__func__(  # type: ignore
-        DEFAULT_ENDPOINT
-    )
+    DEFAULT_MTLS_ENDPOINT = get_default_mtls_endpoint(DEFAULT_ENDPOINT)
 
     _DEFAULT_ENDPOINT_TEMPLATE = "cloudbuild.{UNIVERSE_DOMAIN}"
     _DEFAULT_UNIVERSE = "googleapis.com"
-
-    @staticmethod
-    def _use_client_cert_effective():
-        """Returns whether client certificate should be used for mTLS if the
-        google-auth version supports should_use_client_cert automatic mTLS enablement.
-
-        Alternatively, read from the GOOGLE_API_USE_CLIENT_CERTIFICATE env var.
-
-        Returns:
-            bool: whether client certificate should be used for mTLS
-        Raises:
-            ValueError: (If using a version of google-auth without should_use_client_cert and
-            GOOGLE_API_USE_CLIENT_CERTIFICATE is set to an unexpected value.)
-        """
-        # check if google-auth version supports should_use_client_cert for automatic mTLS enablement
-        if hasattr(mtls, "should_use_client_cert"):  # pragma: NO COVER
-            return mtls.should_use_client_cert()
-        else:  # pragma: NO COVER
-            # if unsupported, fallback to reading from env var
-            use_client_cert_str = os.getenv(
-                "GOOGLE_API_USE_CLIENT_CERTIFICATE", "false"
-            ).lower()
-            if use_client_cert_str not in ("true", "false"):
-                raise ValueError(
-                    "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be"
-                    " either `true` or `false`"
-                )
-            return use_client_cert_str == "true"
 
     @classmethod
     def from_service_account_info(cls, info: dict, *args, **kwargs):
@@ -240,6 +189,52 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
                 instance.
         """
         return self._transport
+
+    @staticmethod
+    def bitbucket_server_config_path(
+        project: str,
+        location: str,
+        config: str,
+    ) -> str:
+        """Returns a fully-qualified bitbucket_server_config string."""
+        return "projects/{project}/locations/{location}/bitbucketServerConfigs/{config}".format(
+            project=project,
+            location=location,
+            config=config,
+        )
+
+    @staticmethod
+    def parse_bitbucket_server_config_path(path: str) -> Dict[str, str]:
+        """Parses a bitbucket_server_config path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/bitbucketServerConfigs/(?P<config>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def bitbucket_server_repository_path(
+        project: str,
+        location: str,
+        config: str,
+        repo: str,
+    ) -> str:
+        """Returns a fully-qualified bitbucket_server_repository string."""
+        return "projects/{project}/locations/{location}/bitbucketServerConfigs/{config}/repos/{repo}".format(
+            project=project,
+            location=location,
+            config=config,
+            repo=repo,
+        )
+
+    @staticmethod
+    def parse_bitbucket_server_repository_path(path: str) -> Dict[str, str]:
+        """Parses a bitbucket_server_repository path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/bitbucketServerConfigs/(?P<config>.+?)/repos/(?P<repo>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
 
     @staticmethod
     def build_path(
@@ -425,6 +420,23 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
             r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/connections/(?P<connection>.+?)/repositories/(?P<repository>.+?)$",
             path,
         )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def secret_path(
+        project: str,
+        secret: str,
+    ) -> str:
+        """Returns a fully-qualified secret string."""
+        return "projects/{project}/secrets/{secret}".format(
+            project=project,
+            secret=secret,
+        )
+
+    @staticmethod
+    def parse_secret_path(path: str) -> Dict[str, str]:
+        """Parses a secret path into its component segments."""
+        m = re.match(r"^projects/(?P<project>.+?)/secrets/(?P<secret>.+?)$", path)
         return m.groupdict() if m else {}
 
     @staticmethod
@@ -647,7 +659,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         )
         if client_options is None:
             client_options = client_options_lib.ClientOptions()
-        use_client_cert = CloudBuildClient._use_client_cert_effective()
+        use_client_cert = should_use_client_cert()
         use_mtls_endpoint = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto")
         if use_mtls_endpoint not in ("auto", "never", "always"):
             raise MutualTLSChannelError(
@@ -668,34 +680,11 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         elif use_mtls_endpoint == "always" or (
             use_mtls_endpoint == "auto" and client_cert_source
         ):
-            api_endpoint = cls.DEFAULT_MTLS_ENDPOINT
+            api_endpoint = cls.DEFAULT_MTLS_ENDPOINT  # type: ignore
         else:
             api_endpoint = cls.DEFAULT_ENDPOINT
 
         return api_endpoint, client_cert_source
-
-    @staticmethod
-    def _read_environment_variables():
-        """Returns the environment variables used by the client.
-
-        Returns:
-            Tuple[bool, str, str]: returns the GOOGLE_API_USE_CLIENT_CERTIFICATE,
-            GOOGLE_API_USE_MTLS_ENDPOINT, and GOOGLE_CLOUD_UNIVERSE_DOMAIN environment variables.
-
-        Raises:
-            ValueError: If GOOGLE_API_USE_CLIENT_CERTIFICATE is not
-                any of ["true", "false"].
-            google.auth.exceptions.MutualTLSChannelError: If GOOGLE_API_USE_MTLS_ENDPOINT
-                is not any of ["auto", "never", "always"].
-        """
-        use_client_cert = CloudBuildClient._use_client_cert_effective()
-        use_mtls_endpoint = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto").lower()
-        universe_domain_env = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
-        if use_mtls_endpoint not in ("auto", "never", "always"):
-            raise MutualTLSChannelError(
-                "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-            )
-        return use_client_cert, use_mtls_endpoint, universe_domain_env
 
     @staticmethod
     def _get_client_cert_source(provided_cert_source, use_cert_flag):
@@ -715,65 +704,6 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
             elif mtls.has_default_client_cert_source():
                 client_cert_source = mtls.default_client_cert_source()
         return client_cert_source
-
-    @staticmethod
-    def _get_api_endpoint(
-        api_override, client_cert_source, universe_domain, use_mtls_endpoint
-    ) -> str:
-        """Return the API endpoint used by the client.
-
-        Args:
-            api_override (str): The API endpoint override. If specified, this is always
-                the return value of this function and the other arguments are not used.
-            client_cert_source (bytes): The client certificate source used by the client.
-            universe_domain (str): The universe domain used by the client.
-            use_mtls_endpoint (str): How to use the mTLS endpoint, which depends also on the other parameters.
-                Possible values are "always", "auto", or "never".
-
-        Returns:
-            str: The API endpoint to be used by the client.
-        """
-        if api_override is not None:
-            api_endpoint = api_override
-        elif use_mtls_endpoint == "always" or (
-            use_mtls_endpoint == "auto" and client_cert_source
-        ):
-            _default_universe = CloudBuildClient._DEFAULT_UNIVERSE
-            if universe_domain != _default_universe:
-                raise MutualTLSChannelError(
-                    f"mTLS is not supported in any universe other than {_default_universe}."
-                )
-            api_endpoint = CloudBuildClient.DEFAULT_MTLS_ENDPOINT
-        else:
-            api_endpoint = CloudBuildClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-                UNIVERSE_DOMAIN=universe_domain
-            )
-        return api_endpoint
-
-    @staticmethod
-    def _get_universe_domain(
-        client_universe_domain: Optional[str], universe_domain_env: Optional[str]
-    ) -> str:
-        """Return the universe domain used by the client.
-
-        Args:
-            client_universe_domain (Optional[str]): The universe domain configured via the client options.
-            universe_domain_env (Optional[str]): The universe domain configured via the "GOOGLE_CLOUD_UNIVERSE_DOMAIN" environment variable.
-
-        Returns:
-            str: The universe domain to be used by the client.
-
-        Raises:
-            ValueError: If the universe domain is an empty string.
-        """
-        universe_domain = CloudBuildClient._DEFAULT_UNIVERSE
-        if client_universe_domain is not None:
-            universe_domain = client_universe_domain
-        elif universe_domain_env is not None:
-            universe_domain = universe_domain_env
-        if len(universe_domain.strip()) == 0:
-            raise ValueError("Universe Domain cannot be an empty string.")
-        return universe_domain
 
     def _validate_universe_domain(self):
         """Validates client's and credentials' universe domains are consistent.
@@ -904,13 +834,15 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         universe_domain_opt = getattr(self._client_options, "universe_domain", None)
 
         self._use_client_cert, self._use_mtls_endpoint, self._universe_domain_env = (
-            CloudBuildClient._read_environment_variables()
+            read_environment_variables()
         )
         self._client_cert_source = CloudBuildClient._get_client_cert_source(
             self._client_options.client_cert_source, self._use_client_cert
         )
-        self._universe_domain = CloudBuildClient._get_universe_domain(
-            universe_domain_opt, self._universe_domain_env
+        self._universe_domain = get_universe_domain(
+            universe_domain_opt,
+            self._universe_domain_env,
+            default_universe=CloudBuildClient._DEFAULT_UNIVERSE,
         )
         self._api_endpoint: str = ""  # updated below, depending on `transport`
 
@@ -945,11 +877,14 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
             self._transport = cast(CloudBuildTransport, transport)
             self._api_endpoint = self._transport.host
 
-        self._api_endpoint = self._api_endpoint or CloudBuildClient._get_api_endpoint(
-            self._client_options.api_endpoint,
-            self._client_cert_source,
-            self._universe_domain,
-            self._use_mtls_endpoint,
+        self._api_endpoint = self._api_endpoint or get_api_endpoint(
+            api_override=self._client_options.api_endpoint,
+            universe_domain=self._universe_domain,
+            default_universe=CloudBuildClient._DEFAULT_UNIVERSE,
+            default_mtls_endpoint=CloudBuildClient.DEFAULT_MTLS_ENDPOINT,
+            default_endpoint_template=CloudBuildClient._DEFAULT_ENDPOINT_TEMPLATE,
+            use_mtls=self._use_mtls_endpoint == "always"
+            or (self._use_mtls_endpoint == "auto" and self._client_cert_source),
         )
 
         if not transport_provided:
@@ -1021,6 +956,12 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         This method returns a long-running ``Operation``, which includes
         the build ID. Pass the build ID to ``GetBuild`` to determine the
         build status (such as ``SUCCESS`` or ``FAILURE``).
+
+        Note: This method only creates builds in the "global" region
+        when using the legacy resource path
+        projects/{project_id}/builds. For all regions, use the regional
+        resource path:
+        ``projects/{project_id}/locations/{location}/builds``.
 
         .. code-block:: python
 
@@ -1142,7 +1083,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.create_build]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)$"
@@ -1194,6 +1135,12 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         The ``Build`` that is returned includes its status (such as
         ``SUCCESS``, ``FAILURE``, or ``WORKING``), and timing
         information.
+
+        Note: This method only gets builds in the "global" region when
+        using the legacy resource path
+        projects/{project_id}/builds/{id}. For all regions, use the
+        regional resource path:
+        ``projects/{project_id}/locations/{location}/builds/{id}``.
 
         .. code-block:: python
 
@@ -1308,7 +1255,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.get_build]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)/builds/[^/]+$"
@@ -1348,8 +1295,13 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
     ) -> pagers.ListBuildsPager:
         r"""Lists previously requested builds.
 
-        Previously requested builds may still be in-progress, or
-        may have finished successfully or unsuccessfully.
+        Previously requested builds may still be in-progress, or may
+        have finished successfully or unsuccessfully.
+
+        Note: This method only lists builds in the "global" region when
+        using the legacy resource path projects/{project_id}/builds. For
+        all regions, use the regional resource path:
+        ``projects/{project_id}/locations/{location}/builds``.
 
         .. code-block:: python
 
@@ -1438,7 +1390,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.list_builds]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)$"
@@ -1489,6 +1441,12 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> cloudbuild.Build:
         r"""Cancels a build in progress.
+
+        Note: This method only cancels builds in the "global" region
+        when using the legacy resource path
+        projects/{project_id}/builds/{id}:cancel. For all regions, use
+        the regional resource path:
+        ``projects/{project_id}/locations/{location}/builds/{id}:cancel``.
 
         .. code-block:: python
 
@@ -1603,7 +1561,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.cancel_build]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)/builds/[^/]+$"
@@ -1643,6 +1601,12 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> operation.Operation:
         r"""Creates a new build based on the specified build.
+
+        Note: This method only creates builds in the "global" region
+        when using the legacy resource path
+        projects/{project_id}/builds/{id}:retry. For all regions, use
+        the regional resource path:
+        ``projects/{project_id}/locations/{location}/builds/{id}:retry``.
 
         This method creates a new build using the original build
         request, which may or may not result in an identical build.
@@ -1796,7 +1760,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.retry_build]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)/builds/[^/]+$"
@@ -1844,11 +1808,16 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
     ) -> operation.Operation:
         r"""Approves or rejects a pending build.
 
-        If approved, the returned long-running operation (LRO)
-        will be analogous to the LRO returned from a CreateBuild
-        call.
+        If approved, the returned long-running operation (LRO) will be
+        analogous to the LRO returned from a CreateBuild call.
 
         If rejected, the returned LRO will be immediately done.
+
+        Note: This method only approves or rejects builds in the
+        "global" region when using the legacy resource path
+        projects/{project_id}/builds/{id}:approve. For all regions, use
+        the regional resource path:
+        ``projects/{project_id}/locations/{location}/builds/{id}:approve``.
 
         .. code-block:: python
 
@@ -1964,7 +1933,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.approve_build]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)/builds/[^/]+$"
@@ -2012,6 +1981,12 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> cloudbuild.BuildTrigger:
         r"""Creates a new ``BuildTrigger``.
+
+        Note: This method only creates triggers in the "global" region
+        when using the legacy resource path
+        projects/{project_id}/triggers. For all regions, use the
+        regional resource path:
+        ``projects/{project_id}/locations/{location}/triggers``.
 
         .. code-block:: python
 
@@ -2110,7 +2085,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.create_build_trigger]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)$"
@@ -2150,6 +2125,12 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> cloudbuild.BuildTrigger:
         r"""Returns information about a ``BuildTrigger``.
+
+        Note: This method only gets triggers in the "global" region when
+        using the legacy resource path
+        projects/{project_id}/triggers/{trigger_id}. For all regions,
+        use the regional resource path:
+        ``projects/{project_id}/locations/{location}/triggers/{trigger_id}``.
 
         .. code-block:: python
 
@@ -2247,7 +2228,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.get_build_trigger]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)/triggers/[^/]+$"
@@ -2285,6 +2266,12 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> pagers.ListBuildTriggersPager:
         r"""Lists existing ``BuildTrigger``\ s.
+
+        Note: This method only lists triggers in the "global" region
+        when using the legacy resource path
+        projects/{project_id}/triggers. For all regions, use the
+        regional resource path:
+        ``projects/{project_id}/locations/{location}/triggers``.
 
         .. code-block:: python
 
@@ -2365,7 +2352,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.list_build_triggers]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)$"
@@ -2416,6 +2403,12 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> None:
         r"""Deletes a ``BuildTrigger`` by its project ID and trigger ID.
+
+        Note: This method only deletes triggers in the "global" region
+        when using the legacy resource path
+        projects/{project_id}/triggers/{trigger_id}. For all regions,
+        use the regional resource path:
+        ``projects/{project_id}/locations/{location}/triggers/{trigger_id}``.
 
         .. code-block:: python
 
@@ -2501,7 +2494,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.delete_build_trigger]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)/triggers/[^/]+$"
@@ -2538,6 +2531,12 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> cloudbuild.BuildTrigger:
         r"""Updates a ``BuildTrigger`` by its project ID and trigger ID.
+
+        Note: This method only updates triggers in the "global" region
+        when using the legacy resource path
+        projects/{project_id}/triggers/{trigger_id}. For all regions,
+        use the regional resource path:
+        ``projects/{project_id}/locations/{location}/triggers/{trigger_id}``.
 
         .. code-block:: python
 
@@ -2635,7 +2634,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.update_build_trigger]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)/triggers/[^/]+$"
@@ -2805,7 +2804,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.run_build_trigger]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)/triggers/[^/]+$"
@@ -2840,6 +2839,213 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
 
         # Done; return the response.
         return response
+
+    def receive_git_hub_dot_com_webhook(
+        self,
+        request: Optional[Union[cloudbuild.WebhookRequest, dict]] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> None:
+        r"""ReceiveGitHubDotComWebhook is called when the API
+        receives a github.com webhook.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_receive_git_hub_dot_com_webhook():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                request = cloudbuild_v1.WebhookRequest(
+                )
+
+                # Make the request
+                client.receive_git_hub_dot_com_webhook(request=request)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.WebhookRequest, dict]):
+                The request object. RPC request object accepted by the
+                ReceiveWebhook RPC method.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+        """
+        # Create or coerce a protobuf request object.
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cloudbuild.WebhookRequest):
+            request = cloudbuild.WebhookRequest(request)
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.receive_git_hub_dot_com_webhook
+        ]
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+    def receive_regional_webhook(
+        self,
+        request: Optional[Union[cloudbuild.RegionalWebhookRequest, dict]] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> None:
+        r"""ReceiveRegionalWebhook is called when the API
+        receives a regional GitHub webhook.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_receive_regional_webhook():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                request = cloudbuild_v1.RegionalWebhookRequest(
+                    location="location_value",
+                )
+
+                # Make the request
+                client.receive_regional_webhook(request=request)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.RegionalWebhookRequest, dict]):
+                The request object. RPC request object accepted by the
+                ReceiveRegionalWebhook RPC method.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+        """
+        # Create or coerce a protobuf request object.
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cloudbuild.RegionalWebhookRequest):
+            request = cloudbuild.RegionalWebhookRequest(request)
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.receive_regional_webhook]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("location", request.location),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+    def receive_webhook(
+        self,
+        request: Optional[Union[cloudbuild.WebhookRequest, dict]] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> None:
+        r"""ReceiveWebhook is called when the API receives a
+        GitHub webhook.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_receive_webhook():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                request = cloudbuild_v1.WebhookRequest(
+                )
+
+                # Make the request
+                client.receive_webhook(request=request)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.WebhookRequest, dict]):
+                The request object. RPC request object accepted by the
+                ReceiveWebhook RPC method.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+        """
+        # Create or coerce a protobuf request object.
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cloudbuild.WebhookRequest):
+            request = cloudbuild.WebhookRequest(request)
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.receive_webhook]
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
 
     def receive_trigger_webhook(
         self,
@@ -2926,6 +3132,1822 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
             retry=retry,
             timeout=timeout,
             metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def create_bitbucket_server_config(
+        self,
+        request: Optional[
+            Union[cloudbuild.CreateBitbucketServerConfigRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        bitbucket_server_config: Optional[cloudbuild.BitbucketServerConfig] = None,
+        bitbucket_server_config_id: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Creates a new ``BitbucketServerConfig``.
+
+        This API is experimental.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_create_bitbucket_server_config():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                bitbucket_server_config = cloudbuild_v1.BitbucketServerConfig()
+                bitbucket_server_config.host_uri = "host_uri_value"
+                bitbucket_server_config.secrets.admin_access_token_version_name = "admin_access_token_version_name_value"
+                bitbucket_server_config.secrets.read_access_token_version_name = "read_access_token_version_name_value"
+                bitbucket_server_config.secrets.webhook_secret_version_name = "webhook_secret_version_name_value"
+                bitbucket_server_config.api_key = "api_key_value"
+
+                request = cloudbuild_v1.CreateBitbucketServerConfigRequest(
+                    parent="parent_value",
+                    bitbucket_server_config=bitbucket_server_config,
+                )
+
+                # Make the request
+                operation = client.create_bitbucket_server_config(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.CreateBitbucketServerConfigRequest, dict]):
+                The request object. RPC request object accepted by the
+                CreateBitbucketServerConfig RPC method.
+            parent (str):
+                Required. Name of the parent
+                resource.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            bitbucket_server_config (google.cloud.devtools.cloudbuild_v1.types.BitbucketServerConfig):
+                Required. The Bitbucket Server
+                configuration. Name should not be set.
+
+                This corresponds to the ``bitbucket_server_config`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            bitbucket_server_config_id (str):
+                Optional. The ID to use for the BitbucketServerConfig,
+                which will become the final component of the
+                BitbucketServerConfig's resource name.
+
+                bitbucket_server_config_id must meet the following
+                requirements:
+
+                - They must contain only alphanumeric characters and
+                  dashes.
+                - They can be 1-64 characters long.
+                - They must begin and end with an alphanumeric
+                  character.
+
+                This corresponds to the ``bitbucket_server_config_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.devtools.cloudbuild_v1.types.BitbucketServerConfig`
+                BitbucketServerConfig represents the configuration for a
+                Bitbucket Server.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent, bitbucket_server_config, bitbucket_server_config_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cloudbuild.CreateBitbucketServerConfigRequest):
+            request = cloudbuild.CreateBitbucketServerConfigRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+            if bitbucket_server_config is not None:
+                request.bitbucket_server_config = bitbucket_server_config
+            if bitbucket_server_config_id is not None:
+                request.bitbucket_server_config_id = bitbucket_server_config_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.create_bitbucket_server_config
+        ]
+
+        header_params: dict[str, str] = {}
+
+        routing_param_regex = re.compile(
+            "^projects/[^/]+/locations/(?P<location>[^/]+)$"
+        )
+        regex_match = routing_param_regex.match(request.parent)
+        if regex_match and regex_match.group("location"):
+            header_params["location"] = regex_match.group("location")
+
+        if header_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(header_params),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            cloudbuild.BitbucketServerConfig,
+            metadata_type=cloudbuild.CreateBitbucketServerConfigOperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def update_bitbucket_server_config(
+        self,
+        request: Optional[
+            Union[cloudbuild.UpdateBitbucketServerConfigRequest, dict]
+        ] = None,
+        *,
+        bitbucket_server_config: Optional[cloudbuild.BitbucketServerConfig] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates an existing ``BitbucketServerConfig``.
+
+        This API is experimental.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_update_bitbucket_server_config():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                bitbucket_server_config = cloudbuild_v1.BitbucketServerConfig()
+                bitbucket_server_config.host_uri = "host_uri_value"
+                bitbucket_server_config.secrets.admin_access_token_version_name = "admin_access_token_version_name_value"
+                bitbucket_server_config.secrets.read_access_token_version_name = "read_access_token_version_name_value"
+                bitbucket_server_config.secrets.webhook_secret_version_name = "webhook_secret_version_name_value"
+                bitbucket_server_config.api_key = "api_key_value"
+
+                request = cloudbuild_v1.UpdateBitbucketServerConfigRequest(
+                    bitbucket_server_config=bitbucket_server_config,
+                )
+
+                # Make the request
+                operation = client.update_bitbucket_server_config(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.UpdateBitbucketServerConfigRequest, dict]):
+                The request object. RPC request object accepted by the
+                UpdateBitbucketServerConfig RPC method.
+            bitbucket_server_config (google.cloud.devtools.cloudbuild_v1.types.BitbucketServerConfig):
+                Required. The config to update. Name
+                is used to identify the config to
+                update.
+
+                This corresponds to the ``bitbucket_server_config`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Update mask for the resource. If this
+                is set, the server will only update the
+                fields specified in the field mask.
+                Otherwise, a full update of the mutable
+                resource fields will be performed.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.devtools.cloudbuild_v1.types.BitbucketServerConfig`
+                BitbucketServerConfig represents the configuration for a
+                Bitbucket Server.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [bitbucket_server_config, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cloudbuild.UpdateBitbucketServerConfigRequest):
+            request = cloudbuild.UpdateBitbucketServerConfigRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if bitbucket_server_config is not None:
+                request.bitbucket_server_config = bitbucket_server_config
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.update_bitbucket_server_config
+        ]
+
+        header_params: dict[str, str] = {}
+
+        routing_param_regex = re.compile(
+            "^projects/[^/]+/locations/(?P<location>[^/]+)/bitbucketServerConfigs/[^/]+$"
+        )
+        regex_match = routing_param_regex.match(request.bitbucket_server_config.name)
+        if regex_match and regex_match.group("location"):
+            header_params["location"] = regex_match.group("location")
+
+        if header_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(header_params),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            cloudbuild.BitbucketServerConfig,
+            metadata_type=cloudbuild.UpdateBitbucketServerConfigOperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_bitbucket_server_config(
+        self,
+        request: Optional[
+            Union[cloudbuild.GetBitbucketServerConfigRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> cloudbuild.BitbucketServerConfig:
+        r"""Retrieve a ``BitbucketServerConfig``.
+
+        This API is experimental.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_get_bitbucket_server_config():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                request = cloudbuild_v1.GetBitbucketServerConfigRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_bitbucket_server_config(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.GetBitbucketServerConfigRequest, dict]):
+                The request object. RPC request object accepted by the
+                GetBitbucketServerConfig RPC method.
+            name (str):
+                Required. The config resource name.
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.devtools.cloudbuild_v1.types.BitbucketServerConfig:
+                BitbucketServerConfig represents the
+                configuration for a Bitbucket Server.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cloudbuild.GetBitbucketServerConfigRequest):
+            request = cloudbuild.GetBitbucketServerConfigRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.get_bitbucket_server_config
+        ]
+
+        header_params: dict[str, str] = {}
+
+        routing_param_regex = re.compile(
+            "^projects/[^/]+/locations/(?P<location>[^/]+)/bitbucketServerConfigs/[^/]+$"
+        )
+        regex_match = routing_param_regex.match(request.name)
+        if regex_match and regex_match.group("location"):
+            header_params["location"] = regex_match.group("location")
+
+        if header_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(header_params),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_bitbucket_server_configs(
+        self,
+        request: Optional[
+            Union[cloudbuild.ListBitbucketServerConfigsRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListBitbucketServerConfigsPager:
+        r"""List all ``BitbucketServerConfigs`` for a given project.
+
+        This API is experimental.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_list_bitbucket_server_configs():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                request = cloudbuild_v1.ListBitbucketServerConfigsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_bitbucket_server_configs(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.ListBitbucketServerConfigsRequest, dict]):
+                The request object. RPC request object accepted by
+                ListBitbucketServerConfigs RPC method.
+            parent (str):
+                Required. Name of the parent
+                resource.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.devtools.cloudbuild_v1.services.cloud_build.pagers.ListBitbucketServerConfigsPager:
+                RPC response object returned by
+                ListBitbucketServerConfigs RPC method.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cloudbuild.ListBitbucketServerConfigsRequest):
+            request = cloudbuild.ListBitbucketServerConfigsRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_bitbucket_server_configs
+        ]
+
+        header_params: dict[str, str] = {}
+
+        routing_param_regex = re.compile(
+            "^projects/[^/]+/locations/(?P<location>[^/]+)$"
+        )
+        regex_match = routing_param_regex.match(request.parent)
+        if regex_match and regex_match.group("location"):
+            header_params["location"] = regex_match.group("location")
+
+        if header_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(header_params),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListBitbucketServerConfigsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def delete_bitbucket_server_config(
+        self,
+        request: Optional[
+            Union[cloudbuild.DeleteBitbucketServerConfigRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Delete a ``BitbucketServerConfig``.
+
+        This API is experimental.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_delete_bitbucket_server_config():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                request = cloudbuild_v1.DeleteBitbucketServerConfigRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.delete_bitbucket_server_config(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.DeleteBitbucketServerConfigRequest, dict]):
+                The request object. RPC request object accepted by
+                DeleteGitHubEnterpriseConfig RPC method.
+            name (str):
+                Required. The config resource name.
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.protobuf.empty_pb2.Empty` A generic empty message that you can re-use to avoid defining duplicated
+                   empty messages in your APIs. A typical example is to
+                   use it as the request or the response type of an API
+                   method. For instance:
+
+                      service Foo {
+                         rpc Bar(google.protobuf.Empty) returns
+                         (google.protobuf.Empty);
+
+                      }
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cloudbuild.DeleteBitbucketServerConfigRequest):
+            request = cloudbuild.DeleteBitbucketServerConfigRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.delete_bitbucket_server_config
+        ]
+
+        header_params: dict[str, str] = {}
+
+        routing_param_regex = re.compile(
+            "^projects/[^/]+/locations/(?P<location>[^/]+)/bitbucketServerConfigs/[^/]+$"
+        )
+        regex_match = routing_param_regex.match(request.name)
+        if regex_match and regex_match.group("location"):
+            header_params["location"] = regex_match.group("location")
+
+        if header_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(header_params),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            empty_pb2.Empty,
+            metadata_type=cloudbuild.DeleteBitbucketServerConfigOperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_bitbucket_server_repositories(
+        self,
+        request: Optional[
+            Union[cloudbuild.ListBitbucketServerRepositoriesRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListBitbucketServerRepositoriesPager:
+        r"""List all repositories for a given ``BitbucketServerConfig``.
+
+        This API is experimental.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_list_bitbucket_server_repositories():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                request = cloudbuild_v1.ListBitbucketServerRepositoriesRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_bitbucket_server_repositories(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.ListBitbucketServerRepositoriesRequest, dict]):
+                The request object. RPC request object accepted by
+                ListBitbucketServerRepositories RPC
+                method.
+            parent (str):
+                Required. Name of the parent
+                resource.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.devtools.cloudbuild_v1.services.cloud_build.pagers.ListBitbucketServerRepositoriesPager:
+                RPC response object returned by the
+                ListBitbucketServerRepositories RPC
+                method.
+
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cloudbuild.ListBitbucketServerRepositoriesRequest):
+            request = cloudbuild.ListBitbucketServerRepositoriesRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_bitbucket_server_repositories
+        ]
+
+        header_params: dict[str, str] = {}
+
+        routing_param_regex = re.compile(
+            "^projects/[^/]+/locations/(?P<location>[^/]+)/bitbucketServerConfigs/[^/]+$"
+        )
+        regex_match = routing_param_regex.match(request.parent)
+        if regex_match and regex_match.group("location"):
+            header_params["location"] = regex_match.group("location")
+
+        if header_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(header_params),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListBitbucketServerRepositoriesPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def remove_bitbucket_server_connected_repository(
+        self,
+        request: Optional[
+            Union[cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest, dict]
+        ] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> None:
+        r"""Remove a Bitbucket Server repository from a given
+        BitbucketServerConfig's connected repositories.
+
+        This API is experimental.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_remove_bitbucket_server_connected_repository():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                request = cloudbuild_v1.RemoveBitbucketServerConnectedRepositoryRequest(
+                    config="config_value",
+                )
+
+                # Make the request
+                client.remove_bitbucket_server_connected_repository(request=request)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.RemoveBitbucketServerConnectedRepositoryRequest, dict]):
+                The request object. RPC request object accepted by
+                RemoveBitbucketServerConnectedRepository
+                RPC method.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+        """
+        # Create or coerce a protobuf request object.
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest
+        ):
+            request = cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest(
+                request
+            )
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.remove_bitbucket_server_connected_repository
+        ]
+
+        header_params: dict[str, str] = {}
+
+        routing_param_regex = re.compile(
+            "^projects/[^/]+/locations/(?P<location>[^/]+)/bitbucketServerConfigs/[^/]+$"
+        )
+        regex_match = routing_param_regex.match(request.config)
+        if regex_match and regex_match.group("location"):
+            header_params["location"] = regex_match.group("location")
+
+        if header_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(header_params),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+    def batch_create_bitbucket_server_connected_repositories(
+        self,
+        request: Optional[
+            Union[
+                cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest, dict
+            ]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Batch connecting Bitbucket Server repositories to
+        Cloud Build.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_batch_create_bitbucket_server_connected_repositories():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                requests = cloudbuild_v1.CreateBitbucketServerConnectedRepositoryRequest()
+                requests.parent = "parent_value"
+
+                request = cloudbuild_v1.BatchCreateBitbucketServerConnectedRepositoriesRequest(
+                    requests=requests,
+                )
+
+                # Make the request
+                operation = client.batch_create_bitbucket_server_connected_repositories(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.BatchCreateBitbucketServerConnectedRepositoriesRequest, dict]):
+                The request object. RPC request object accepted by
+                BatchCreateBitbucketServerConnectedRepositories
+                RPC method.
+            parent (str):
+                The name of the ``BitbucketServerConfig`` that added
+                connected repository. Format:
+                ``projects/{project}/locations/{location}/bitbucketServerConfigs/{config}``
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.devtools.cloudbuild_v1.types.BatchCreateBitbucketServerConnectedRepositoriesResponse` Response of BatchCreateBitbucketServerConnectedRepositories RPC method
+                   including all successfully connected Bitbucket Server
+                   repositories.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest
+        ):
+            request = cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.batch_create_bitbucket_server_connected_repositories
+        ]
+
+        header_params: dict[str, str] = {}
+
+        routing_param_regex = re.compile(
+            "^projects/[^/]+/locations/(?P<location>[^/]+)/bitbucketServerConfigs/[^/]+$"
+        )
+        regex_match = routing_param_regex.match(request.parent)
+        if regex_match and regex_match.group("location"):
+            header_params["location"] = regex_match.group("location")
+
+        if header_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(header_params),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesResponse,
+            metadata_type=cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesResponseMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def create_git_hub_enterprise_config(
+        self,
+        request: Optional[
+            Union[cloudbuild.CreateGitHubEnterpriseConfigRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        config: Optional[cloudbuild.GitHubEnterpriseConfig] = None,
+        ghe_config_id: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Create an association between a GCP project and a
+        GitHub Enterprise server.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_create_git_hub_enterprise_config():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                config = cloudbuild_v1.GitHubEnterpriseConfig()
+                config.app_id = 621
+
+                request = cloudbuild_v1.CreateGitHubEnterpriseConfigRequest(
+                    config=config,
+                )
+
+                # Make the request
+                operation = client.create_git_hub_enterprise_config(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.CreateGitHubEnterpriseConfigRequest, dict]):
+                The request object. RPC request object accepted by
+                CreateGitHubEnterpriseConfig RPC method.
+            parent (str):
+                Name of the parent project. For example:
+                projects/{$project_number} or projects/{$project_id}
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            config (google.cloud.devtools.cloudbuild_v1.types.GitHubEnterpriseConfig):
+                Required. The GitHubEnterprise
+                configuration. Name should not be set.
+
+                This corresponds to the ``config`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            ghe_config_id (str):
+                Optional. The ID to use for the GithubEnterpriseConfig,
+                which will become the final component of the
+                GithubEnterpriseConfig's resource name.
+
+                ghe_config_id must meet the following requirements:
+
+                - They must contain only alphanumeric characters and
+                  dashes.
+                - They can be 1-64 characters long.
+                - They must begin and end with an alphanumeric character
+
+                This corresponds to the ``ghe_config_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.devtools.cloudbuild_v1.types.GitHubEnterpriseConfig` GitHubEnterpriseConfig represents a configuration for a GitHub Enterprise
+                   server.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent, config, ghe_config_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cloudbuild.CreateGitHubEnterpriseConfigRequest):
+            request = cloudbuild.CreateGitHubEnterpriseConfigRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+            if config is not None:
+                request.config = config
+            if ghe_config_id is not None:
+                request.ghe_config_id = ghe_config_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.create_git_hub_enterprise_config
+        ]
+
+        header_params: dict[str, str] = {}
+
+        routing_param_regex = re.compile(
+            "^projects/[^/]+/locations/(?P<location>[^/]+)$"
+        )
+        regex_match = routing_param_regex.match(request.parent)
+        if regex_match and regex_match.group("location"):
+            header_params["location"] = regex_match.group("location")
+
+        if header_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(header_params),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            cloudbuild.GitHubEnterpriseConfig,
+            metadata_type=cloudbuild.CreateGitHubEnterpriseConfigOperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def update_git_hub_enterprise_config(
+        self,
+        request: Optional[
+            Union[cloudbuild.UpdateGitHubEnterpriseConfigRequest, dict]
+        ] = None,
+        *,
+        github_enterprise_config: Optional[cloudbuild.GitHubEnterpriseConfig] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Update an association between a GCP project and a
+        GitHub Enterprise server.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_update_git_hub_enterprise_config():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                github_enterprise_config = cloudbuild_v1.GitHubEnterpriseConfig()
+                github_enterprise_config.app_id = 621
+
+                request = cloudbuild_v1.UpdateGitHubEnterpriseConfigRequest(
+                    github_enterprise_config=github_enterprise_config,
+                )
+
+                # Make the request
+                operation = client.update_git_hub_enterprise_config(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.UpdateGitHubEnterpriseConfigRequest, dict]):
+                The request object. RPC request object accepted by
+                UpdateGitHubEnterpriseConfigRequest RPC
+                method.
+            github_enterprise_config (google.cloud.devtools.cloudbuild_v1.types.GitHubEnterpriseConfig):
+                Required. The ``GitHubEnterpriseConfig`` to update. The
+                ``name`` field is used to identify the
+                ``GitHubEnterpriseConfig`` to be updated. Format:
+                "projects/project-1/githubEnterpriseConfigs/id"
+
+                This corresponds to the ``github_enterprise_config`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Update mask for the resource. If this
+                is set, the server will only update the
+                fields specified in the field mask.
+                Otherwise, a full update of the mutable
+                resource fields will be performed.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.devtools.cloudbuild_v1.types.GitHubEnterpriseConfig` GitHubEnterpriseConfig represents a configuration for a GitHub Enterprise
+                   server.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [github_enterprise_config, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cloudbuild.UpdateGitHubEnterpriseConfigRequest):
+            request = cloudbuild.UpdateGitHubEnterpriseConfigRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if github_enterprise_config is not None:
+                request.github_enterprise_config = github_enterprise_config
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.update_git_hub_enterprise_config
+        ]
+
+        header_params: dict[str, str] = {}
+
+        routing_param_regex = re.compile(
+            "^projects/[^/]+/locations/(?P<location>[^/]+)/githubEnterpriseConfigs/[^/]+$"
+        )
+        regex_match = routing_param_regex.match(request.github_enterprise_config.name)
+        if regex_match and regex_match.group("location"):
+            header_params["location"] = regex_match.group("location")
+
+        if header_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(header_params),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            cloudbuild.GitHubEnterpriseConfig,
+            metadata_type=cloudbuild.UpdateGitHubEnterpriseConfigOperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_git_hub_enterprise_config(
+        self,
+        request: Optional[
+            Union[cloudbuild.GetGitHubEnterpriseConfigRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> cloudbuild.GitHubEnterpriseConfig:
+        r"""Retrieve a GitHubEnterpriseConfig.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_get_git_hub_enterprise_config():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                request = cloudbuild_v1.GetGitHubEnterpriseConfigRequest(
+                )
+
+                # Make the request
+                response = client.get_git_hub_enterprise_config(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.GetGitHubEnterpriseConfigRequest, dict]):
+                The request object. RPC request object accepted by
+                GetGitHubEnterpriseConfig RPC method.
+            name (str):
+                This field should contain the name of the enterprise
+                config resource. For example:
+                "projects/{$project_id}/locations/{$location_id}/githubEnterpriseConfigs/{$config_id}"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.devtools.cloudbuild_v1.types.GitHubEnterpriseConfig:
+                GitHubEnterpriseConfig represents a
+                configuration for a GitHub Enterprise
+                server.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cloudbuild.GetGitHubEnterpriseConfigRequest):
+            request = cloudbuild.GetGitHubEnterpriseConfigRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.get_git_hub_enterprise_config
+        ]
+
+        header_params: dict[str, str] = {}
+
+        routing_param_regex = re.compile(
+            "^projects/[^/]+/locations/(?P<location>[^/]+)/githubEnterpriseConfigs/[^/]+$"
+        )
+        regex_match = routing_param_regex.match(request.name)
+        if regex_match and regex_match.group("location"):
+            header_params["location"] = regex_match.group("location")
+
+        if header_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(header_params),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_git_hub_enterprise_configs(
+        self,
+        request: Optional[
+            Union[cloudbuild.ListGithubEnterpriseConfigsRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> cloudbuild.ListGithubEnterpriseConfigsResponse:
+        r"""List all GitHubEnterpriseConfigs for a given project.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_list_git_hub_enterprise_configs():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                request = cloudbuild_v1.ListGithubEnterpriseConfigsRequest(
+                )
+
+                # Make the request
+                response = client.list_git_hub_enterprise_configs(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.ListGithubEnterpriseConfigsRequest, dict]):
+                The request object. RPC request object accepted by
+                ListGithubEnterpriseConfigs RPC method.
+            parent (str):
+                Name of the parent project. For example:
+                projects/{$project_number} or projects/{$project_id}
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.devtools.cloudbuild_v1.types.ListGithubEnterpriseConfigsResponse:
+                RPC response object returned by
+                ListGithubEnterpriseConfigs RPC method.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cloudbuild.ListGithubEnterpriseConfigsRequest):
+            request = cloudbuild.ListGithubEnterpriseConfigsRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_git_hub_enterprise_configs
+        ]
+
+        header_params: dict[str, str] = {}
+
+        routing_param_regex = re.compile(
+            "^projects/[^/]+/locations/(?P<location>[^/]+)$"
+        )
+        regex_match = routing_param_regex.match(request.parent)
+        if regex_match and regex_match.group("location"):
+            header_params["location"] = regex_match.group("location")
+
+        if header_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(header_params),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def delete_git_hub_enterprise_config(
+        self,
+        request: Optional[
+            Union[cloudbuild.DeleteGitHubEnterpriseConfigRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Delete an association between a GCP project and a
+        GitHub Enterprise server.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud.devtools import cloudbuild_v1
+
+            def sample_delete_git_hub_enterprise_config():
+                # Create a client
+                client = cloudbuild_v1.CloudBuildClient()
+
+                # Initialize request argument(s)
+                request = cloudbuild_v1.DeleteGitHubEnterpriseConfigRequest(
+                )
+
+                # Make the request
+                operation = client.delete_git_hub_enterprise_config(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.devtools.cloudbuild_v1.types.DeleteGitHubEnterpriseConfigRequest, dict]):
+                The request object. RPC request object accepted by
+                DeleteGitHubEnterpriseConfig RPC method.
+            name (str):
+                This field should contain the name of the enterprise
+                config resource. For example:
+                "projects/{$project_id}/locations/{$location_id}/githubEnterpriseConfigs/{$config_id}"
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.protobuf.empty_pb2.Empty` A generic empty message that you can re-use to avoid defining duplicated
+                   empty messages in your APIs. A typical example is to
+                   use it as the request or the response type of an API
+                   method. For instance:
+
+                      service Foo {
+                         rpc Bar(google.protobuf.Empty) returns
+                         (google.protobuf.Empty);
+
+                      }
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, cloudbuild.DeleteGitHubEnterpriseConfigRequest):
+            request = cloudbuild.DeleteGitHubEnterpriseConfigRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.delete_git_hub_enterprise_config
+        ]
+
+        header_params: dict[str, str] = {}
+
+        routing_param_regex = re.compile(
+            "^projects/[^/]+/locations/(?P<location>[^/]+)/githubEnterpriseConfigs/[^/]+$"
+        )
+        regex_match = routing_param_regex.match(request.name)
+        if regex_match and regex_match.group("location"):
+            header_params["location"] = regex_match.group("location")
+
+        if header_params:
+            metadata = tuple(metadata) + (
+                gapic_v1.routing_header.to_grpc_metadata(header_params),
+            )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            empty_pb2.Empty,
+            metadata_type=cloudbuild.DeleteGitHubEnterpriseConfigOperationMetadata,
         )
 
         # Done; return the response.
@@ -3063,7 +5085,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.create_worker_pool]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)$"
@@ -3200,7 +5222,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.get_worker_pool]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)/workerPools/[^/]+$"
@@ -3330,7 +5352,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.delete_worker_pool]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)/workerPools/[^/]+$"
@@ -3486,7 +5508,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.update_worker_pool]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)/workerPools/[^/]+$"
@@ -3613,7 +5635,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.list_worker_pools]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)$"
@@ -3743,7 +5765,7 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
             self._transport.get_default_service_account
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)/defaultServiceAccount$"
@@ -3784,12 +5806,132 @@ class CloudBuildClient(metaclass=CloudBuildClientMeta):
         """
         self.transport.close()
 
+    def get_operation(
+        self,
+        request: Optional[Union[operations_pb2.GetOperationRequest, dict]] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operations_pb2.Operation:
+        r"""Gets the latest state of a long-running operation.
+
+        Args:
+            request (:class:`~.operations_pb2.GetOperationRequest`):
+                The request object. Request message for
+                `GetOperation` method.
+            retry (google.api_core.retry.Retry): Designation of what errors,
+                    if any, should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+        Returns:
+            ~.operations_pb2.Operation:
+                An ``Operation`` object.
+        """
+        # Create or coerce a protobuf request object.
+        # The request isn't a proto-plus wrapped type,
+        # so it must be constructed via keyword expansion.
+        if request is None:
+            request_pb = operations_pb2.GetOperationRequest()
+        elif isinstance(request, dict):
+            request_pb = operations_pb2.GetOperationRequest(**request)
+        else:
+            request_pb = request
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.get_operation]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        try:
+            # Send the request.
+            response = rpc(
+                request_pb,
+                retry=retry,
+                timeout=timeout,
+                metadata=metadata,
+            )
+
+            # Done; return the response.
+            return response
+        except core_exceptions.GoogleAPICallError as e:
+            self._add_cred_info_for_auth_errors(e)
+            raise e
+
+    def cancel_operation(
+        self,
+        request: Optional[Union[operations_pb2.CancelOperationRequest, dict]] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> None:
+        r"""Starts asynchronous cancellation on a long-running operation.
+
+        The server makes a best effort to cancel the operation, but success
+        is not guaranteed.  If the server doesn't support this method, it returns
+        `google.rpc.Code.UNIMPLEMENTED`.
+
+        Args:
+            request (:class:`~.operations_pb2.CancelOperationRequest`):
+                The request object. Request message for
+                `CancelOperation` method.
+            retry (google.api_core.retry.Retry): Designation of what errors,
+                    if any, should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+        Returns:
+            None
+        """
+        # Create or coerce a protobuf request object.
+        # The request isn't a proto-plus wrapped type,
+        # so it must be constructed via keyword expansion.
+        if request is None:
+            request_pb = operations_pb2.CancelOperationRequest()
+        elif isinstance(request, dict):
+            request_pb = operations_pb2.CancelOperationRequest(**request)
+        else:
+            request_pb = request
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.cancel_operation]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request_pb.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        rpc(
+            request_pb,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 __all__ = ("CloudBuildClient",)

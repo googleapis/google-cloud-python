@@ -4,6 +4,102 @@
 
 [1]: https://pypi.org/project/google-cloud-firestore/#history
 
+## [2.34.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-firestore-v2.34.1...google-cloud-firestore-v2.34.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **firestore:** resolve universe_domain and validate credentials ([#19252](https://github.com/googleapis/google-cloud-python/issues/19252)) ([08e8be4](https://github.com/googleapis/google-cloud-python/commit/08e8be4d71e672eaa64a4d114413132bbcbbecbe))
+
+
+### Documentation
+
+* **firestore:** document recursive_delete return value ([#18567](https://github.com/googleapis/google-cloud-python/issues/18567)) ([5fd0c99](https://github.com/googleapis/google-cloud-python/commit/5fd0c992da7cb2942c44ffcc8ff873239eeb8865)), refs [#17266](https://github.com/googleapis/google-cloud-python/issues/17266)
+
+## [2.34.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-firestore-v2.34.0...google-cloud-firestore-v2.34.1) (2026-10-08)
+
+
+### Bug Fixes
+
+* **firestore:** add generic typing for DocumentSnapshot ([#18587](https://github.com/googleapis/google-cloud-python/issues/18587)) ([947949b](https://github.com/googleapis/google-cloud-python/commit/947949ba602195eaf93aa55e26cb33b95e1461f4))
+
+## [2.34.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-firestore-v2.33.0...google-cloud-firestore-v2.34.0) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [2.33.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-firestore-v2.32.0...google-cloud-firestore-v2.33.0) (2026-09-29)
+
+
+### Features
+
+* **firestore:** add BSON cross-type query ordering support ([#18405](https://github.com/googleapis/google-cloud-python/issues/18405)) ([13be295](https://github.com/googleapis/google-cloud-python/commit/13be2950a8f1111a55617421bbed87c62eca470d))
+* **firestore:** add BSON read deserialization support ([#18402](https://github.com/googleapis/google-cloud-python/issues/18402)) ([ce2544f](https://github.com/googleapis/google-cloud-python/commit/ce2544fa7563f37ce33f42b5b93ee2f084be3472))
+* **firestore:** add PyMongo duck-typing serialization support ([#18406](https://github.com/googleapis/google-cloud-python/issues/18406)) ([a1e0e00](https://github.com/googleapis/google-cloud-python/commit/a1e0e009c89f87237e9f8292566b053e573b00cc))
+
+## [2.32.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-firestore-v2.31.0...google-cloud-firestore-v2.32.0) (2026-09-24)
+
+
+### Features
+
+* **firestore:** add BSONBinary support ([#18389](https://github.com/googleapis/google-cloud-python/issues/18389)) ([85556ad](https://github.com/googleapis/google-cloud-python/commit/85556add4f5d6693684265f146d3f1778b40968e))
+* **firestore:** add BSONDecimal128 support ([#18395](https://github.com/googleapis/google-cloud-python/issues/18395)) ([a04c831](https://github.com/googleapis/google-cloud-python/commit/a04c8315956cfe53489fb609ddcc3ad1546f0cd0))
+* **firestore:** add BSONRegex support ([#18394](https://github.com/googleapis/google-cloud-python/issues/18394)) ([322c9bc](https://github.com/googleapis/google-cloud-python/commit/322c9bc9751b7a77edfceb0abc3f0aa2d913bd8b))
+* **firestore:** add BSONTimestamp support ([#18390](https://github.com/googleapis/google-cloud-python/issues/18390)) ([a1b2d63](https://github.com/googleapis/google-cloud-python/commit/a1b2d6303a9e5f10b1f48b1d9e3c0df0eb9cd136))
+
+## [2.31.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-firestore-v2.30.0...google-cloud-firestore-v2.31.0) (2026-09-17)
+
+
+### Features
+
+* **firestore:** add BSONInt32 support ([#18388](https://github.com/googleapis/google-cloud-python/issues/18388)) ([136d4b9](https://github.com/googleapis/google-cloud-python/commit/136d4b95a6231dddfb59c76d2e2a1c5ea7fc84aa))
+* **firestore:** add BSONMinKey and BSONMaxKey support ([#18385](https://github.com/googleapis/google-cloud-python/issues/18385)) ([9a1fb24](https://github.com/googleapis/google-cloud-python/commit/9a1fb24d2b5554a8d34261dc7687b2ec8184f57d))
+
+## [2.30.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-firestore-v2.29.0...google-cloud-firestore-v2.30.0) (2026-09-03)
+
+
+### Features
+
+* **firestore:** configure gRPC message length limits for large documents ([#18220](https://github.com/googleapis/google-cloud-python/issues/18220)) ([6e0f1d9](https://github.com/googleapis/google-cloud-python/commit/6e0f1d96804a44d7f40fac7e82fb52402368a165))
+
+## [2.29.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-firestore-v2.28.1...google-cloud-firestore-v2.29.0) (2026-08-21)
+
+
+### Features
+
+* update googleapis and regenerate ([#18087](https://github.com/googleapis/google-cloud-python/issues/18087)) ([db1622a](https://github.com/googleapis/google-cloud-python/commit/db1622a9cfac112b40c93842737d7a5deeb3e8bd))
+
+
+### Documentation
+
+* **handwritten:** centralize CONTRIBUTING.rst pointers ([#17642](https://github.com/googleapis/google-cloud-python/issues/17642)) ([23b9499](https://github.com/googleapis/google-cloud-python/commit/23b94994bd5251493b81d91657d1f79a5d3c4b97))
+
+## [2.28.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-firestore-v2.28.0...google-cloud-firestore-v2.28.1) (2026-08-06)
+
+
+### Bug Fixes
+
+* **firestore:** BulkWriter pop from an empty deque ([#17490](https://github.com/googleapis/google-cloud-python/issues/17490)) ([8e826f0](https://github.com/googleapis/google-cloud-python/commit/8e826f078efaa0b5c9372ab8444864026abe4727))
+* **firestore:** preserve async limit_to_last ordering ([#17879](https://github.com/googleapis/google-cloud-python/issues/17879)) ([caf2fdb](https://github.com/googleapis/google-cloud-python/commit/caf2fdb646714f07cf039b0dbb88d0ce594f6567))
+
+## [2.28.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-firestore-v2.27.0...google-cloud-firestore-v2.28.0) (2026-06-25)
+
+
+### Features
+
+* **firestore:** drop Python 3.7-3.9 support and regenerate  ([#17247](https://github.com/googleapis/google-cloud-python/issues/17247)) ([b11224f](https://github.com/googleapis/google-cloud-python/commit/b11224ff3ed76718b079dd9a44226cfea52c6562))
+* regenerate google-cloud-[e-i] packages ([#17079](https://github.com/googleapis/google-cloud-python/issues/17079)) ([5239b18](https://github.com/googleapis/google-cloud-python/commit/5239b1814f216676bf02dea08726313ad355439d))
+* regenerate google-cloud-firestore ([#17577](https://github.com/googleapis/google-cloud-python/issues/17577)) ([57ebaa3](https://github.com/googleapis/google-cloud-python/commit/57ebaa3c244a9fa97d3e6db206126c504f4b954f))
+
+
+### Bug Fixes
+
+* **firestore:** Imropve improper pipeline aliases ([#16651](https://github.com/googleapis/google-cloud-python/issues/16651)) ([f728bd6](https://github.com/googleapis/google-cloud-python/commit/f728bd6120c47f45f8e380a1e8c8d763e5e0c361))
+* **firestore:** remove usage of typing_extensions ([#17357](https://github.com/googleapis/google-cloud-python/issues/17357)) ([cdaf213](https://github.com/googleapis/google-cloud-python/commit/cdaf2139d26fab2a063b8cc530c7d1a61544e097))
+* make test_utils unique_resource_id parallel-safe ([#17440](https://github.com/googleapis/google-cloud-python/issues/17440)) ([ac1f5d5](https://github.com/googleapis/google-cloud-python/commit/ac1f5d55900d4787f2ced6b5350ef530f700794b))
+
 ## [2.26.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-firestore-v2.25.0...google-cloud-firestore-v2.26.0) (2026-03-23)
 
 

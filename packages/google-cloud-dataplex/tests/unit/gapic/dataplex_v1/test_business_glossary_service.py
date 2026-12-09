@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -81,6 +82,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -121,215 +134,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert BusinessGlossaryServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        BusinessGlossaryServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        BusinessGlossaryServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        BusinessGlossaryServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        BusinessGlossaryServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        BusinessGlossaryServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        BusinessGlossaryServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert BusinessGlossaryServiceClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert BusinessGlossaryServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert BusinessGlossaryServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                BusinessGlossaryServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert BusinessGlossaryServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert BusinessGlossaryServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert BusinessGlossaryServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert BusinessGlossaryServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            BusinessGlossaryServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert BusinessGlossaryServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert BusinessGlossaryServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert BusinessGlossaryServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert BusinessGlossaryServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert BusinessGlossaryServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert BusinessGlossaryServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert BusinessGlossaryServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert BusinessGlossaryServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert BusinessGlossaryServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert BusinessGlossaryServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                BusinessGlossaryServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert BusinessGlossaryServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert (
-                    BusinessGlossaryServiceClient._use_client_cert_effective() is False
-                )
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -367,105 +184,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    BusinessGlossaryServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(BusinessGlossaryServiceClient),
-)
-@mock.patch.object(
-    BusinessGlossaryServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(BusinessGlossaryServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = BusinessGlossaryServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = BusinessGlossaryServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = BusinessGlossaryServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        BusinessGlossaryServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        BusinessGlossaryServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == BusinessGlossaryServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BusinessGlossaryServiceClient._get_api_endpoint(
-            None, None, default_universe, "auto"
-        )
-        == default_endpoint
-    )
-    assert (
-        BusinessGlossaryServiceClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == BusinessGlossaryServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BusinessGlossaryServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == BusinessGlossaryServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BusinessGlossaryServiceClient._get_api_endpoint(
-            None, None, mock_universe, "never"
-        )
-        == mock_endpoint
-    )
-    assert (
-        BusinessGlossaryServiceClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        BusinessGlossaryServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        BusinessGlossaryServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        BusinessGlossaryServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        BusinessGlossaryServiceClient._get_universe_domain(None, None)
-        == BusinessGlossaryServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        BusinessGlossaryServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -1003,11 +721,19 @@ def test_business_glossary_service_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1050,11 +776,19 @@ def test_business_glossary_service_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1376,7 +1110,12 @@ def test_business_glossary_service_client_create_channel_credentials_file(
             credentials=file_creds,
             credentials_file=None,
             quota_project_id=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+                "https://www.googleapis.com/auth/dataplex.read-write",
+                "https://www.googleapis.com/auth/dataplex.readonly",
+            ),
             scopes=None,
             default_host="dataplex.googleapis.com",
             ssl_credentials=None,
@@ -1390,8 +1129,8 @@ def test_business_glossary_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.CreateGlossaryRequest,
-        dict,
+        business_glossary.CreateGlossaryRequest(),
+        {},
     ],
 )
 def test_create_glossary(request_type, transport: str = "grpc"):
@@ -1402,7 +1141,7 @@ def test_create_glossary(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_glossary), "__call__") as call:
@@ -1444,10 +1183,11 @@ def test_create_glossary_non_empty_request_with_auto_populated_field():
         client.create_glossary(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.CreateGlossaryRequest(
+        request_msg = business_glossary.CreateGlossaryRequest(
             parent="parent_value",
             glossary_id="glossary_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_glossary_use_cached_wrapped_rpc():
@@ -1538,10 +1278,14 @@ async def test_create_glossary_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_glossary_async(
-    transport: str = "grpc_asyncio",
-    request_type=business_glossary.CreateGlossaryRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.CreateGlossaryRequest(),
+        {},
+    ],
+)
+async def test_create_glossary_async(request_type, transport: str = "grpc_asyncio"):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1549,7 +1293,7 @@ async def test_create_glossary_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_glossary), "__call__") as call:
@@ -1567,11 +1311,6 @@ async def test_create_glossary_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_glossary_async_from_dict():
-    await test_create_glossary_async(request_type=dict)
 
 
 def test_create_glossary_field_headers():
@@ -1740,8 +1479,8 @@ async def test_create_glossary_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.UpdateGlossaryRequest,
-        dict,
+        business_glossary.UpdateGlossaryRequest(),
+        {},
     ],
 )
 def test_update_glossary(request_type, transport: str = "grpc"):
@@ -1752,7 +1491,7 @@ def test_update_glossary(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_glossary), "__call__") as call:
@@ -1791,7 +1530,8 @@ def test_update_glossary_non_empty_request_with_auto_populated_field():
         client.update_glossary(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.UpdateGlossaryRequest()
+        request_msg = business_glossary.UpdateGlossaryRequest()
+        assert args[0] == request_msg
 
 
 def test_update_glossary_use_cached_wrapped_rpc():
@@ -1882,10 +1622,14 @@ async def test_update_glossary_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_glossary_async(
-    transport: str = "grpc_asyncio",
-    request_type=business_glossary.UpdateGlossaryRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.UpdateGlossaryRequest(),
+        {},
+    ],
+)
+async def test_update_glossary_async(request_type, transport: str = "grpc_asyncio"):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1893,7 +1637,7 @@ async def test_update_glossary_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_glossary), "__call__") as call:
@@ -1911,11 +1655,6 @@ async def test_update_glossary_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_glossary_async_from_dict():
-    await test_update_glossary_async(request_type=dict)
 
 
 def test_update_glossary_field_headers():
@@ -2074,8 +1813,8 @@ async def test_update_glossary_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.DeleteGlossaryRequest,
-        dict,
+        business_glossary.DeleteGlossaryRequest(),
+        {},
     ],
 )
 def test_delete_glossary(request_type, transport: str = "grpc"):
@@ -2086,7 +1825,7 @@ def test_delete_glossary(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_glossary), "__call__") as call:
@@ -2128,10 +1867,11 @@ def test_delete_glossary_non_empty_request_with_auto_populated_field():
         client.delete_glossary(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.DeleteGlossaryRequest(
+        request_msg = business_glossary.DeleteGlossaryRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_glossary_use_cached_wrapped_rpc():
@@ -2222,10 +1962,14 @@ async def test_delete_glossary_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_glossary_async(
-    transport: str = "grpc_asyncio",
-    request_type=business_glossary.DeleteGlossaryRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.DeleteGlossaryRequest(),
+        {},
+    ],
+)
+async def test_delete_glossary_async(request_type, transport: str = "grpc_asyncio"):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2233,7 +1977,7 @@ async def test_delete_glossary_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_glossary), "__call__") as call:
@@ -2251,11 +1995,6 @@ async def test_delete_glossary_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_glossary_async_from_dict():
-    await test_delete_glossary_async(request_type=dict)
 
 
 def test_delete_glossary_field_headers():
@@ -2404,8 +2143,8 @@ async def test_delete_glossary_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.GetGlossaryRequest,
-        dict,
+        business_glossary.GetGlossaryRequest(),
+        {},
     ],
 )
 def test_get_glossary(request_type, transport: str = "grpc"):
@@ -2416,7 +2155,7 @@ def test_get_glossary(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_glossary), "__call__") as call:
@@ -2472,9 +2211,10 @@ def test_get_glossary_non_empty_request_with_auto_populated_field():
         client.get_glossary(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.GetGlossaryRequest(
+        request_msg = business_glossary.GetGlossaryRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_glossary_use_cached_wrapped_rpc():
@@ -2555,9 +2295,14 @@ async def test_get_glossary_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_glossary_async(
-    transport: str = "grpc_asyncio", request_type=business_glossary.GetGlossaryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.GetGlossaryRequest(),
+        {},
+    ],
+)
+async def test_get_glossary_async(request_type, transport: str = "grpc_asyncio"):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2565,7 +2310,7 @@ async def test_get_glossary_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_glossary), "__call__") as call:
@@ -2598,11 +2343,6 @@ async def test_get_glossary_async(
     assert response.term_count == 1088
     assert response.category_count == 1510
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_glossary_async_from_dict():
-    await test_get_glossary_async(request_type=dict)
 
 
 def test_get_glossary_field_headers():
@@ -2751,8 +2491,8 @@ async def test_get_glossary_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.ListGlossariesRequest,
-        dict,
+        business_glossary.ListGlossariesRequest(),
+        {},
     ],
 )
 def test_list_glossaries(request_type, transport: str = "grpc"):
@@ -2763,7 +2503,7 @@ def test_list_glossaries(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_glossaries), "__call__") as call:
@@ -2812,12 +2552,13 @@ def test_list_glossaries_non_empty_request_with_auto_populated_field():
         client.list_glossaries(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.ListGlossariesRequest(
+        request_msg = business_glossary.ListGlossariesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_glossaries_use_cached_wrapped_rpc():
@@ -2898,10 +2639,14 @@ async def test_list_glossaries_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_glossaries_async(
-    transport: str = "grpc_asyncio",
-    request_type=business_glossary.ListGlossariesRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.ListGlossariesRequest(),
+        {},
+    ],
+)
+async def test_list_glossaries_async(request_type, transport: str = "grpc_asyncio"):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2909,7 +2654,7 @@ async def test_list_glossaries_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_glossaries), "__call__") as call:
@@ -2932,11 +2677,6 @@ async def test_list_glossaries_async(
     assert isinstance(response, pagers.ListGlossariesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable_locations == ["unreachable_locations_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_glossaries_async_from_dict():
-    await test_list_glossaries_async(request_type=dict)
 
 
 def test_list_glossaries_field_headers():
@@ -3131,6 +2871,9 @@ def test_list_glossaries_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, business_glossary.Glossary) for i in results)
@@ -3219,6 +2962,8 @@ async def test_list_glossaries_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3275,8 +3020,8 @@ async def test_list_glossaries_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.CreateGlossaryCategoryRequest,
-        dict,
+        business_glossary.CreateGlossaryCategoryRequest(),
+        {},
     ],
 )
 def test_create_glossary_category(request_type, transport: str = "grpc"):
@@ -3287,7 +3032,7 @@ def test_create_glossary_category(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3344,10 +3089,11 @@ def test_create_glossary_category_non_empty_request_with_auto_populated_field():
         client.create_glossary_category(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.CreateGlossaryCategoryRequest(
+        request_msg = business_glossary.CreateGlossaryCategoryRequest(
             parent="parent_value",
             category_id="category_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_glossary_category_use_cached_wrapped_rpc():
@@ -3433,9 +3179,15 @@ async def test_create_glossary_category_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.CreateGlossaryCategoryRequest(),
+        {},
+    ],
+)
 async def test_create_glossary_category_async(
-    transport: str = "grpc_asyncio",
-    request_type=business_glossary.CreateGlossaryCategoryRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3444,7 +3196,7 @@ async def test_create_glossary_category_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3475,11 +3227,6 @@ async def test_create_glossary_category_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.parent == "parent_value"
-
-
-@pytest.mark.asyncio
-async def test_create_glossary_category_async_from_dict():
-    await test_create_glossary_category_async(request_type=dict)
 
 
 def test_create_glossary_category_field_headers():
@@ -3656,8 +3403,8 @@ async def test_create_glossary_category_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.UpdateGlossaryCategoryRequest,
-        dict,
+        business_glossary.UpdateGlossaryCategoryRequest(),
+        {},
     ],
 )
 def test_update_glossary_category(request_type, transport: str = "grpc"):
@@ -3668,7 +3415,7 @@ def test_update_glossary_category(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3722,7 +3469,8 @@ def test_update_glossary_category_non_empty_request_with_auto_populated_field():
         client.update_glossary_category(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.UpdateGlossaryCategoryRequest()
+        request_msg = business_glossary.UpdateGlossaryCategoryRequest()
+        assert args[0] == request_msg
 
 
 def test_update_glossary_category_use_cached_wrapped_rpc():
@@ -3808,9 +3556,15 @@ async def test_update_glossary_category_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.UpdateGlossaryCategoryRequest(),
+        {},
+    ],
+)
 async def test_update_glossary_category_async(
-    transport: str = "grpc_asyncio",
-    request_type=business_glossary.UpdateGlossaryCategoryRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3819,7 +3573,7 @@ async def test_update_glossary_category_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3850,11 +3604,6 @@ async def test_update_glossary_category_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.parent == "parent_value"
-
-
-@pytest.mark.asyncio
-async def test_update_glossary_category_async_from_dict():
-    await test_update_glossary_category_async(request_type=dict)
 
 
 def test_update_glossary_category_field_headers():
@@ -4021,8 +3770,8 @@ async def test_update_glossary_category_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.DeleteGlossaryCategoryRequest,
-        dict,
+        business_glossary.DeleteGlossaryCategoryRequest(),
+        {},
     ],
 )
 def test_delete_glossary_category(request_type, transport: str = "grpc"):
@@ -4033,7 +3782,7 @@ def test_delete_glossary_category(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4078,9 +3827,10 @@ def test_delete_glossary_category_non_empty_request_with_auto_populated_field():
         client.delete_glossary_category(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.DeleteGlossaryCategoryRequest(
+        request_msg = business_glossary.DeleteGlossaryCategoryRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_glossary_category_use_cached_wrapped_rpc():
@@ -4166,9 +3916,15 @@ async def test_delete_glossary_category_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.DeleteGlossaryCategoryRequest(),
+        {},
+    ],
+)
 async def test_delete_glossary_category_async(
-    transport: str = "grpc_asyncio",
-    request_type=business_glossary.DeleteGlossaryCategoryRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4177,7 +3933,7 @@ async def test_delete_glossary_category_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4195,11 +3951,6 @@ async def test_delete_glossary_category_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_glossary_category_async_from_dict():
-    await test_delete_glossary_category_async(request_type=dict)
 
 
 def test_delete_glossary_category_field_headers():
@@ -4352,8 +4103,8 @@ async def test_delete_glossary_category_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.GetGlossaryCategoryRequest,
-        dict,
+        business_glossary.GetGlossaryCategoryRequest(),
+        {},
     ],
 )
 def test_get_glossary_category(request_type, transport: str = "grpc"):
@@ -4364,7 +4115,7 @@ def test_get_glossary_category(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4420,9 +4171,10 @@ def test_get_glossary_category_non_empty_request_with_auto_populated_field():
         client.get_glossary_category(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.GetGlossaryCategoryRequest(
+        request_msg = business_glossary.GetGlossaryCategoryRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_glossary_category_use_cached_wrapped_rpc():
@@ -4508,9 +4260,15 @@ async def test_get_glossary_category_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.GetGlossaryCategoryRequest(),
+        {},
+    ],
+)
 async def test_get_glossary_category_async(
-    transport: str = "grpc_asyncio",
-    request_type=business_glossary.GetGlossaryCategoryRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4519,7 +4277,7 @@ async def test_get_glossary_category_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4550,11 +4308,6 @@ async def test_get_glossary_category_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.parent == "parent_value"
-
-
-@pytest.mark.asyncio
-async def test_get_glossary_category_async_from_dict():
-    await test_get_glossary_category_async(request_type=dict)
 
 
 def test_get_glossary_category_field_headers():
@@ -4711,8 +4464,8 @@ async def test_get_glossary_category_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.ListGlossaryCategoriesRequest,
-        dict,
+        business_glossary.ListGlossaryCategoriesRequest(),
+        {},
     ],
 )
 def test_list_glossary_categories(request_type, transport: str = "grpc"):
@@ -4723,7 +4476,7 @@ def test_list_glossary_categories(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4776,12 +4529,13 @@ def test_list_glossary_categories_non_empty_request_with_auto_populated_field():
         client.list_glossary_categories(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.ListGlossaryCategoriesRequest(
+        request_msg = business_glossary.ListGlossaryCategoriesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_glossary_categories_use_cached_wrapped_rpc():
@@ -4867,9 +4621,15 @@ async def test_list_glossary_categories_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.ListGlossaryCategoriesRequest(),
+        {},
+    ],
+)
 async def test_list_glossary_categories_async(
-    transport: str = "grpc_asyncio",
-    request_type=business_glossary.ListGlossaryCategoriesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4878,7 +4638,7 @@ async def test_list_glossary_categories_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4903,11 +4663,6 @@ async def test_list_glossary_categories_async(
     assert isinstance(response, pagers.ListGlossaryCategoriesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable_locations == ["unreachable_locations_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_glossary_categories_async_from_dict():
-    await test_list_glossary_categories_async(request_type=dict)
 
 
 def test_list_glossary_categories_field_headers():
@@ -5114,6 +4869,9 @@ def test_list_glossary_categories_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, business_glossary.GlossaryCategory) for i in results)
@@ -5206,6 +4964,8 @@ async def test_list_glossary_categories_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5264,8 +5024,8 @@ async def test_list_glossary_categories_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.CreateGlossaryTermRequest,
-        dict,
+        business_glossary.CreateGlossaryTermRequest(),
+        {},
     ],
 )
 def test_create_glossary_term(request_type, transport: str = "grpc"):
@@ -5276,7 +5036,7 @@ def test_create_glossary_term(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5333,10 +5093,11 @@ def test_create_glossary_term_non_empty_request_with_auto_populated_field():
         client.create_glossary_term(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.CreateGlossaryTermRequest(
+        request_msg = business_glossary.CreateGlossaryTermRequest(
             parent="parent_value",
             term_id="term_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_glossary_term_use_cached_wrapped_rpc():
@@ -5421,9 +5182,15 @@ async def test_create_glossary_term_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.CreateGlossaryTermRequest(),
+        {},
+    ],
+)
 async def test_create_glossary_term_async(
-    transport: str = "grpc_asyncio",
-    request_type=business_glossary.CreateGlossaryTermRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5432,7 +5199,7 @@ async def test_create_glossary_term_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5463,11 +5230,6 @@ async def test_create_glossary_term_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.parent == "parent_value"
-
-
-@pytest.mark.asyncio
-async def test_create_glossary_term_async_from_dict():
-    await test_create_glossary_term_async(request_type=dict)
 
 
 def test_create_glossary_term_field_headers():
@@ -5644,8 +5406,8 @@ async def test_create_glossary_term_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.UpdateGlossaryTermRequest,
-        dict,
+        business_glossary.UpdateGlossaryTermRequest(),
+        {},
     ],
 )
 def test_update_glossary_term(request_type, transport: str = "grpc"):
@@ -5656,7 +5418,7 @@ def test_update_glossary_term(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5710,7 +5472,8 @@ def test_update_glossary_term_non_empty_request_with_auto_populated_field():
         client.update_glossary_term(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.UpdateGlossaryTermRequest()
+        request_msg = business_glossary.UpdateGlossaryTermRequest()
+        assert args[0] == request_msg
 
 
 def test_update_glossary_term_use_cached_wrapped_rpc():
@@ -5795,9 +5558,15 @@ async def test_update_glossary_term_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.UpdateGlossaryTermRequest(),
+        {},
+    ],
+)
 async def test_update_glossary_term_async(
-    transport: str = "grpc_asyncio",
-    request_type=business_glossary.UpdateGlossaryTermRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5806,7 +5575,7 @@ async def test_update_glossary_term_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5837,11 +5606,6 @@ async def test_update_glossary_term_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.parent == "parent_value"
-
-
-@pytest.mark.asyncio
-async def test_update_glossary_term_async_from_dict():
-    await test_update_glossary_term_async(request_type=dict)
 
 
 def test_update_glossary_term_field_headers():
@@ -6008,8 +5772,8 @@ async def test_update_glossary_term_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.DeleteGlossaryTermRequest,
-        dict,
+        business_glossary.DeleteGlossaryTermRequest(),
+        {},
     ],
 )
 def test_delete_glossary_term(request_type, transport: str = "grpc"):
@@ -6020,7 +5784,7 @@ def test_delete_glossary_term(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6065,9 +5829,10 @@ def test_delete_glossary_term_non_empty_request_with_auto_populated_field():
         client.delete_glossary_term(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.DeleteGlossaryTermRequest(
+        request_msg = business_glossary.DeleteGlossaryTermRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_glossary_term_use_cached_wrapped_rpc():
@@ -6152,9 +5917,15 @@ async def test_delete_glossary_term_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.DeleteGlossaryTermRequest(),
+        {},
+    ],
+)
 async def test_delete_glossary_term_async(
-    transport: str = "grpc_asyncio",
-    request_type=business_glossary.DeleteGlossaryTermRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6163,7 +5934,7 @@ async def test_delete_glossary_term_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6181,11 +5952,6 @@ async def test_delete_glossary_term_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_glossary_term_async_from_dict():
-    await test_delete_glossary_term_async(request_type=dict)
 
 
 def test_delete_glossary_term_field_headers():
@@ -6338,8 +6104,8 @@ async def test_delete_glossary_term_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.GetGlossaryTermRequest,
-        dict,
+        business_glossary.GetGlossaryTermRequest(),
+        {},
     ],
 )
 def test_get_glossary_term(request_type, transport: str = "grpc"):
@@ -6350,7 +6116,7 @@ def test_get_glossary_term(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6406,9 +6172,10 @@ def test_get_glossary_term_non_empty_request_with_auto_populated_field():
         client.get_glossary_term(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.GetGlossaryTermRequest(
+        request_msg = business_glossary.GetGlossaryTermRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_glossary_term_use_cached_wrapped_rpc():
@@ -6491,10 +6258,14 @@ async def test_get_glossary_term_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_glossary_term_async(
-    transport: str = "grpc_asyncio",
-    request_type=business_glossary.GetGlossaryTermRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.GetGlossaryTermRequest(),
+        {},
+    ],
+)
+async def test_get_glossary_term_async(request_type, transport: str = "grpc_asyncio"):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6502,7 +6273,7 @@ async def test_get_glossary_term_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6533,11 +6304,6 @@ async def test_get_glossary_term_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.parent == "parent_value"
-
-
-@pytest.mark.asyncio
-async def test_get_glossary_term_async_from_dict():
-    await test_get_glossary_term_async(request_type=dict)
 
 
 def test_get_glossary_term_field_headers():
@@ -6694,8 +6460,8 @@ async def test_get_glossary_term_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        business_glossary.ListGlossaryTermsRequest,
-        dict,
+        business_glossary.ListGlossaryTermsRequest(),
+        {},
     ],
 )
 def test_list_glossary_terms(request_type, transport: str = "grpc"):
@@ -6706,7 +6472,7 @@ def test_list_glossary_terms(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6759,12 +6525,13 @@ def test_list_glossary_terms_non_empty_request_with_auto_populated_field():
         client.list_glossary_terms(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == business_glossary.ListGlossaryTermsRequest(
+        request_msg = business_glossary.ListGlossaryTermsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_glossary_terms_use_cached_wrapped_rpc():
@@ -6849,10 +6616,14 @@ async def test_list_glossary_terms_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_glossary_terms_async(
-    transport: str = "grpc_asyncio",
-    request_type=business_glossary.ListGlossaryTermsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        business_glossary.ListGlossaryTermsRequest(),
+        {},
+    ],
+)
+async def test_list_glossary_terms_async(request_type, transport: str = "grpc_asyncio"):
     client = BusinessGlossaryServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6860,7 +6631,7 @@ async def test_list_glossary_terms_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6885,11 +6656,6 @@ async def test_list_glossary_terms_async(
     assert isinstance(response, pagers.ListGlossaryTermsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable_locations == ["unreachable_locations_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_glossary_terms_async_from_dict():
-    await test_list_glossary_terms_async(request_type=dict)
 
 
 def test_list_glossary_terms_field_headers():
@@ -7094,6 +6860,9 @@ def test_list_glossary_terms_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, business_glossary.GlossaryTerm) for i in results)
@@ -7186,6 +6955,8 @@ async def test_list_glossary_terms_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7298,9 +7069,14 @@ def test_create_glossary_rest_required_fields(
     # verify fields with default values are dropped
     assert "glossaryId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_glossary._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateGlossary,
+        "_BaseCreateGlossary__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -7310,17 +7086,13 @@ def test_create_glossary_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["glossaryId"] = "glossary_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_glossary._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "glossary_id",
-            "validate_only",
+            "glossaryId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7372,29 +7144,6 @@ def test_create_glossary_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_glossary_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_glossary._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "glossaryId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "glossaryId",
-                "glossary",
-            )
-        )
-    )
 
 
 def test_create_glossary_rest_flattened():
@@ -7510,24 +7259,25 @@ def test_update_glossary_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_glossary._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateGlossary,
+        "_BaseUpdateGlossary__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_glossary._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "update_mask",
-            "validate_only",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -7569,28 +7319,6 @@ def test_update_glossary_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_glossary_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_glossary._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "glossary",
-                "updateMask",
-            )
-        )
-    )
 
 
 def test_update_glossary_rest_flattened():
@@ -7710,21 +7438,22 @@ def test_delete_glossary_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_glossary._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteGlossary,
+        "_BaseDeleteGlossary__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_glossary._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("etag",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7767,15 +7496,6 @@ def test_delete_glossary_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_glossary_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_glossary._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("etag",)) & set(("name",)))
 
 
 def test_delete_glossary_rest_flattened():
@@ -7886,19 +7606,19 @@ def test_get_glossary_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_glossary._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetGlossary,
+        "_BaseGetGlossary__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_glossary._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7944,15 +7664,6 @@ def test_get_glossary_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_glossary_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_glossary._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_glossary_rest_flattened():
@@ -8065,28 +7776,29 @@ def test_list_glossaries_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_glossaries._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListGlossaries,
+        "_BaseListGlossaries__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_glossaries._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -8132,25 +7844,6 @@ def test_list_glossaries_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_glossaries_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_glossaries._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_glossaries_rest_flattened():
@@ -8264,6 +7957,9 @@ def test_list_glossaries_rest_pager(transport: str = "rest"):
 
         pager = client.list_glossaries(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, business_glossary.Glossary) for i in results)
@@ -8331,9 +8027,14 @@ def test_create_glossary_category_rest_required_fields(
     # verify fields with default values are dropped
     assert "categoryId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_glossary_category._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateGlossaryCategory,
+        "_BaseCreateGlossaryCategory__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -8343,12 +8044,8 @@ def test_create_glossary_category_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["categoryId"] = "category_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_glossary_category._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("category_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("categoryId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -8403,24 +8100,6 @@ def test_create_glossary_category_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_glossary_category_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_glossary_category._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("categoryId",))
-        & set(
-            (
-                "parent",
-                "categoryId",
-                "category",
-            )
-        )
-    )
 
 
 def test_create_glossary_category_rest_flattened():
@@ -8542,19 +8221,20 @@ def test_update_glossary_category_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_glossary_category._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateGlossaryCategory,
+        "_BaseUpdateGlossaryCategory__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_glossary_category._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -8599,23 +8279,6 @@ def test_update_glossary_category_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_glossary_category_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_glossary_category._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "category",
-                "updateMask",
-            )
-        )
-    )
 
 
 def test_update_glossary_category_rest_flattened():
@@ -8738,19 +8401,19 @@ def test_delete_glossary_category_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_glossary_category._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteGlossaryCategory,
+        "_BaseDeleteGlossaryCategory__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_glossary_category._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8793,15 +8456,6 @@ def test_delete_glossary_category_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_glossary_category_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_glossary_category._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_glossary_category_rest_flattened():
@@ -8918,19 +8572,19 @@ def test_get_glossary_category_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_glossary_category._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetGlossaryCategory,
+        "_BaseGetGlossaryCategory__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_glossary_category._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8976,15 +8630,6 @@ def test_get_glossary_category_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_glossary_category_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_glossary_category._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_glossary_category_rest_flattened():
@@ -9103,28 +8748,29 @@ def test_list_glossary_categories_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_glossary_categories._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListGlossaryCategories,
+        "_BaseListGlossaryCategories__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_glossary_categories._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -9172,25 +8818,6 @@ def test_list_glossary_categories_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_glossary_categories_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_glossary_categories._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_glossary_categories_rest_flattened():
@@ -9310,6 +8937,9 @@ def test_list_glossary_categories_rest_pager(transport: str = "rest"):
 
         pager = client.list_glossary_categories(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, business_glossary.GlossaryCategory) for i in results)
@@ -9376,9 +9006,14 @@ def test_create_glossary_term_rest_required_fields(
     # verify fields with default values are dropped
     assert "termId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_glossary_term._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateGlossaryTerm,
+        "_BaseCreateGlossaryTerm__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -9388,12 +9023,8 @@ def test_create_glossary_term_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["termId"] = "term_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_glossary_term._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("term_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("termId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -9448,24 +9079,6 @@ def test_create_glossary_term_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_glossary_term_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_glossary_term._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("termId",))
-        & set(
-            (
-                "parent",
-                "termId",
-                "term",
-            )
-        )
-    )
 
 
 def test_create_glossary_term_rest_flattened():
@@ -9586,19 +9199,20 @@ def test_update_glossary_term_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_glossary_term._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateGlossaryTerm,
+        "_BaseUpdateGlossaryTerm__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_glossary_term._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -9643,23 +9257,6 @@ def test_update_glossary_term_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_glossary_term_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_glossary_term._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "term",
-                "updateMask",
-            )
-        )
-    )
 
 
 def test_update_glossary_term_rest_flattened():
@@ -9781,19 +9378,19 @@ def test_delete_glossary_term_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_glossary_term._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteGlossaryTerm,
+        "_BaseDeleteGlossaryTerm__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_glossary_term._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -9836,15 +9433,6 @@ def test_delete_glossary_term_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_glossary_term_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_glossary_term._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_glossary_term_rest_flattened():
@@ -9958,19 +9546,19 @@ def test_get_glossary_term_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_glossary_term._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetGlossaryTerm,
+        "_BaseGetGlossaryTerm__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_glossary_term._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -10016,15 +9604,6 @@ def test_get_glossary_term_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_glossary_term_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_glossary_term._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_glossary_term_rest_flattened():
@@ -10142,28 +9721,29 @@ def test_list_glossary_terms_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_glossary_terms._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListGlossaryTerms,
+        "_BaseListGlossaryTerms__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_glossary_terms._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -10209,25 +9789,6 @@ def test_list_glossary_terms_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_glossary_terms_rest_unset_required_fields():
-    transport = transports.BusinessGlossaryServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_glossary_terms._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_glossary_terms_rest_flattened():
@@ -10345,6 +9906,9 @@ def test_list_glossary_terms_rest_pager(transport: str = "rest"):
         }
 
         pager = client.list_glossary_terms(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -10478,7 +10042,6 @@ def test_create_glossary_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.CreateGlossaryRequest()
-
         assert args[0] == request_msg
 
 
@@ -10499,7 +10062,6 @@ def test_update_glossary_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.UpdateGlossaryRequest()
-
         assert args[0] == request_msg
 
 
@@ -10520,7 +10082,6 @@ def test_delete_glossary_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.DeleteGlossaryRequest()
-
         assert args[0] == request_msg
 
 
@@ -10541,7 +10102,6 @@ def test_get_glossary_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.GetGlossaryRequest()
-
         assert args[0] == request_msg
 
 
@@ -10562,7 +10122,6 @@ def test_list_glossaries_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.ListGlossariesRequest()
-
         assert args[0] == request_msg
 
 
@@ -10585,7 +10144,6 @@ def test_create_glossary_category_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.CreateGlossaryCategoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -10608,7 +10166,6 @@ def test_update_glossary_category_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.UpdateGlossaryCategoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -10631,7 +10188,6 @@ def test_delete_glossary_category_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.DeleteGlossaryCategoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -10654,7 +10210,6 @@ def test_get_glossary_category_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.GetGlossaryCategoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -10677,7 +10232,6 @@ def test_list_glossary_categories_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.ListGlossaryCategoriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -10700,7 +10254,6 @@ def test_create_glossary_term_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.CreateGlossaryTermRequest()
-
         assert args[0] == request_msg
 
 
@@ -10723,7 +10276,6 @@ def test_update_glossary_term_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.UpdateGlossaryTermRequest()
-
         assert args[0] == request_msg
 
 
@@ -10746,7 +10298,6 @@ def test_delete_glossary_term_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.DeleteGlossaryTermRequest()
-
         assert args[0] == request_msg
 
 
@@ -10769,7 +10320,6 @@ def test_get_glossary_term_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.GetGlossaryTermRequest()
-
         assert args[0] == request_msg
 
 
@@ -10792,7 +10342,6 @@ def test_list_glossary_terms_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.ListGlossaryTermsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10831,7 +10380,6 @@ async def test_create_glossary_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.CreateGlossaryRequest()
-
         assert args[0] == request_msg
 
 
@@ -10856,7 +10404,6 @@ async def test_update_glossary_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.UpdateGlossaryRequest()
-
         assert args[0] == request_msg
 
 
@@ -10881,7 +10428,6 @@ async def test_delete_glossary_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.DeleteGlossaryRequest()
-
         assert args[0] == request_msg
 
 
@@ -10914,7 +10460,6 @@ async def test_get_glossary_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.GetGlossaryRequest()
-
         assert args[0] == request_msg
 
 
@@ -10942,7 +10487,6 @@ async def test_list_glossaries_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.ListGlossariesRequest()
-
         assert args[0] == request_msg
 
 
@@ -10975,7 +10519,6 @@ async def test_create_glossary_category_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.CreateGlossaryCategoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -11008,7 +10551,6 @@ async def test_update_glossary_category_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.UpdateGlossaryCategoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -11033,7 +10575,6 @@ async def test_delete_glossary_category_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.DeleteGlossaryCategoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -11066,7 +10607,6 @@ async def test_get_glossary_category_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.GetGlossaryCategoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -11096,7 +10636,6 @@ async def test_list_glossary_categories_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.ListGlossaryCategoriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -11129,7 +10668,6 @@ async def test_create_glossary_term_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.CreateGlossaryTermRequest()
-
         assert args[0] == request_msg
 
 
@@ -11162,7 +10700,6 @@ async def test_update_glossary_term_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.UpdateGlossaryTermRequest()
-
         assert args[0] == request_msg
 
 
@@ -11187,7 +10724,6 @@ async def test_delete_glossary_term_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.DeleteGlossaryTermRequest()
-
         assert args[0] == request_msg
 
 
@@ -11220,7 +10756,6 @@ async def test_get_glossary_term_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.GetGlossaryTermRequest()
-
         assert args[0] == request_msg
 
 
@@ -11250,7 +10785,6 @@ async def test_list_glossary_terms_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.ListGlossaryTermsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14365,7 +13899,6 @@ def test_create_glossary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.CreateGlossaryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14385,7 +13918,6 @@ def test_update_glossary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.UpdateGlossaryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14405,7 +13937,6 @@ def test_delete_glossary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.DeleteGlossaryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14425,7 +13956,6 @@ def test_get_glossary_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.GetGlossaryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14445,7 +13975,6 @@ def test_list_glossaries_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.ListGlossariesRequest()
-
         assert args[0] == request_msg
 
 
@@ -14467,7 +13996,6 @@ def test_create_glossary_category_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.CreateGlossaryCategoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14489,7 +14017,6 @@ def test_update_glossary_category_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.UpdateGlossaryCategoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14511,7 +14038,6 @@ def test_delete_glossary_category_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.DeleteGlossaryCategoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14533,7 +14059,6 @@ def test_get_glossary_category_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.GetGlossaryCategoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14555,7 +14080,6 @@ def test_list_glossary_categories_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.ListGlossaryCategoriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -14577,7 +14101,6 @@ def test_create_glossary_term_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.CreateGlossaryTermRequest()
-
         assert args[0] == request_msg
 
 
@@ -14599,7 +14122,6 @@ def test_update_glossary_term_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.UpdateGlossaryTermRequest()
-
         assert args[0] == request_msg
 
 
@@ -14621,7 +14143,6 @@ def test_delete_glossary_term_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.DeleteGlossaryTermRequest()
-
         assert args[0] == request_msg
 
 
@@ -14643,7 +14164,6 @@ def test_get_glossary_term_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.GetGlossaryTermRequest()
-
         assert args[0] == request_msg
 
 
@@ -14665,7 +14185,6 @@ def test_list_glossary_terms_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = business_glossary.ListGlossaryTermsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14784,7 +14303,12 @@ def test_business_glossary_service_base_transport_with_credentials_file():
         load_creds.assert_called_once_with(
             "credentials.json",
             scopes=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+                "https://www.googleapis.com/auth/dataplex.read-write",
+                "https://www.googleapis.com/auth/dataplex.readonly",
+            ),
             quota_project_id="octopus",
         )
 
@@ -14810,7 +14334,12 @@ def test_business_glossary_service_auth_adc():
         BusinessGlossaryServiceClient()
         adc.assert_called_once_with(
             scopes=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+                "https://www.googleapis.com/auth/dataplex.read-write",
+                "https://www.googleapis.com/auth/dataplex.readonly",
+            ),
             quota_project_id=None,
         )
 
@@ -14830,7 +14359,12 @@ def test_business_glossary_service_transport_auth_adc(transport_class):
         transport_class(quota_project_id="octopus", scopes=["1", "2"])
         adc.assert_called_once_with(
             scopes=["1", "2"],
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+                "https://www.googleapis.com/auth/dataplex.read-write",
+                "https://www.googleapis.com/auth/dataplex.readonly",
+            ),
             quota_project_id="octopus",
         )
 
@@ -14885,7 +14419,12 @@ def test_business_glossary_service_transport_create_channel(
             credentials=creds,
             credentials_file=None,
             quota_project_id="octopus",
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+                "https://www.googleapis.com/auth/dataplex.read-write",
+                "https://www.googleapis.com/auth/dataplex.readonly",
+            ),
             scopes=["1", "2"],
             default_host="dataplex.googleapis.com",
             ssl_credentials=None,

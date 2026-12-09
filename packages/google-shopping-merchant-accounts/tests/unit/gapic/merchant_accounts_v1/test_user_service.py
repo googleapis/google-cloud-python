@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -69,6 +70,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -109,188 +122,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert UserServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        UserServiceClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        UserServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        UserServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        UserServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert UserServiceClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        UserServiceClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert UserServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert UserServiceClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert UserServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                UserServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert UserServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert UserServiceClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert UserServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert UserServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            UserServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert UserServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert UserServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert UserServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert UserServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert UserServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert UserServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert UserServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert UserServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert UserServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert UserServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                UserServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert UserServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert UserServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -324,97 +168,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    UserServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(UserServiceClient),
-)
-@mock.patch.object(
-    UserServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(UserServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = UserServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = UserServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = UserServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        UserServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        UserServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == UserServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        UserServiceClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        UserServiceClient._get_api_endpoint(None, None, default_universe, "always")
-        == UserServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        UserServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == UserServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        UserServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        UserServiceClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        UserServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        UserServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        UserServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        UserServiceClient._get_universe_domain(None, None)
-        == UserServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        UserServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -914,11 +667,19 @@ def test_user_service_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -961,11 +722,19 @@ def test_user_service_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1274,8 +1043,8 @@ def test_user_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        user.GetUserRequest,
-        dict,
+        user.GetUserRequest(),
+        {},
     ],
 )
 def test_get_user(request_type, transport: str = "grpc"):
@@ -1286,7 +1055,7 @@ def test_get_user(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_user), "__call__") as call:
@@ -1334,9 +1103,10 @@ def test_get_user_non_empty_request_with_auto_populated_field():
         client.get_user(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == user.GetUserRequest(
+        request_msg = user.GetUserRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_user_use_cached_wrapped_rpc():
@@ -1415,9 +1185,14 @@ async def test_get_user_async_use_cached_wrapped_rpc(transport: str = "grpc_asyn
 
 
 @pytest.mark.asyncio
-async def test_get_user_async(
-    transport: str = "grpc_asyncio", request_type=user.GetUserRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        user.GetUserRequest(),
+        {},
+    ],
+)
+async def test_get_user_async(request_type, transport: str = "grpc_asyncio"):
     client = UserServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1425,7 +1200,7 @@ async def test_get_user_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_user), "__call__") as call:
@@ -1450,11 +1225,6 @@ async def test_get_user_async(
     assert response.name == "name_value"
     assert response.state == user.User.State.PENDING
     assert response.access_rights == [accessright.AccessRight.STANDARD]
-
-
-@pytest.mark.asyncio
-async def test_get_user_async_from_dict():
-    await test_get_user_async(request_type=dict)
 
 
 def test_get_user_field_headers():
@@ -1599,8 +1369,8 @@ async def test_get_user_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gsma_user.CreateUserRequest,
-        dict,
+        gsma_user.CreateUserRequest(),
+        {},
     ],
 )
 def test_create_user(request_type, transport: str = "grpc"):
@@ -1611,7 +1381,7 @@ def test_create_user(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_user), "__call__") as call:
@@ -1660,10 +1430,11 @@ def test_create_user_non_empty_request_with_auto_populated_field():
         client.create_user(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gsma_user.CreateUserRequest(
+        request_msg = gsma_user.CreateUserRequest(
             parent="parent_value",
             user_id="user_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_user_use_cached_wrapped_rpc():
@@ -1744,9 +1515,14 @@ async def test_create_user_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_user_async(
-    transport: str = "grpc_asyncio", request_type=gsma_user.CreateUserRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsma_user.CreateUserRequest(),
+        {},
+    ],
+)
+async def test_create_user_async(request_type, transport: str = "grpc_asyncio"):
     client = UserServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1754,7 +1530,7 @@ async def test_create_user_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_user), "__call__") as call:
@@ -1779,11 +1555,6 @@ async def test_create_user_async(
     assert response.name == "name_value"
     assert response.state == gsma_user.User.State.PENDING
     assert response.access_rights == [accessright.AccessRight.STANDARD]
-
-
-@pytest.mark.asyncio
-async def test_create_user_async_from_dict():
-    await test_create_user_async(request_type=dict)
 
 
 def test_create_user_field_headers():
@@ -1948,8 +1719,8 @@ async def test_create_user_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        user.DeleteUserRequest,
-        dict,
+        user.DeleteUserRequest(),
+        {},
     ],
 )
 def test_delete_user(request_type, transport: str = "grpc"):
@@ -1960,7 +1731,7 @@ def test_delete_user(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_user), "__call__") as call:
@@ -2001,9 +1772,10 @@ def test_delete_user_non_empty_request_with_auto_populated_field():
         client.delete_user(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == user.DeleteUserRequest(
+        request_msg = user.DeleteUserRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_user_use_cached_wrapped_rpc():
@@ -2084,9 +1856,14 @@ async def test_delete_user_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_user_async(
-    transport: str = "grpc_asyncio", request_type=user.DeleteUserRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        user.DeleteUserRequest(),
+        {},
+    ],
+)
+async def test_delete_user_async(request_type, transport: str = "grpc_asyncio"):
     client = UserServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2094,7 +1871,7 @@ async def test_delete_user_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_user), "__call__") as call:
@@ -2110,11 +1887,6 @@ async def test_delete_user_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_user_async_from_dict():
-    await test_delete_user_async(request_type=dict)
 
 
 def test_delete_user_field_headers():
@@ -2259,8 +2031,8 @@ async def test_delete_user_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gsma_user.UpdateUserRequest,
-        dict,
+        gsma_user.UpdateUserRequest(),
+        {},
     ],
 )
 def test_update_user(request_type, transport: str = "grpc"):
@@ -2271,7 +2043,7 @@ def test_update_user(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_user), "__call__") as call:
@@ -2317,7 +2089,8 @@ def test_update_user_non_empty_request_with_auto_populated_field():
         client.update_user(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gsma_user.UpdateUserRequest()
+        request_msg = gsma_user.UpdateUserRequest()
+        assert args[0] == request_msg
 
 
 def test_update_user_use_cached_wrapped_rpc():
@@ -2398,9 +2171,14 @@ async def test_update_user_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_user_async(
-    transport: str = "grpc_asyncio", request_type=gsma_user.UpdateUserRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsma_user.UpdateUserRequest(),
+        {},
+    ],
+)
+async def test_update_user_async(request_type, transport: str = "grpc_asyncio"):
     client = UserServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2408,7 +2186,7 @@ async def test_update_user_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_user), "__call__") as call:
@@ -2433,11 +2211,6 @@ async def test_update_user_async(
     assert response.name == "name_value"
     assert response.state == gsma_user.User.State.PENDING
     assert response.access_rights == [accessright.AccessRight.STANDARD]
-
-
-@pytest.mark.asyncio
-async def test_update_user_async_from_dict():
-    await test_update_user_async(request_type=dict)
 
 
 def test_update_user_field_headers():
@@ -2592,8 +2365,8 @@ async def test_update_user_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        user.ListUsersRequest,
-        dict,
+        user.ListUsersRequest(),
+        {},
     ],
 )
 def test_list_users(request_type, transport: str = "grpc"):
@@ -2604,7 +2377,7 @@ def test_list_users(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_users), "__call__") as call:
@@ -2649,10 +2422,11 @@ def test_list_users_non_empty_request_with_auto_populated_field():
         client.list_users(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == user.ListUsersRequest(
+        request_msg = user.ListUsersRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_users_use_cached_wrapped_rpc():
@@ -2731,9 +2505,14 @@ async def test_list_users_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_list_users_async(
-    transport: str = "grpc_asyncio", request_type=user.ListUsersRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        user.ListUsersRequest(),
+        {},
+    ],
+)
+async def test_list_users_async(request_type, transport: str = "grpc_asyncio"):
     client = UserServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2741,7 +2520,7 @@ async def test_list_users_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_users), "__call__") as call:
@@ -2762,11 +2541,6 @@ async def test_list_users_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListUsersAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_users_async_from_dict():
-    await test_list_users_async(request_type=dict)
 
 
 def test_list_users_field_headers():
@@ -2961,6 +2735,9 @@ def test_list_users_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, user.User) for i in results)
@@ -3049,6 +2826,8 @@ async def test_list_users_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3105,8 +2884,8 @@ async def test_list_users_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        user.VerifySelfRequest,
-        dict,
+        user.VerifySelfRequest(),
+        {},
     ],
 )
 def test_verify_self(request_type, transport: str = "grpc"):
@@ -3117,7 +2896,7 @@ def test_verify_self(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.verify_self), "__call__") as call:
@@ -3165,9 +2944,10 @@ def test_verify_self_non_empty_request_with_auto_populated_field():
         client.verify_self(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == user.VerifySelfRequest(
+        request_msg = user.VerifySelfRequest(
             account="account_value",
         )
+        assert args[0] == request_msg
 
 
 def test_verify_self_use_cached_wrapped_rpc():
@@ -3248,9 +3028,14 @@ async def test_verify_self_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_verify_self_async(
-    transport: str = "grpc_asyncio", request_type=user.VerifySelfRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        user.VerifySelfRequest(),
+        {},
+    ],
+)
+async def test_verify_self_async(request_type, transport: str = "grpc_asyncio"):
     client = UserServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3258,7 +3043,7 @@ async def test_verify_self_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.verify_self), "__call__") as call:
@@ -3283,11 +3068,6 @@ async def test_verify_self_async(
     assert response.name == "name_value"
     assert response.state == user.User.State.PENDING
     assert response.access_rights == [accessright.AccessRight.STANDARD]
-
-
-@pytest.mark.asyncio
-async def test_verify_self_async_from_dict():
-    await test_verify_self_async(request_type=dict)
 
 
 def test_verify_self_field_headers():
@@ -3478,19 +3258,19 @@ def test_get_user_rest_required_fields(request_type=user.GetUserRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_user._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetUser,
+        "_BaseGetUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_user._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -3536,15 +3316,6 @@ def test_get_user_rest_required_fields(request_type=user.GetUserRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_user_rest_unset_required_fields():
-    transport = transports.UserServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_user._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_user_rest_flattened():
@@ -3654,9 +3425,14 @@ def test_create_user_rest_required_fields(request_type=gsma_user.CreateUserReque
     # verify fields with default values are dropped
     assert "userId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_user._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateUser,
+        "_BaseCreateUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -3666,12 +3442,8 @@ def test_create_user_rest_required_fields(request_type=gsma_user.CreateUserReque
     jsonified_request["parent"] = "parent_value"
     jsonified_request["userId"] = "user_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_user._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("user_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("userId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -3726,23 +3498,6 @@ def test_create_user_rest_required_fields(request_type=gsma_user.CreateUserReque
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_user_rest_unset_required_fields():
-    transport = transports.UserServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_user._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("userId",))
-        & set(
-            (
-                "parent",
-                "userId",
-            )
-        )
-    )
 
 
 def test_create_user_rest_flattened():
@@ -3854,19 +3609,19 @@ def test_delete_user_rest_required_fields(request_type=user.DeleteUserRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_user._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteUser,
+        "_BaseDeleteUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_user._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -3909,15 +3664,6 @@ def test_delete_user_rest_required_fields(request_type=user.DeleteUserRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_user_rest_unset_required_fields():
-    transport = transports.UserServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_user._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_user_rest_flattened():
@@ -4022,19 +3768,20 @@ def test_update_user_rest_required_fields(request_type=gsma_user.UpdateUserReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_user._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateUser,
+        "_BaseUpdateUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_user._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -4079,15 +3826,6 @@ def test_update_user_rest_required_fields(request_type=gsma_user.UpdateUserReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_user_rest_unset_required_fields():
-    transport = transports.UserServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_user._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("user",)))
 
 
 def test_update_user_rest_flattened():
@@ -4198,26 +3936,27 @@ def test_list_users_rest_required_fields(request_type=user.ListUsersRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_users._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListUsers,
+        "_BaseListUsers__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_users._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -4263,23 +4002,6 @@ def test_list_users_rest_required_fields(request_type=user.ListUsersRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_users_rest_unset_required_fields():
-    transport = transports.UserServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_users._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_users_rest_flattened():
@@ -4390,6 +4112,9 @@ def test_list_users_rest_pager(transport: str = "rest"):
 
         pager = client.list_users(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, user.User) for i in results)
@@ -4448,19 +4173,19 @@ def test_verify_self_rest_required_fields(request_type=user.VerifySelfRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).verify_self._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseVerifySelf,
+        "_BaseVerifySelf__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["account"] = "account_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).verify_self._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "account" in jsonified_request
@@ -4507,15 +4232,6 @@ def test_verify_self_rest_required_fields(request_type=user.VerifySelfRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_verify_self_rest_unset_required_fields():
-    transport = transports.UserServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.verify_self._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("account",)))
 
 
 def test_verify_self_rest_flattened():
@@ -4699,7 +4415,6 @@ def test_get_user_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = user.GetUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -4720,7 +4435,6 @@ def test_create_user_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsma_user.CreateUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -4741,7 +4455,6 @@ def test_delete_user_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = user.DeleteUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -4762,7 +4475,6 @@ def test_update_user_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsma_user.UpdateUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -4783,7 +4495,6 @@ def test_list_users_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = user.ListUsersRequest()
-
         assert args[0] == request_msg
 
 
@@ -4804,7 +4515,6 @@ def test_verify_self_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = user.VerifySelfRequest()
-
         assert args[0] == request_msg
 
 
@@ -4847,7 +4557,6 @@ async def test_get_user_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = user.GetUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -4876,7 +4585,6 @@ async def test_create_user_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsma_user.CreateUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -4899,7 +4607,6 @@ async def test_delete_user_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = user.DeleteUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -4928,7 +4635,6 @@ async def test_update_user_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsma_user.UpdateUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -4955,7 +4661,6 @@ async def test_list_users_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = user.ListUsersRequest()
-
         assert args[0] == request_msg
 
 
@@ -4984,7 +4689,6 @@ async def test_verify_self_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = user.VerifySelfRequest()
-
         assert args[0] == request_msg
 
 
@@ -5908,7 +5612,6 @@ def test_get_user_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = user.GetUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -5928,7 +5631,6 @@ def test_create_user_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsma_user.CreateUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -5948,7 +5650,6 @@ def test_delete_user_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = user.DeleteUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -5968,7 +5669,6 @@ def test_update_user_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsma_user.UpdateUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -5988,7 +5688,6 @@ def test_list_users_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = user.ListUsersRequest()
-
         assert args[0] == request_msg
 
 
@@ -6008,7 +5707,6 @@ def test_verify_self_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = user.VerifySelfRequest()
-
         assert args[0] == request_msg
 
 

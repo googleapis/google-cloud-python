@@ -20,6 +20,7 @@ from unittest.mock import AsyncMock
 import google_crc32c
 import pytest
 from google.api_core import exceptions
+from google.rpc import error_details_pb2, status_pb2
 
 from google.cloud import _storage_v2
 from google.cloud.storage.asyncio import async_read_object_stream
@@ -60,6 +61,7 @@ class TestAsyncMultiRangeDownloader:
         mock_stream.generation_number = _TEST_GENERATION_NUMBER
         mock_stream.persisted_size = _TEST_OBJECT_SIZE
         mock_stream.read_handle = _TEST_READ_HANDLE
+        mock_stream.object_metadata = mock.Mock()
 
         mrd = await AsyncMultiRangeDownloader.create_mrd(
             mock_client, bucket_name, object_name, generation, read_handle
@@ -93,6 +95,7 @@ class TestAsyncMultiRangeDownloader:
         assert mrd.read_handle == _TEST_READ_HANDLE
         assert mrd.persisted_size == _TEST_OBJECT_SIZE
         assert mrd.is_stream_open
+        assert mrd.object_metadata == mrd.read_obj_str.object_metadata
         assert mrd._open_retries == 0
 
     @mock.patch(
@@ -275,6 +278,7 @@ class TestAsyncMultiRangeDownloader:
 
         # Assert
         assert not mrd.is_stream_open
+        assert mrd.object_metadata is None
 
     @pytest.mark.asyncio
     async def test_close_mrd_not_opened_should_throw_error(self):
@@ -308,12 +312,16 @@ class TestAsyncMultiRangeDownloader:
         assert not mrd.is_stream_open
 
     @mock.patch("google.cloud.storage.asyncio._utils.google_crc32c")
-    def test_init_raises_if_crc32c_c_extension_is_missing(self, mock_google_crc32c):
+    @pytest.mark.asyncio
+    async def test_download_ranges_raises_if_crc32c_c_extension_is_missing(
+        self, mock_google_crc32c
+    ):
         mock_google_crc32c.implementation = "python"
         mock_client = mock.MagicMock()
+        mrd = AsyncMultiRangeDownloader(mock_client, "bucket", "object")
 
         with pytest.raises(exceptions.FailedPrecondition) as exc_info:
-            AsyncMultiRangeDownloader(mock_client, "bucket", "object")
+            await mrd.download_ranges([(0, 10, BytesIO())])
 
         assert "The google-crc32c package is not installed with C support" in str(
             exc_info.value
@@ -499,6 +507,48 @@ class TestAsyncMultiRangeDownloader:
         on_error(ValueError("test"))
         assert mrd._open_retries == 1
 
+    @mock.patch("google.cloud.storage.asyncio.async_multi_range_downloader.AsyncRetry")
+    @mock.patch(
+        "google.cloud.storage.asyncio.async_multi_range_downloader._AsyncReadObjectStream"
+    )
+    @pytest.mark.asyncio
+    async def test_open_uses_redirect_aware_retry_predicate(
+        self, mock_cls_async_read_object_stream, mock_async_retry
+    ):
+        mock_policy = mock.MagicMock()
+        mock_policy.side_effect = lambda f: f
+        mock_async_retry.return_value = mock_policy
+
+        mock_client = mock.MagicMock()
+        mock_client.grpc_client = mock.AsyncMock()
+        mock_stream = mock_cls_async_read_object_stream.return_value
+        mock_stream.open = AsyncMock()
+
+        mrd = AsyncMultiRangeDownloader(
+            mock_client, _TEST_BUCKET_NAME, _TEST_OBJECT_NAME
+        )
+        await mrd.open()
+
+        predicate = mock_async_retry.call_args.kwargs["predicate"]
+        redirect = _storage_v2.BidiReadObjectRedirectedError(
+            routing_token="redirect-token"
+        )
+        status = status_pb2.Status()
+        detail = status.details.add()
+        detail.type_url = (
+            "type.googleapis.com/google.storage.v2.BidiReadObjectRedirectedError"
+        )
+        detail.value = _storage_v2.BidiReadObjectRedirectedError.serialize(redirect)
+        grpc_error = mock.MagicMock()
+        grpc_error.trailing_metadata.return_value = [
+            ("grpc-status-details-bin", status.SerializeToString())
+        ]
+
+        assert predicate(exceptions.ServiceUnavailable("unavailable")) is True
+        assert predicate(exceptions.Aborted("redirect", errors=[grpc_error])) is True
+        assert predicate(exceptions.Aborted("bare aborted")) is False
+        assert predicate(ConnectionResetError("connection reset")) is False
+
     @mock.patch("google.cloud.storage.asyncio.async_multi_range_downloader.logger")
     @pytest.mark.asyncio
     async def test_on_open_error_logs_warning(self, mock_logger):
@@ -579,3 +629,239 @@ class TestAsyncMultiRangeDownloader:
 
         # Assert
         mock_logger.info.assert_any_call("Resuming download (attempt 2) for 1 ranges.")
+
+    @mock.patch(
+        "google.cloud.storage.asyncio.async_multi_range_downloader._AsyncReadObjectStream"
+    )
+    @pytest.mark.asyncio
+    async def test_open_populates_checksum_properties(
+        self, mock_cls_async_read_object_stream
+    ):
+        # Arrange
+        mock_client = mock.MagicMock()
+        mock_client.grpc_client = mock.AsyncMock()
+        mock_stream = mock_cls_async_read_object_stream.return_value
+        mock_stream.open = AsyncMock()
+        mock_stream.generation_number = 123
+        mock_stream.persisted_size = 100
+        mock_stream.read_handle = b"h"
+        mock_stream.is_finalized = True
+        mock_stream.full_obj_server_crc32c = 999
+
+        mrd = AsyncMultiRangeDownloader(mock_client, "bucket", "object")
+        assert mrd.is_finalized is False
+        assert mrd.full_obj_server_crc32c is None
+
+        # Act
+        await mrd.open()
+
+        # Assert
+        assert mrd.is_finalized is True
+        assert mrd.full_obj_server_crc32c == 999
+
+    @mock.patch(
+        "google.cloud.storage.asyncio.async_multi_range_downloader._ReadResumptionStrategy"
+    )
+    @mock.patch(
+        "google.cloud.storage.asyncio.async_multi_range_downloader._BidiStreamRetryManager"
+    )
+    @mock.patch(
+        "google.cloud.storage.asyncio.async_multi_range_downloader._AsyncReadObjectStream"
+    )
+    @pytest.mark.asyncio
+    async def test_download_ranges_configures_full_object_read_state(
+        self,
+        mock_cls_async_read_object_stream,
+        mock_retry_manager_cls,
+        mock_strategy_cls,
+    ):
+        # Arrange
+        mock_client = mock.MagicMock()
+        mock_client.grpc_client = mock.AsyncMock()
+        mock_stream = mock_cls_async_read_object_stream.return_value
+        mock_stream.open = AsyncMock()
+        mock_stream.persisted_size = 100
+        mock_stream.is_finalized = True
+        mock_stream.full_obj_server_crc32c = 999
+
+        mrd = await AsyncMultiRangeDownloader.create_mrd(mock_client, "b", "o")
+
+        mock_retry_manager = mock_retry_manager_cls.return_value
+        mock_retry_manager.execute = AsyncMock()
+
+        # Act
+        # Implicit full read (0, 0) and explicit full read (0, persisted_size=100)
+        ranges = [(0, 0, BytesIO()), (0, 100, BytesIO()), (10, 20, BytesIO())]
+        await mrd.download_ranges(ranges, enable_checksum=True)
+
+        # Assert
+        mock_retry_manager.execute.assert_called_once()
+        initial_state = mock_retry_manager.execute.call_args[0][0]
+
+        download_states = initial_state["download_states"]
+        assert len(download_states) == 3
+
+        states_list = list(download_states.values())
+        # First state: (0, 0) -> is_full_object_read is True
+        assert states_list[0].is_full_object_read is True
+        assert states_list[0].rolling_checksum is not None
+
+        # Second state: (0, 100) -> is_full_object_read is True
+        assert states_list[1].is_full_object_read is True
+        assert states_list[1].rolling_checksum is not None
+
+        # Third state: (10, 20) -> is_full_object_read is False
+        assert states_list[2].is_full_object_read is False
+        assert states_list[2].rolling_checksum is None
+
+        # State values for enable_checksum and crc32c
+        assert initial_state["enable_checksum"] is True
+        assert initial_state["full_obj_server_crc32c"] == 999
+
+    @mock.patch(
+        "google.cloud.storage.asyncio.async_multi_range_downloader._ReadResumptionStrategy"
+    )
+    @mock.patch(
+        "google.cloud.storage.asyncio.async_multi_range_downloader._BidiStreamRetryManager"
+    )
+    @mock.patch(
+        "google.cloud.storage.asyncio.async_multi_range_downloader._AsyncReadObjectStream"
+    )
+    @pytest.mark.asyncio
+    async def test_download_ranges_closes_on_datacorruption(
+        self,
+        mock_cls_async_read_object_stream,
+        mock_retry_manager_cls,
+        mock_strategy_cls,
+    ):
+        # Arrange
+        mock_client = mock.MagicMock()
+        mock_client.grpc_client = mock.AsyncMock()
+        mock_stream = mock_cls_async_read_object_stream.return_value
+        mock_stream.open = AsyncMock()
+
+        mrd = await AsyncMultiRangeDownloader.create_mrd(mock_client, "b", "o")
+        mrd.close = AsyncMock()
+
+        mock_retry_manager = mock_retry_manager_cls.return_value
+        mock_retry_manager.execute = AsyncMock(
+            side_effect=DataCorruption(None, "corrupted")
+        )
+
+        # Act & Assert
+        with pytest.raises(DataCorruption):
+            await mrd.download_ranges([(0, 0, BytesIO())])
+
+        mrd.close.assert_called_once()
+
+    @mock.patch(
+        "google.cloud.storage.asyncio.async_multi_range_downloader.generate_random_56_bit_integer"
+    )
+    @mock.patch(
+        "google.cloud.storage.asyncio.async_multi_range_downloader._AsyncReadObjectStream"
+    )
+    @pytest.mark.asyncio
+    async def test_download_ranges_retries_on_aborted_idle_stream_from_recv(
+        self, mock_cls_async_read_object_stream, mock_random_int
+    ):
+        mock_client = mock.MagicMock()
+        mock_client.grpc_client = mock.AsyncMock()
+
+        initial_stream = mock.MagicMock()
+        initial_stream.open = AsyncMock()
+        initial_stream.close = AsyncMock()
+        initial_stream.send = AsyncMock()
+        initial_stream.generation_number = _TEST_GENERATION_NUMBER
+        initial_stream.persisted_size = _TEST_OBJECT_SIZE
+        initial_stream.read_handle = _TEST_READ_HANDLE
+        initial_stream.is_finalized = True
+        initial_stream.full_obj_server_crc32c = None
+        initial_stream.is_stream_open = True
+
+        replacement_stream = mock.MagicMock()
+        replacement_stream.open = AsyncMock()
+        replacement_stream.close = AsyncMock()
+        replacement_stream.send = AsyncMock()
+        replacement_stream.generation_number = _TEST_GENERATION_NUMBER
+        replacement_stream.persisted_size = _TEST_OBJECT_SIZE
+        replacement_stream.read_handle = _TEST_READ_HANDLE
+        replacement_stream.is_finalized = True
+        replacement_stream.full_obj_server_crc32c = None
+        replacement_stream.is_stream_open = True
+
+        mock_cls_async_read_object_stream.side_effect = [
+            initial_stream,
+            replacement_stream,
+        ]
+
+        error_info = error_details_pb2.ErrorInfo(
+            reason="GRPC_REQUEST_TIMEOUT",
+            domain="storage.googleapis.com",
+        )
+        initial_stream.recv = AsyncMock(
+            side_effect=exceptions.Aborted(
+                "Idle stream has been closed.",
+                details=[error_info],
+                error_info=error_info,
+            )
+        )
+
+        response = _storage_v2.BidiReadObjectResponse(
+            object_data_ranges=[
+                _storage_v2.ObjectRangeData(
+                    checksummed_data=_storage_v2.ChecksummedData(
+                        content=b"data", crc32c=google_crc32c.value(b"data")
+                    ),
+                    range_end=True,
+                    read_range=_storage_v2.ReadRange(
+                        read_offset=0, read_length=4, read_id=123
+                    ),
+                )
+            ]
+        )
+        replacement_stream.recv = AsyncMock(side_effect=[response])
+        mock_random_int.return_value = 123
+
+        mrd = await AsyncMultiRangeDownloader.create_mrd(
+            mock_client,
+            _TEST_BUCKET_NAME,
+            _TEST_OBJECT_NAME,
+            _TEST_GENERATION_NUMBER,
+            _TEST_READ_HANDLE,
+        )
+
+        buffer = BytesIO()
+        await mrd.download_ranges([(0, 4, buffer)])
+
+        assert buffer.getvalue() == b"data"
+        assert mock_cls_async_read_object_stream.call_count == 2
+        initial_stream.close.assert_awaited_once()
+        replacement_stream.open.assert_awaited_once()
+        replacement_stream.send.assert_awaited_once_with(
+            _storage_v2.BidiReadObjectRequest(
+                read_ranges=[
+                    _storage_v2.ReadRange(read_offset=0, read_length=4, read_id=123)
+                ]
+            )
+        )
+
+    def test_is_read_retryable_predicate(self):
+        """Tests that _is_read_retryable correctly classifies retryable read errors."""
+        from google.cloud.storage.asyncio.async_multi_range_downloader import (
+            _is_read_retryable,
+        )
+
+        # Retryable exceptions
+        assert _is_read_retryable(exceptions.Aborted("Idle stream closed")) is True
+        assert _is_read_retryable(exceptions.ServiceUnavailable("unavailable")) is True
+        assert _is_read_retryable(exceptions.InternalServerError("internal")) is True
+        assert _is_read_retryable(exceptions.DeadlineExceeded("timeout")) is True
+        assert _is_read_retryable(exceptions.TooManyRequests("quota")) is True
+        assert _is_read_retryable(ConnectionResetError("connection reset")) is False
+        assert _is_read_retryable(BrokenPipeError("broken pipe")) is False
+
+        # Non-retryable exceptions
+        assert _is_read_retryable(ValueError("invalid")) is False
+        assert _is_read_retryable(exceptions.NotFound("not found")) is False
+        assert _is_read_retryable(exceptions.PermissionDenied("denied")) is False
+        assert _is_read_retryable(exceptions.InvalidArgument("invalid")) is False

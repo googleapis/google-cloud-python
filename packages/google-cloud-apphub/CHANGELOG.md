@@ -4,6 +4,43 @@
 
 [1]: https://pypi.org/project/google-cloud-apphub/#history
 
+## [0.5.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-apphub-v0.5.3...google-cloud-apphub-v0.5.4) (2026-12-07)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+* update API sources and regenerate ([#18593](https://github.com/googleapis/google-cloud-python/issues/18593)) ([d0505e8](https://github.com/googleapis/google-cloud-python/commit/d0505e8bc7615f2c649d3e25ebc7e3ccca45f22b))
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
+## [0.5.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-apphub-v0.5.2...google-cloud-apphub-v0.5.3) (2026-12-03)
+
+
+### Features
+
+* update API sources and regenerate ([#19310](https://github.com/googleapis/google-cloud-python/issues/19310)) ([28423cb](https://github.com/googleapis/google-cloud-python/commit/28423cbf511804f64dd1e54c8dc60be31e33fe51))
+
+## [0.5.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-apphub-v0.5.1...google-cloud-apphub-v0.5.2) (2026-10-08)
+
+
+### Features
+
+* update API sources and regenerate ([#18593](https://github.com/googleapis/google-cloud-python/issues/18593)) ([d0505e8](https://github.com/googleapis/google-cloud-python/commit/d0505e8bc7615f2c649d3e25ebc7e3ccca45f22b))
+
+## [0.5.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-apphub-v0.5.0...google-cloud-apphub-v0.5.1) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [0.5.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-apphub-v0.4.0...google-cloud-apphub-v0.5.0) (2026-06-02)
+
+
+### Features
+
+* regenerate google-cloud-a packages (#17089) ([39c988267529419b03f808d7662ec521258571b4](https://github.com/googleapis/google-cloud-python/commit/39c988267529419b03f808d7662ec521258571b4))
+
 ## [0.4.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-apphub-v0.3.0...google-cloud-apphub-v0.4.0) (2026-03-26)
 
 

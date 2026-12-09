@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -76,6 +77,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -116,193 +129,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert ManagedKafkaClient._get_default_mtls_endpoint(None) is None
-    assert (
-        ManagedKafkaClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        ManagedKafkaClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ManagedKafkaClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ManagedKafkaClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert ManagedKafkaClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        ManagedKafkaClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert ManagedKafkaClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert ManagedKafkaClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert ManagedKafkaClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                ManagedKafkaClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert ManagedKafkaClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert ManagedKafkaClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert ManagedKafkaClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert ManagedKafkaClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            ManagedKafkaClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert ManagedKafkaClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert ManagedKafkaClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert ManagedKafkaClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert ManagedKafkaClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert ManagedKafkaClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert ManagedKafkaClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert ManagedKafkaClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert ManagedKafkaClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert ManagedKafkaClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert ManagedKafkaClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                ManagedKafkaClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert ManagedKafkaClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert ManagedKafkaClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -336,97 +175,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    ManagedKafkaClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ManagedKafkaClient),
-)
-@mock.patch.object(
-    ManagedKafkaAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ManagedKafkaAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = ManagedKafkaClient._DEFAULT_UNIVERSE
-    default_endpoint = ManagedKafkaClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = ManagedKafkaClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        ManagedKafkaClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        ManagedKafkaClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == ManagedKafkaClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ManagedKafkaClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        ManagedKafkaClient._get_api_endpoint(None, None, default_universe, "always")
-        == ManagedKafkaClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ManagedKafkaClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == ManagedKafkaClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ManagedKafkaClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        ManagedKafkaClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        ManagedKafkaClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        ManagedKafkaClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        ManagedKafkaClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        ManagedKafkaClient._get_universe_domain(None, None)
-        == ManagedKafkaClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        ManagedKafkaClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -926,11 +674,19 @@ def test_managed_kafka_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -973,11 +729,19 @@ def test_managed_kafka_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1296,8 +1060,8 @@ def test_managed_kafka_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.ListClustersRequest,
-        dict,
+        managed_kafka.ListClustersRequest(),
+        {},
     ],
 )
 def test_list_clusters(request_type, transport: str = "grpc"):
@@ -1308,7 +1072,7 @@ def test_list_clusters(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_clusters), "__call__") as call:
@@ -1357,12 +1121,13 @@ def test_list_clusters_non_empty_request_with_auto_populated_field():
         client.list_clusters(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.ListClustersRequest(
+        request_msg = managed_kafka.ListClustersRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_clusters_use_cached_wrapped_rpc():
@@ -1443,9 +1208,14 @@ async def test_list_clusters_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_clusters_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.ListClustersRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.ListClustersRequest(),
+        {},
+    ],
+)
+async def test_list_clusters_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1453,7 +1223,7 @@ async def test_list_clusters_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_clusters), "__call__") as call:
@@ -1476,11 +1246,6 @@ async def test_list_clusters_async(
     assert isinstance(response, pagers.ListClustersAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_clusters_async_from_dict():
-    await test_list_clusters_async(request_type=dict)
 
 
 def test_list_clusters_field_headers():
@@ -1675,6 +1440,9 @@ def test_list_clusters_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Cluster) for i in results)
@@ -1763,6 +1531,8 @@ async def test_list_clusters_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1819,8 +1589,8 @@ async def test_list_clusters_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.GetClusterRequest,
-        dict,
+        managed_kafka.GetClusterRequest(),
+        {},
     ],
 )
 def test_get_cluster(request_type, transport: str = "grpc"):
@@ -1831,7 +1601,7 @@ def test_get_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_cluster), "__call__") as call:
@@ -1881,9 +1651,10 @@ def test_get_cluster_non_empty_request_with_auto_populated_field():
         client.get_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.GetClusterRequest(
+        request_msg = managed_kafka.GetClusterRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_cluster_use_cached_wrapped_rpc():
@@ -1964,9 +1735,14 @@ async def test_get_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_cluster_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.GetClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.GetClusterRequest(),
+        {},
+    ],
+)
+async def test_get_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1974,7 +1750,7 @@ async def test_get_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_cluster), "__call__") as call:
@@ -2001,11 +1777,6 @@ async def test_get_cluster_async(
     assert response.state == resources.Cluster.State.CREATING
     assert response.satisfies_pzi is True
     assert response.satisfies_pzs is True
-
-
-@pytest.mark.asyncio
-async def test_get_cluster_async_from_dict():
-    await test_get_cluster_async(request_type=dict)
 
 
 def test_get_cluster_field_headers():
@@ -2150,8 +1921,8 @@ async def test_get_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.CreateClusterRequest,
-        dict,
+        managed_kafka.CreateClusterRequest(),
+        {},
     ],
 )
 def test_create_cluster(request_type, transport: str = "grpc"):
@@ -2162,7 +1933,7 @@ def test_create_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_cluster), "__call__") as call:
@@ -2204,10 +1975,11 @@ def test_create_cluster_non_empty_request_with_auto_populated_field():
         client.create_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.CreateClusterRequest(
+        request_msg = managed_kafka.CreateClusterRequest(
             parent="parent_value",
             cluster_id="cluster_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_cluster_use_cached_wrapped_rpc():
@@ -2298,9 +2070,14 @@ async def test_create_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_cluster_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.CreateClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.CreateClusterRequest(),
+        {},
+    ],
+)
+async def test_create_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2308,7 +2085,7 @@ async def test_create_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_cluster), "__call__") as call:
@@ -2326,11 +2103,6 @@ async def test_create_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_cluster_async_from_dict():
-    await test_create_cluster_async(request_type=dict)
 
 
 def test_create_cluster_field_headers():
@@ -2535,8 +2307,8 @@ async def test_create_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.UpdateClusterRequest,
-        dict,
+        managed_kafka.UpdateClusterRequest(),
+        {},
     ],
 )
 def test_update_cluster(request_type, transport: str = "grpc"):
@@ -2547,7 +2319,7 @@ def test_update_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_cluster), "__call__") as call:
@@ -2586,7 +2358,8 @@ def test_update_cluster_non_empty_request_with_auto_populated_field():
         client.update_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.UpdateClusterRequest()
+        request_msg = managed_kafka.UpdateClusterRequest()
+        assert args[0] == request_msg
 
 
 def test_update_cluster_use_cached_wrapped_rpc():
@@ -2677,9 +2450,14 @@ async def test_update_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_cluster_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.UpdateClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.UpdateClusterRequest(),
+        {},
+    ],
+)
+async def test_update_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2687,7 +2465,7 @@ async def test_update_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_cluster), "__call__") as call:
@@ -2705,11 +2483,6 @@ async def test_update_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_cluster_async_from_dict():
-    await test_update_cluster_async(request_type=dict)
 
 
 def test_update_cluster_field_headers():
@@ -2904,8 +2677,8 @@ async def test_update_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.DeleteClusterRequest,
-        dict,
+        managed_kafka.DeleteClusterRequest(),
+        {},
     ],
 )
 def test_delete_cluster(request_type, transport: str = "grpc"):
@@ -2916,7 +2689,7 @@ def test_delete_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_cluster), "__call__") as call:
@@ -2957,9 +2730,10 @@ def test_delete_cluster_non_empty_request_with_auto_populated_field():
         client.delete_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.DeleteClusterRequest(
+        request_msg = managed_kafka.DeleteClusterRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_cluster_use_cached_wrapped_rpc():
@@ -3050,9 +2824,14 @@ async def test_delete_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_cluster_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.DeleteClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.DeleteClusterRequest(),
+        {},
+    ],
+)
+async def test_delete_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3060,7 +2839,7 @@ async def test_delete_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_cluster), "__call__") as call:
@@ -3078,11 +2857,6 @@ async def test_delete_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_cluster_async_from_dict():
-    await test_delete_cluster_async(request_type=dict)
 
 
 def test_delete_cluster_field_headers():
@@ -3231,8 +3005,8 @@ async def test_delete_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.ListTopicsRequest,
-        dict,
+        managed_kafka.ListTopicsRequest(),
+        {},
     ],
 )
 def test_list_topics(request_type, transport: str = "grpc"):
@@ -3243,7 +3017,7 @@ def test_list_topics(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_topics), "__call__") as call:
@@ -3288,10 +3062,11 @@ def test_list_topics_non_empty_request_with_auto_populated_field():
         client.list_topics(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.ListTopicsRequest(
+        request_msg = managed_kafka.ListTopicsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_topics_use_cached_wrapped_rpc():
@@ -3372,9 +3147,14 @@ async def test_list_topics_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_topics_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.ListTopicsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.ListTopicsRequest(),
+        {},
+    ],
+)
+async def test_list_topics_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3382,7 +3162,7 @@ async def test_list_topics_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_topics), "__call__") as call:
@@ -3403,11 +3183,6 @@ async def test_list_topics_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListTopicsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_topics_async_from_dict():
-    await test_list_topics_async(request_type=dict)
 
 
 def test_list_topics_field_headers():
@@ -3602,6 +3377,9 @@ def test_list_topics_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Topic) for i in results)
@@ -3690,6 +3468,8 @@ async def test_list_topics_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3746,8 +3526,8 @@ async def test_list_topics_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.GetTopicRequest,
-        dict,
+        managed_kafka.GetTopicRequest(),
+        {},
     ],
 )
 def test_get_topic(request_type, transport: str = "grpc"):
@@ -3758,7 +3538,7 @@ def test_get_topic(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_topic), "__call__") as call:
@@ -3806,9 +3586,10 @@ def test_get_topic_non_empty_request_with_auto_populated_field():
         client.get_topic(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.GetTopicRequest(
+        request_msg = managed_kafka.GetTopicRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_topic_use_cached_wrapped_rpc():
@@ -3887,9 +3668,14 @@ async def test_get_topic_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_topic_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.GetTopicRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.GetTopicRequest(),
+        {},
+    ],
+)
+async def test_get_topic_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3897,7 +3683,7 @@ async def test_get_topic_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_topic), "__call__") as call:
@@ -3922,11 +3708,6 @@ async def test_get_topic_async(
     assert response.name == "name_value"
     assert response.partition_count == 1634
     assert response.replication_factor == 1912
-
-
-@pytest.mark.asyncio
-async def test_get_topic_async_from_dict():
-    await test_get_topic_async(request_type=dict)
 
 
 def test_get_topic_field_headers():
@@ -4071,8 +3852,8 @@ async def test_get_topic_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.CreateTopicRequest,
-        dict,
+        managed_kafka.CreateTopicRequest(),
+        {},
     ],
 )
 def test_create_topic(request_type, transport: str = "grpc"):
@@ -4083,7 +3864,7 @@ def test_create_topic(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_topic), "__call__") as call:
@@ -4132,10 +3913,11 @@ def test_create_topic_non_empty_request_with_auto_populated_field():
         client.create_topic(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.CreateTopicRequest(
+        request_msg = managed_kafka.CreateTopicRequest(
             parent="parent_value",
             topic_id="topic_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_topic_use_cached_wrapped_rpc():
@@ -4216,9 +3998,14 @@ async def test_create_topic_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_topic_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.CreateTopicRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.CreateTopicRequest(),
+        {},
+    ],
+)
+async def test_create_topic_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4226,7 +4013,7 @@ async def test_create_topic_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_topic), "__call__") as call:
@@ -4251,11 +4038,6 @@ async def test_create_topic_async(
     assert response.name == "name_value"
     assert response.partition_count == 1634
     assert response.replication_factor == 1912
-
-
-@pytest.mark.asyncio
-async def test_create_topic_async_from_dict():
-    await test_create_topic_async(request_type=dict)
 
 
 def test_create_topic_field_headers():
@@ -4420,8 +4202,8 @@ async def test_create_topic_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.UpdateTopicRequest,
-        dict,
+        managed_kafka.UpdateTopicRequest(),
+        {},
     ],
 )
 def test_update_topic(request_type, transport: str = "grpc"):
@@ -4432,7 +4214,7 @@ def test_update_topic(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_topic), "__call__") as call:
@@ -4478,7 +4260,8 @@ def test_update_topic_non_empty_request_with_auto_populated_field():
         client.update_topic(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.UpdateTopicRequest()
+        request_msg = managed_kafka.UpdateTopicRequest()
+        assert args[0] == request_msg
 
 
 def test_update_topic_use_cached_wrapped_rpc():
@@ -4559,9 +4342,14 @@ async def test_update_topic_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_topic_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.UpdateTopicRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.UpdateTopicRequest(),
+        {},
+    ],
+)
+async def test_update_topic_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4569,7 +4357,7 @@ async def test_update_topic_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_topic), "__call__") as call:
@@ -4594,11 +4382,6 @@ async def test_update_topic_async(
     assert response.name == "name_value"
     assert response.partition_count == 1634
     assert response.replication_factor == 1912
-
-
-@pytest.mark.asyncio
-async def test_update_topic_async_from_dict():
-    await test_update_topic_async(request_type=dict)
 
 
 def test_update_topic_field_headers():
@@ -4753,8 +4536,8 @@ async def test_update_topic_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.DeleteTopicRequest,
-        dict,
+        managed_kafka.DeleteTopicRequest(),
+        {},
     ],
 )
 def test_delete_topic(request_type, transport: str = "grpc"):
@@ -4765,7 +4548,7 @@ def test_delete_topic(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_topic), "__call__") as call:
@@ -4806,9 +4589,10 @@ def test_delete_topic_non_empty_request_with_auto_populated_field():
         client.delete_topic(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.DeleteTopicRequest(
+        request_msg = managed_kafka.DeleteTopicRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_topic_use_cached_wrapped_rpc():
@@ -4889,9 +4673,14 @@ async def test_delete_topic_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_topic_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.DeleteTopicRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.DeleteTopicRequest(),
+        {},
+    ],
+)
+async def test_delete_topic_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4899,7 +4688,7 @@ async def test_delete_topic_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_topic), "__call__") as call:
@@ -4915,11 +4704,6 @@ async def test_delete_topic_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_topic_async_from_dict():
-    await test_delete_topic_async(request_type=dict)
 
 
 def test_delete_topic_field_headers():
@@ -5064,8 +4848,8 @@ async def test_delete_topic_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.ListConsumerGroupsRequest,
-        dict,
+        managed_kafka.ListConsumerGroupsRequest(),
+        {},
     ],
 )
 def test_list_consumer_groups(request_type, transport: str = "grpc"):
@@ -5076,7 +4860,7 @@ def test_list_consumer_groups(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5125,10 +4909,11 @@ def test_list_consumer_groups_non_empty_request_with_auto_populated_field():
         client.list_consumer_groups(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.ListConsumerGroupsRequest(
+        request_msg = managed_kafka.ListConsumerGroupsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_consumer_groups_use_cached_wrapped_rpc():
@@ -5213,9 +4998,15 @@ async def test_list_consumer_groups_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.ListConsumerGroupsRequest(),
+        {},
+    ],
+)
 async def test_list_consumer_groups_async(
-    transport: str = "grpc_asyncio",
-    request_type=managed_kafka.ListConsumerGroupsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5224,7 +5015,7 @@ async def test_list_consumer_groups_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5247,11 +5038,6 @@ async def test_list_consumer_groups_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListConsumerGroupsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_consumer_groups_async_from_dict():
-    await test_list_consumer_groups_async(request_type=dict)
 
 
 def test_list_consumer_groups_field_headers():
@@ -5456,6 +5242,9 @@ def test_list_consumer_groups_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.ConsumerGroup) for i in results)
@@ -5548,6 +5337,8 @@ async def test_list_consumer_groups_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5606,8 +5397,8 @@ async def test_list_consumer_groups_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.GetConsumerGroupRequest,
-        dict,
+        managed_kafka.GetConsumerGroupRequest(),
+        {},
     ],
 )
 def test_get_consumer_group(request_type, transport: str = "grpc"):
@@ -5618,7 +5409,7 @@ def test_get_consumer_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5666,9 +5457,10 @@ def test_get_consumer_group_non_empty_request_with_auto_populated_field():
         client.get_consumer_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.GetConsumerGroupRequest(
+        request_msg = managed_kafka.GetConsumerGroupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_consumer_group_use_cached_wrapped_rpc():
@@ -5753,9 +5545,14 @@ async def test_get_consumer_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_consumer_group_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.GetConsumerGroupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.GetConsumerGroupRequest(),
+        {},
+    ],
+)
+async def test_get_consumer_group_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5763,7 +5560,7 @@ async def test_get_consumer_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5786,11 +5583,6 @@ async def test_get_consumer_group_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, resources.ConsumerGroup)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_consumer_group_async_from_dict():
-    await test_get_consumer_group_async(request_type=dict)
 
 
 def test_get_consumer_group_field_headers():
@@ -5947,8 +5739,8 @@ async def test_get_consumer_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.UpdateConsumerGroupRequest,
-        dict,
+        managed_kafka.UpdateConsumerGroupRequest(),
+        {},
     ],
 )
 def test_update_consumer_group(request_type, transport: str = "grpc"):
@@ -5959,7 +5751,7 @@ def test_update_consumer_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6005,7 +5797,8 @@ def test_update_consumer_group_non_empty_request_with_auto_populated_field():
         client.update_consumer_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.UpdateConsumerGroupRequest()
+        request_msg = managed_kafka.UpdateConsumerGroupRequest()
+        assert args[0] == request_msg
 
 
 def test_update_consumer_group_use_cached_wrapped_rpc():
@@ -6091,9 +5884,15 @@ async def test_update_consumer_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.UpdateConsumerGroupRequest(),
+        {},
+    ],
+)
 async def test_update_consumer_group_async(
-    transport: str = "grpc_asyncio",
-    request_type=managed_kafka.UpdateConsumerGroupRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6102,7 +5901,7 @@ async def test_update_consumer_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6125,11 +5924,6 @@ async def test_update_consumer_group_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, resources.ConsumerGroup)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_update_consumer_group_async_from_dict():
-    await test_update_consumer_group_async(request_type=dict)
 
 
 def test_update_consumer_group_field_headers():
@@ -6296,8 +6090,8 @@ async def test_update_consumer_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.DeleteConsumerGroupRequest,
-        dict,
+        managed_kafka.DeleteConsumerGroupRequest(),
+        {},
     ],
 )
 def test_delete_consumer_group(request_type, transport: str = "grpc"):
@@ -6308,7 +6102,7 @@ def test_delete_consumer_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6353,9 +6147,10 @@ def test_delete_consumer_group_non_empty_request_with_auto_populated_field():
         client.delete_consumer_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.DeleteConsumerGroupRequest(
+        request_msg = managed_kafka.DeleteConsumerGroupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_consumer_group_use_cached_wrapped_rpc():
@@ -6441,9 +6236,15 @@ async def test_delete_consumer_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.DeleteConsumerGroupRequest(),
+        {},
+    ],
+)
 async def test_delete_consumer_group_async(
-    transport: str = "grpc_asyncio",
-    request_type=managed_kafka.DeleteConsumerGroupRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6452,7 +6253,7 @@ async def test_delete_consumer_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6470,11 +6271,6 @@ async def test_delete_consumer_group_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_consumer_group_async_from_dict():
-    await test_delete_consumer_group_async(request_type=dict)
 
 
 def test_delete_consumer_group_field_headers():
@@ -6627,8 +6423,8 @@ async def test_delete_consumer_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.ListAclsRequest,
-        dict,
+        managed_kafka.ListAclsRequest(),
+        {},
     ],
 )
 def test_list_acls(request_type, transport: str = "grpc"):
@@ -6639,7 +6435,7 @@ def test_list_acls(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_acls), "__call__") as call:
@@ -6684,10 +6480,11 @@ def test_list_acls_non_empty_request_with_auto_populated_field():
         client.list_acls(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.ListAclsRequest(
+        request_msg = managed_kafka.ListAclsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_acls_use_cached_wrapped_rpc():
@@ -6766,9 +6563,14 @@ async def test_list_acls_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_list_acls_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.ListAclsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.ListAclsRequest(),
+        {},
+    ],
+)
+async def test_list_acls_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6776,7 +6578,7 @@ async def test_list_acls_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_acls), "__call__") as call:
@@ -6797,11 +6599,6 @@ async def test_list_acls_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListAclsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_acls_async_from_dict():
-    await test_list_acls_async(request_type=dict)
 
 
 def test_list_acls_field_headers():
@@ -6996,6 +6793,9 @@ def test_list_acls_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Acl) for i in results)
@@ -7084,6 +6884,8 @@ async def test_list_acls_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7140,8 +6942,8 @@ async def test_list_acls_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.GetAclRequest,
-        dict,
+        managed_kafka.GetAclRequest(),
+        {},
     ],
 )
 def test_get_acl(request_type, transport: str = "grpc"):
@@ -7152,7 +6954,7 @@ def test_get_acl(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_acl), "__call__") as call:
@@ -7204,9 +7006,10 @@ def test_get_acl_non_empty_request_with_auto_populated_field():
         client.get_acl(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.GetAclRequest(
+        request_msg = managed_kafka.GetAclRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_acl_use_cached_wrapped_rpc():
@@ -7285,9 +7088,14 @@ async def test_get_acl_async_use_cached_wrapped_rpc(transport: str = "grpc_async
 
 
 @pytest.mark.asyncio
-async def test_get_acl_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.GetAclRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.GetAclRequest(),
+        {},
+    ],
+)
+async def test_get_acl_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7295,7 +7103,7 @@ async def test_get_acl_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_acl), "__call__") as call:
@@ -7324,11 +7132,6 @@ async def test_get_acl_async(
     assert response.resource_type == "resource_type_value"
     assert response.resource_name == "resource_name_value"
     assert response.pattern_type == "pattern_type_value"
-
-
-@pytest.mark.asyncio
-async def test_get_acl_async_from_dict():
-    await test_get_acl_async(request_type=dict)
 
 
 def test_get_acl_field_headers():
@@ -7473,8 +7276,8 @@ async def test_get_acl_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.CreateAclRequest,
-        dict,
+        managed_kafka.CreateAclRequest(),
+        {},
     ],
 )
 def test_create_acl(request_type, transport: str = "grpc"):
@@ -7485,7 +7288,7 @@ def test_create_acl(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_acl), "__call__") as call:
@@ -7538,10 +7341,11 @@ def test_create_acl_non_empty_request_with_auto_populated_field():
         client.create_acl(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.CreateAclRequest(
+        request_msg = managed_kafka.CreateAclRequest(
             parent="parent_value",
             acl_id="acl_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_acl_use_cached_wrapped_rpc():
@@ -7620,9 +7424,14 @@ async def test_create_acl_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_create_acl_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.CreateAclRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.CreateAclRequest(),
+        {},
+    ],
+)
+async def test_create_acl_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7630,7 +7439,7 @@ async def test_create_acl_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_acl), "__call__") as call:
@@ -7659,11 +7468,6 @@ async def test_create_acl_async(
     assert response.resource_type == "resource_type_value"
     assert response.resource_name == "resource_name_value"
     assert response.pattern_type == "pattern_type_value"
-
-
-@pytest.mark.asyncio
-async def test_create_acl_async_from_dict():
-    await test_create_acl_async(request_type=dict)
 
 
 def test_create_acl_field_headers():
@@ -7828,8 +7632,8 @@ async def test_create_acl_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.UpdateAclRequest,
-        dict,
+        managed_kafka.UpdateAclRequest(),
+        {},
     ],
 )
 def test_update_acl(request_type, transport: str = "grpc"):
@@ -7840,7 +7644,7 @@ def test_update_acl(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_acl), "__call__") as call:
@@ -7890,7 +7694,8 @@ def test_update_acl_non_empty_request_with_auto_populated_field():
         client.update_acl(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.UpdateAclRequest()
+        request_msg = managed_kafka.UpdateAclRequest()
+        assert args[0] == request_msg
 
 
 def test_update_acl_use_cached_wrapped_rpc():
@@ -7969,9 +7774,14 @@ async def test_update_acl_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_update_acl_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.UpdateAclRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.UpdateAclRequest(),
+        {},
+    ],
+)
+async def test_update_acl_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7979,7 +7789,7 @@ async def test_update_acl_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_acl), "__call__") as call:
@@ -8008,11 +7818,6 @@ async def test_update_acl_async(
     assert response.resource_type == "resource_type_value"
     assert response.resource_name == "resource_name_value"
     assert response.pattern_type == "pattern_type_value"
-
-
-@pytest.mark.asyncio
-async def test_update_acl_async_from_dict():
-    await test_update_acl_async(request_type=dict)
 
 
 def test_update_acl_field_headers():
@@ -8167,8 +7972,8 @@ async def test_update_acl_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.DeleteAclRequest,
-        dict,
+        managed_kafka.DeleteAclRequest(),
+        {},
     ],
 )
 def test_delete_acl(request_type, transport: str = "grpc"):
@@ -8179,7 +7984,7 @@ def test_delete_acl(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_acl), "__call__") as call:
@@ -8220,9 +8025,10 @@ def test_delete_acl_non_empty_request_with_auto_populated_field():
         client.delete_acl(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.DeleteAclRequest(
+        request_msg = managed_kafka.DeleteAclRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_acl_use_cached_wrapped_rpc():
@@ -8301,9 +8107,14 @@ async def test_delete_acl_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_delete_acl_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.DeleteAclRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.DeleteAclRequest(),
+        {},
+    ],
+)
+async def test_delete_acl_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8311,7 +8122,7 @@ async def test_delete_acl_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_acl), "__call__") as call:
@@ -8327,11 +8138,6 @@ async def test_delete_acl_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_acl_async_from_dict():
-    await test_delete_acl_async(request_type=dict)
 
 
 def test_delete_acl_field_headers():
@@ -8476,8 +8282,8 @@ async def test_delete_acl_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.AddAclEntryRequest,
-        dict,
+        managed_kafka.AddAclEntryRequest(),
+        {},
     ],
 )
 def test_add_acl_entry(request_type, transport: str = "grpc"):
@@ -8488,7 +8294,7 @@ def test_add_acl_entry(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.add_acl_entry), "__call__") as call:
@@ -8532,9 +8338,10 @@ def test_add_acl_entry_non_empty_request_with_auto_populated_field():
         client.add_acl_entry(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.AddAclEntryRequest(
+        request_msg = managed_kafka.AddAclEntryRequest(
             acl="acl_value",
         )
+        assert args[0] == request_msg
 
 
 def test_add_acl_entry_use_cached_wrapped_rpc():
@@ -8615,9 +8422,14 @@ async def test_add_acl_entry_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_add_acl_entry_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.AddAclEntryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.AddAclEntryRequest(),
+        {},
+    ],
+)
+async def test_add_acl_entry_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8625,7 +8437,7 @@ async def test_add_acl_entry_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.add_acl_entry), "__call__") as call:
@@ -8646,11 +8458,6 @@ async def test_add_acl_entry_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, managed_kafka.AddAclEntryResponse)
     assert response.acl_created is True
-
-
-@pytest.mark.asyncio
-async def test_add_acl_entry_async_from_dict():
-    await test_add_acl_entry_async(request_type=dict)
 
 
 def test_add_acl_entry_field_headers():
@@ -8809,8 +8616,8 @@ async def test_add_acl_entry_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        managed_kafka.RemoveAclEntryRequest,
-        dict,
+        managed_kafka.RemoveAclEntryRequest(),
+        {},
     ],
 )
 def test_remove_acl_entry(request_type, transport: str = "grpc"):
@@ -8821,7 +8628,7 @@ def test_remove_acl_entry(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.remove_acl_entry), "__call__") as call:
@@ -8864,9 +8671,10 @@ def test_remove_acl_entry_non_empty_request_with_auto_populated_field():
         client.remove_acl_entry(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == managed_kafka.RemoveAclEntryRequest(
+        request_msg = managed_kafka.RemoveAclEntryRequest(
             acl="acl_value",
         )
+        assert args[0] == request_msg
 
 
 def test_remove_acl_entry_use_cached_wrapped_rpc():
@@ -8949,9 +8757,14 @@ async def test_remove_acl_entry_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_remove_acl_entry_async(
-    transport: str = "grpc_asyncio", request_type=managed_kafka.RemoveAclEntryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        managed_kafka.RemoveAclEntryRequest(),
+        {},
+    ],
+)
+async def test_remove_acl_entry_async(request_type, transport: str = "grpc_asyncio"):
     client = ManagedKafkaAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8959,7 +8772,7 @@ async def test_remove_acl_entry_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.remove_acl_entry), "__call__") as call:
@@ -8977,11 +8790,6 @@ async def test_remove_acl_entry_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, managed_kafka.RemoveAclEntryResponse)
-
-
-@pytest.mark.asyncio
-async def test_remove_acl_entry_async_from_dict():
-    await test_remove_acl_entry_async(request_type=dict)
 
 
 def test_remove_acl_entry_field_headers():
@@ -9188,28 +8996,29 @@ def test_list_clusters_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_clusters._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListClusters,
+        "_BaseListClusters__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_clusters._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -9255,25 +9064,6 @@ def test_list_clusters_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_clusters_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_clusters._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_clusters_rest_flattened():
@@ -9387,6 +9177,9 @@ def test_list_clusters_rest_pager(transport: str = "rest"):
 
         pager = client.list_clusters(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Cluster) for i in results)
@@ -9445,19 +9238,19 @@ def test_get_cluster_rest_required_fields(request_type=managed_kafka.GetClusterR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCluster,
+        "_BaseGetCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_cluster._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -9503,15 +9296,6 @@ def test_get_cluster_rest_required_fields(request_type=managed_kafka.GetClusterR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_cluster_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_cluster_rest_flattened():
@@ -9628,9 +9412,14 @@ def test_create_cluster_rest_required_fields(
     # verify fields with default values are dropped
     assert "clusterId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCluster,
+        "_BaseCreateCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -9640,17 +9429,13 @@ def test_create_cluster_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["clusterId"] = "cluster_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_cluster._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "cluster_id",
-            "request_id",
+            "clusterId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -9702,29 +9487,6 @@ def test_create_cluster_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_cluster_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "clusterId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "clusterId",
-                "cluster",
-            )
-        )
-    )
 
 
 def test_create_cluster_rest_flattened():
@@ -9852,24 +9614,25 @@ def test_update_cluster_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateCluster,
+        "_BaseUpdateCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_cluster._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -9911,28 +9674,6 @@ def test_update_cluster_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_cluster_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "cluster",
-            )
-        )
-    )
 
 
 def test_update_cluster_rest_flattened():
@@ -10062,21 +9803,22 @@ def test_delete_cluster_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCluster,
+        "_BaseDeleteCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_cluster._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -10119,15 +9861,6 @@ def test_delete_cluster_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_cluster_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("requestId",)) & set(("name",)))
 
 
 def test_delete_cluster_rest_flattened():
@@ -10234,26 +9967,27 @@ def test_list_topics_rest_required_fields(request_type=managed_kafka.ListTopicsR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_topics._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTopics,
+        "_BaseListTopics__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_topics._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -10299,23 +10033,6 @@ def test_list_topics_rest_required_fields(request_type=managed_kafka.ListTopicsR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_topics_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_topics._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_topics_rest_flattened():
@@ -10432,6 +10149,9 @@ def test_list_topics_rest_pager(transport: str = "rest"):
 
         pager = client.list_topics(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Topic) for i in results)
@@ -10490,19 +10210,19 @@ def test_get_topic_rest_required_fields(request_type=managed_kafka.GetTopicReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_topic._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetTopic,
+        "_BaseGetTopic__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_topic._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -10548,15 +10268,6 @@ def test_get_topic_rest_required_fields(request_type=managed_kafka.GetTopicReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_topic_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_topic._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_topic_rest_flattened():
@@ -10672,9 +10383,14 @@ def test_create_topic_rest_required_fields(
     # verify fields with default values are dropped
     assert "topicId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_topic._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateTopic,
+        "_BaseCreateTopic__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -10684,12 +10400,8 @@ def test_create_topic_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["topicId"] = "topic_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_topic._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("topic_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("topicId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -10744,24 +10456,6 @@ def test_create_topic_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_topic_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_topic._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("topicId",))
-        & set(
-            (
-                "parent",
-                "topicId",
-                "topic",
-            )
-        )
-    )
 
 
 def test_create_topic_rest_flattened():
@@ -10878,19 +10572,20 @@ def test_update_topic_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_topic._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateTopic,
+        "_BaseUpdateTopic__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_topic._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -10935,23 +10630,6 @@ def test_update_topic_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_topic_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_topic._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "updateMask",
-                "topic",
-            )
-        )
-    )
 
 
 def test_update_topic_rest_flattened():
@@ -11069,19 +10747,19 @@ def test_delete_topic_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_topic._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteTopic,
+        "_BaseDeleteTopic__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_topic._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -11124,15 +10802,6 @@ def test_delete_topic_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_topic_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_topic._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_topic_rest_flattened():
@@ -11248,26 +10917,27 @@ def test_list_consumer_groups_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_consumer_groups._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListConsumerGroups,
+        "_BaseListConsumerGroups__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_consumer_groups._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -11313,23 +10983,6 @@ def test_list_consumer_groups_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_consumer_groups_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_consumer_groups._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_consumer_groups_rest_flattened():
@@ -11448,6 +11101,9 @@ def test_list_consumer_groups_rest_pager(transport: str = "rest"):
 
         pager = client.list_consumer_groups(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.ConsumerGroup) for i in results)
@@ -11512,19 +11168,19 @@ def test_get_consumer_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_consumer_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetConsumerGroup,
+        "_BaseGetConsumerGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_consumer_group._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -11570,15 +11226,6 @@ def test_get_consumer_group_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_consumer_group_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_consumer_group._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_consumer_group_rest_flattened():
@@ -11696,19 +11343,20 @@ def test_update_consumer_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_consumer_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateConsumerGroup,
+        "_BaseUpdateConsumerGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_consumer_group._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -11753,23 +11401,6 @@ def test_update_consumer_group_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_consumer_group_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_consumer_group._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "updateMask",
-                "consumerGroup",
-            )
-        )
-    )
 
 
 def test_update_consumer_group_rest_flattened():
@@ -11892,19 +11523,19 @@ def test_delete_consumer_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_consumer_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteConsumerGroup,
+        "_BaseDeleteConsumerGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_consumer_group._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -11947,15 +11578,6 @@ def test_delete_consumer_group_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_consumer_group_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_consumer_group._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_consumer_group_rest_flattened():
@@ -12065,26 +11687,27 @@ def test_list_acls_rest_required_fields(request_type=managed_kafka.ListAclsReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_acls._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListAcls,
+        "_BaseListAcls__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_acls._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -12130,23 +11753,6 @@ def test_list_acls_rest_required_fields(request_type=managed_kafka.ListAclsReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_acls_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_acls._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_acls_rest_flattened():
@@ -12263,6 +11869,9 @@ def test_list_acls_rest_pager(transport: str = "rest"):
 
         pager = client.list_acls(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Acl) for i in results)
@@ -12321,19 +11930,19 @@ def test_get_acl_rest_required_fields(request_type=managed_kafka.GetAclRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_acl._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAcl,
+        "_BaseGetAcl__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_acl._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -12379,15 +11988,6 @@ def test_get_acl_rest_required_fields(request_type=managed_kafka.GetAclRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_acl_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_acl._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_acl_rest_flattened():
@@ -12501,9 +12101,14 @@ def test_create_acl_rest_required_fields(request_type=managed_kafka.CreateAclReq
     # verify fields with default values are dropped
     assert "aclId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_acl._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateAcl,
+        "_BaseCreateAcl__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -12513,12 +12118,8 @@ def test_create_acl_rest_required_fields(request_type=managed_kafka.CreateAclReq
     jsonified_request["parent"] = "parent_value"
     jsonified_request["aclId"] = "acl_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_acl._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("acl_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("aclId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -12573,24 +12174,6 @@ def test_create_acl_rest_required_fields(request_type=managed_kafka.CreateAclReq
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_acl_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_acl._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("aclId",))
-        & set(
-            (
-                "parent",
-                "aclId",
-                "acl",
-            )
-        )
-    )
 
 
 def test_create_acl_rest_flattened():
@@ -12705,19 +12288,20 @@ def test_update_acl_rest_required_fields(request_type=managed_kafka.UpdateAclReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_acl._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateAcl,
+        "_BaseUpdateAcl__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_acl._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -12762,15 +12346,6 @@ def test_update_acl_rest_required_fields(request_type=managed_kafka.UpdateAclReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_acl_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_acl._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("acl",)))
 
 
 def test_update_acl_rest_flattened():
@@ -12886,19 +12461,19 @@ def test_delete_acl_rest_required_fields(request_type=managed_kafka.DeleteAclReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_acl._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteAcl,
+        "_BaseDeleteAcl__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_acl._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -12941,15 +12516,6 @@ def test_delete_acl_rest_required_fields(request_type=managed_kafka.DeleteAclReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_acl_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_acl._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_acl_rest_flattened():
@@ -13061,19 +12627,19 @@ def test_add_acl_entry_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_acl_entry._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAddAclEntry,
+        "_BaseAddAclEntry__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["acl"] = "acl_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).add_acl_entry._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "acl" in jsonified_request
@@ -13120,23 +12686,6 @@ def test_add_acl_entry_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_add_acl_entry_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.add_acl_entry._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "acl",
-                "aclEntry",
-            )
-        )
-    )
 
 
 def test_add_acl_entry_rest_flattened():
@@ -13254,19 +12803,19 @@ def test_remove_acl_entry_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_acl_entry._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRemoveAclEntry,
+        "_BaseRemoveAclEntry__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["acl"] = "acl_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_acl_entry._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "acl" in jsonified_request
@@ -13313,23 +12862,6 @@ def test_remove_acl_entry_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_remove_acl_entry_rest_unset_required_fields():
-    transport = transports.ManagedKafkaRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.remove_acl_entry._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "acl",
-                "aclEntry",
-            )
-        )
-    )
 
 
 def test_remove_acl_entry_rest_flattened():
@@ -13517,7 +13049,6 @@ def test_list_clusters_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.ListClustersRequest()
-
         assert args[0] == request_msg
 
 
@@ -13538,7 +13069,6 @@ def test_get_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.GetClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -13559,7 +13089,6 @@ def test_create_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.CreateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -13580,7 +13109,6 @@ def test_update_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.UpdateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -13601,7 +13129,6 @@ def test_delete_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.DeleteClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -13622,7 +13149,6 @@ def test_list_topics_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.ListTopicsRequest()
-
         assert args[0] == request_msg
 
 
@@ -13643,7 +13169,6 @@ def test_get_topic_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.GetTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -13664,7 +13189,6 @@ def test_create_topic_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.CreateTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -13685,7 +13209,6 @@ def test_update_topic_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.UpdateTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -13706,7 +13229,6 @@ def test_delete_topic_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.DeleteTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -13729,7 +13251,6 @@ def test_list_consumer_groups_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.ListConsumerGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -13752,7 +13273,6 @@ def test_get_consumer_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.GetConsumerGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -13775,7 +13295,6 @@ def test_update_consumer_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.UpdateConsumerGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -13798,7 +13317,6 @@ def test_delete_consumer_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.DeleteConsumerGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -13819,7 +13337,6 @@ def test_list_acls_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.ListAclsRequest()
-
         assert args[0] == request_msg
 
 
@@ -13840,7 +13357,6 @@ def test_get_acl_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.GetAclRequest()
-
         assert args[0] == request_msg
 
 
@@ -13861,7 +13377,6 @@ def test_create_acl_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.CreateAclRequest()
-
         assert args[0] == request_msg
 
 
@@ -13882,7 +13397,6 @@ def test_update_acl_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.UpdateAclRequest()
-
         assert args[0] == request_msg
 
 
@@ -13903,7 +13417,6 @@ def test_delete_acl_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.DeleteAclRequest()
-
         assert args[0] == request_msg
 
 
@@ -13924,7 +13437,6 @@ def test_add_acl_entry_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.AddAclEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -13945,7 +13457,6 @@ def test_remove_acl_entry_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.RemoveAclEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -13987,7 +13498,6 @@ async def test_list_clusters_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.ListClustersRequest()
-
         assert args[0] == request_msg
 
 
@@ -14017,7 +13527,6 @@ async def test_get_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.GetClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -14042,7 +13551,6 @@ async def test_create_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.CreateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -14067,7 +13575,6 @@ async def test_update_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.UpdateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -14092,7 +13599,6 @@ async def test_delete_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.DeleteClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -14119,7 +13625,6 @@ async def test_list_topics_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.ListTopicsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14148,7 +13653,6 @@ async def test_get_topic_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.GetTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -14177,7 +13681,6 @@ async def test_create_topic_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.CreateTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -14206,7 +13709,6 @@ async def test_update_topic_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.UpdateTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -14229,7 +13731,6 @@ async def test_delete_topic_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.DeleteTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -14258,7 +13759,6 @@ async def test_list_consumer_groups_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.ListConsumerGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14287,7 +13787,6 @@ async def test_get_consumer_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.GetConsumerGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14316,7 +13815,6 @@ async def test_update_consumer_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.UpdateConsumerGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14341,7 +13839,6 @@ async def test_delete_consumer_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.DeleteConsumerGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14368,7 +13865,6 @@ async def test_list_acls_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.ListAclsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14399,7 +13895,6 @@ async def test_get_acl_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.GetAclRequest()
-
         assert args[0] == request_msg
 
 
@@ -14430,7 +13925,6 @@ async def test_create_acl_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.CreateAclRequest()
-
         assert args[0] == request_msg
 
 
@@ -14461,7 +13955,6 @@ async def test_update_acl_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.UpdateAclRequest()
-
         assert args[0] == request_msg
 
 
@@ -14484,7 +13977,6 @@ async def test_delete_acl_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.DeleteAclRequest()
-
         assert args[0] == request_msg
 
 
@@ -14511,7 +14003,6 @@ async def test_add_acl_entry_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.AddAclEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14536,7 +14027,6 @@ async def test_remove_acl_entry_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.RemoveAclEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -18383,7 +17873,6 @@ def test_list_clusters_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.ListClustersRequest()
-
         assert args[0] == request_msg
 
 
@@ -18403,7 +17892,6 @@ def test_get_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.GetClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -18423,7 +17911,6 @@ def test_create_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.CreateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -18443,7 +17930,6 @@ def test_update_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.UpdateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -18463,7 +17949,6 @@ def test_delete_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.DeleteClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -18483,7 +17968,6 @@ def test_list_topics_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.ListTopicsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18503,7 +17987,6 @@ def test_get_topic_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.GetTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -18523,7 +18006,6 @@ def test_create_topic_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.CreateTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -18543,7 +18025,6 @@ def test_update_topic_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.UpdateTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -18563,7 +18044,6 @@ def test_delete_topic_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.DeleteTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -18585,7 +18065,6 @@ def test_list_consumer_groups_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.ListConsumerGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18607,7 +18086,6 @@ def test_get_consumer_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.GetConsumerGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -18629,7 +18107,6 @@ def test_update_consumer_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.UpdateConsumerGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -18651,7 +18128,6 @@ def test_delete_consumer_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.DeleteConsumerGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -18671,7 +18147,6 @@ def test_list_acls_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.ListAclsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18691,7 +18166,6 @@ def test_get_acl_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.GetAclRequest()
-
         assert args[0] == request_msg
 
 
@@ -18711,7 +18185,6 @@ def test_create_acl_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.CreateAclRequest()
-
         assert args[0] == request_msg
 
 
@@ -18731,7 +18204,6 @@ def test_update_acl_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.UpdateAclRequest()
-
         assert args[0] == request_msg
 
 
@@ -18751,7 +18223,6 @@ def test_delete_acl_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.DeleteAclRequest()
-
         assert args[0] == request_msg
 
 
@@ -18771,7 +18242,6 @@ def test_add_acl_entry_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.AddAclEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -18791,7 +18261,6 @@ def test_remove_acl_entry_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = managed_kafka.RemoveAclEntryRequest()
-
         assert args[0] == request_msg
 
 

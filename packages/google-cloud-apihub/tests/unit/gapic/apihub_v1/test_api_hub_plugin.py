@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -76,6 +77,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -116,193 +129,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert ApiHubPluginClient._get_default_mtls_endpoint(None) is None
-    assert (
-        ApiHubPluginClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        ApiHubPluginClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ApiHubPluginClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ApiHubPluginClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert ApiHubPluginClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        ApiHubPluginClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert ApiHubPluginClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert ApiHubPluginClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert ApiHubPluginClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                ApiHubPluginClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert ApiHubPluginClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert ApiHubPluginClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert ApiHubPluginClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert ApiHubPluginClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            ApiHubPluginClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert ApiHubPluginClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert ApiHubPluginClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert ApiHubPluginClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert ApiHubPluginClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert ApiHubPluginClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert ApiHubPluginClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert ApiHubPluginClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert ApiHubPluginClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert ApiHubPluginClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert ApiHubPluginClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                ApiHubPluginClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert ApiHubPluginClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert ApiHubPluginClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -336,97 +175,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    ApiHubPluginClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ApiHubPluginClient),
-)
-@mock.patch.object(
-    ApiHubPluginAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ApiHubPluginAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = ApiHubPluginClient._DEFAULT_UNIVERSE
-    default_endpoint = ApiHubPluginClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = ApiHubPluginClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        ApiHubPluginClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        ApiHubPluginClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == ApiHubPluginClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ApiHubPluginClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        ApiHubPluginClient._get_api_endpoint(None, None, default_universe, "always")
-        == ApiHubPluginClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ApiHubPluginClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == ApiHubPluginClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ApiHubPluginClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        ApiHubPluginClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        ApiHubPluginClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        ApiHubPluginClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        ApiHubPluginClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        ApiHubPluginClient._get_universe_domain(None, None)
-        == ApiHubPluginClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        ApiHubPluginClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -926,11 +674,19 @@ def test_api_hub_plugin_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -973,11 +729,19 @@ def test_api_hub_plugin_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1282,7 +1046,11 @@ def test_api_hub_plugin_client_create_channel_credentials_file(
             credentials=file_creds,
             credentials_file=None,
             quota_project_id=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             scopes=None,
             default_host="apihub.googleapis.com",
             ssl_credentials=None,
@@ -1296,8 +1064,8 @@ def test_api_hub_plugin_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        plugin_service.GetPluginRequest,
-        dict,
+        plugin_service.GetPluginRequest(),
+        {},
     ],
 )
 def test_get_plugin(request_type, transport: str = "grpc"):
@@ -1308,7 +1076,7 @@ def test_get_plugin(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_plugin), "__call__") as call:
@@ -1364,9 +1132,10 @@ def test_get_plugin_non_empty_request_with_auto_populated_field():
         client.get_plugin(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == plugin_service.GetPluginRequest(
+        request_msg = plugin_service.GetPluginRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_plugin_use_cached_wrapped_rpc():
@@ -1445,9 +1214,14 @@ async def test_get_plugin_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_plugin_async(
-    transport: str = "grpc_asyncio", request_type=plugin_service.GetPluginRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.GetPluginRequest(),
+        {},
+    ],
+)
+async def test_get_plugin_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiHubPluginAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1455,7 +1229,7 @@ async def test_get_plugin_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_plugin), "__call__") as call:
@@ -1488,11 +1262,6 @@ async def test_get_plugin_async(
     assert response.ownership_type == plugin_service.Plugin.OwnershipType.SYSTEM_OWNED
     assert response.plugin_category == common_fields.PluginCategory.API_GATEWAY
     assert response.gateway_type == plugin_service.GatewayType.APIGEE_X_AND_HYBRID
-
-
-@pytest.mark.asyncio
-async def test_get_plugin_async_from_dict():
-    await test_get_plugin_async(request_type=dict)
 
 
 def test_get_plugin_field_headers():
@@ -1641,8 +1410,8 @@ async def test_get_plugin_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        plugin_service.EnablePluginRequest,
-        dict,
+        plugin_service.EnablePluginRequest(),
+        {},
     ],
 )
 def test_enable_plugin(request_type, transport: str = "grpc"):
@@ -1653,7 +1422,7 @@ def test_enable_plugin(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.enable_plugin), "__call__") as call:
@@ -1709,9 +1478,10 @@ def test_enable_plugin_non_empty_request_with_auto_populated_field():
         client.enable_plugin(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == plugin_service.EnablePluginRequest(
+        request_msg = plugin_service.EnablePluginRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_enable_plugin_use_cached_wrapped_rpc():
@@ -1792,9 +1562,14 @@ async def test_enable_plugin_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_enable_plugin_async(
-    transport: str = "grpc_asyncio", request_type=plugin_service.EnablePluginRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.EnablePluginRequest(),
+        {},
+    ],
+)
+async def test_enable_plugin_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiHubPluginAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1802,7 +1577,7 @@ async def test_enable_plugin_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.enable_plugin), "__call__") as call:
@@ -1835,11 +1610,6 @@ async def test_enable_plugin_async(
     assert response.ownership_type == plugin_service.Plugin.OwnershipType.SYSTEM_OWNED
     assert response.plugin_category == common_fields.PluginCategory.API_GATEWAY
     assert response.gateway_type == plugin_service.GatewayType.APIGEE_X_AND_HYBRID
-
-
-@pytest.mark.asyncio
-async def test_enable_plugin_async_from_dict():
-    await test_enable_plugin_async(request_type=dict)
 
 
 def test_enable_plugin_field_headers():
@@ -1988,8 +1758,8 @@ async def test_enable_plugin_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        plugin_service.DisablePluginRequest,
-        dict,
+        plugin_service.DisablePluginRequest(),
+        {},
     ],
 )
 def test_disable_plugin(request_type, transport: str = "grpc"):
@@ -2000,7 +1770,7 @@ def test_disable_plugin(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.disable_plugin), "__call__") as call:
@@ -2056,9 +1826,10 @@ def test_disable_plugin_non_empty_request_with_auto_populated_field():
         client.disable_plugin(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == plugin_service.DisablePluginRequest(
+        request_msg = plugin_service.DisablePluginRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_disable_plugin_use_cached_wrapped_rpc():
@@ -2139,9 +1910,14 @@ async def test_disable_plugin_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_disable_plugin_async(
-    transport: str = "grpc_asyncio", request_type=plugin_service.DisablePluginRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.DisablePluginRequest(),
+        {},
+    ],
+)
+async def test_disable_plugin_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiHubPluginAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2149,7 +1925,7 @@ async def test_disable_plugin_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.disable_plugin), "__call__") as call:
@@ -2182,11 +1958,6 @@ async def test_disable_plugin_async(
     assert response.ownership_type == plugin_service.Plugin.OwnershipType.SYSTEM_OWNED
     assert response.plugin_category == common_fields.PluginCategory.API_GATEWAY
     assert response.gateway_type == plugin_service.GatewayType.APIGEE_X_AND_HYBRID
-
-
-@pytest.mark.asyncio
-async def test_disable_plugin_async_from_dict():
-    await test_disable_plugin_async(request_type=dict)
 
 
 def test_disable_plugin_field_headers():
@@ -2335,8 +2106,8 @@ async def test_disable_plugin_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        plugin_service.CreatePluginRequest,
-        dict,
+        plugin_service.CreatePluginRequest(),
+        {},
     ],
 )
 def test_create_plugin(request_type, transport: str = "grpc"):
@@ -2347,7 +2118,7 @@ def test_create_plugin(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_plugin), "__call__") as call:
@@ -2404,10 +2175,11 @@ def test_create_plugin_non_empty_request_with_auto_populated_field():
         client.create_plugin(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == plugin_service.CreatePluginRequest(
+        request_msg = plugin_service.CreatePluginRequest(
             parent="parent_value",
             plugin_id="plugin_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_plugin_use_cached_wrapped_rpc():
@@ -2488,9 +2260,14 @@ async def test_create_plugin_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_plugin_async(
-    transport: str = "grpc_asyncio", request_type=plugin_service.CreatePluginRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.CreatePluginRequest(),
+        {},
+    ],
+)
+async def test_create_plugin_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiHubPluginAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2498,7 +2275,7 @@ async def test_create_plugin_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_plugin), "__call__") as call:
@@ -2531,11 +2308,6 @@ async def test_create_plugin_async(
     assert response.ownership_type == plugin_service.Plugin.OwnershipType.SYSTEM_OWNED
     assert response.plugin_category == common_fields.PluginCategory.API_GATEWAY
     assert response.gateway_type == plugin_service.GatewayType.APIGEE_X_AND_HYBRID
-
-
-@pytest.mark.asyncio
-async def test_create_plugin_async_from_dict():
-    await test_create_plugin_async(request_type=dict)
 
 
 def test_create_plugin_field_headers():
@@ -2704,8 +2476,8 @@ async def test_create_plugin_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        plugin_service.ListPluginsRequest,
-        dict,
+        plugin_service.ListPluginsRequest(),
+        {},
     ],
 )
 def test_list_plugins(request_type, transport: str = "grpc"):
@@ -2716,7 +2488,7 @@ def test_list_plugins(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_plugins), "__call__") as call:
@@ -2762,11 +2534,12 @@ def test_list_plugins_non_empty_request_with_auto_populated_field():
         client.list_plugins(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == plugin_service.ListPluginsRequest(
+        request_msg = plugin_service.ListPluginsRequest(
             parent="parent_value",
             filter="filter_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_plugins_use_cached_wrapped_rpc():
@@ -2847,9 +2620,14 @@ async def test_list_plugins_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_plugins_async(
-    transport: str = "grpc_asyncio", request_type=plugin_service.ListPluginsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.ListPluginsRequest(),
+        {},
+    ],
+)
+async def test_list_plugins_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiHubPluginAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2857,7 +2635,7 @@ async def test_list_plugins_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_plugins), "__call__") as call:
@@ -2878,11 +2656,6 @@ async def test_list_plugins_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListPluginsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_plugins_async_from_dict():
-    await test_list_plugins_async(request_type=dict)
 
 
 def test_list_plugins_field_headers():
@@ -3077,6 +2850,9 @@ def test_list_plugins_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, plugin_service.Plugin) for i in results)
@@ -3165,6 +2941,8 @@ async def test_list_plugins_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3221,8 +2999,8 @@ async def test_list_plugins_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        plugin_service.DeletePluginRequest,
-        dict,
+        plugin_service.DeletePluginRequest(),
+        {},
     ],
 )
 def test_delete_plugin(request_type, transport: str = "grpc"):
@@ -3233,7 +3011,7 @@ def test_delete_plugin(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_plugin), "__call__") as call:
@@ -3274,9 +3052,10 @@ def test_delete_plugin_non_empty_request_with_auto_populated_field():
         client.delete_plugin(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == plugin_service.DeletePluginRequest(
+        request_msg = plugin_service.DeletePluginRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_plugin_use_cached_wrapped_rpc():
@@ -3367,9 +3146,14 @@ async def test_delete_plugin_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_plugin_async(
-    transport: str = "grpc_asyncio", request_type=plugin_service.DeletePluginRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.DeletePluginRequest(),
+        {},
+    ],
+)
+async def test_delete_plugin_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiHubPluginAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3377,7 +3161,7 @@ async def test_delete_plugin_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_plugin), "__call__") as call:
@@ -3395,11 +3179,6 @@ async def test_delete_plugin_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_plugin_async_from_dict():
-    await test_delete_plugin_async(request_type=dict)
 
 
 def test_delete_plugin_field_headers():
@@ -3548,8 +3327,8 @@ async def test_delete_plugin_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        plugin_service.CreatePluginInstanceRequest,
-        dict,
+        plugin_service.CreatePluginInstanceRequest(),
+        {},
     ],
 )
 def test_create_plugin_instance(request_type, transport: str = "grpc"):
@@ -3560,7 +3339,7 @@ def test_create_plugin_instance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3606,10 +3385,11 @@ def test_create_plugin_instance_non_empty_request_with_auto_populated_field():
         client.create_plugin_instance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == plugin_service.CreatePluginInstanceRequest(
+        request_msg = plugin_service.CreatePluginInstanceRequest(
             parent="parent_value",
             plugin_instance_id="plugin_instance_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_plugin_instance_use_cached_wrapped_rpc():
@@ -3705,9 +3485,15 @@ async def test_create_plugin_instance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.CreatePluginInstanceRequest(),
+        {},
+    ],
+)
 async def test_create_plugin_instance_async(
-    transport: str = "grpc_asyncio",
-    request_type=plugin_service.CreatePluginInstanceRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ApiHubPluginAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3716,7 +3502,7 @@ async def test_create_plugin_instance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3736,11 +3522,6 @@ async def test_create_plugin_instance_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_plugin_instance_async_from_dict():
-    await test_create_plugin_instance_async(request_type=dict)
 
 
 def test_create_plugin_instance_field_headers():
@@ -3917,8 +3698,8 @@ async def test_create_plugin_instance_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        plugin_service.ExecutePluginInstanceActionRequest,
-        dict,
+        plugin_service.ExecutePluginInstanceActionRequest(),
+        {},
     ],
 )
 def test_execute_plugin_instance_action(request_type, transport: str = "grpc"):
@@ -3929,7 +3710,7 @@ def test_execute_plugin_instance_action(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3974,9 +3755,10 @@ def test_execute_plugin_instance_action_non_empty_request_with_auto_populated_fi
         client.execute_plugin_instance_action(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == plugin_service.ExecutePluginInstanceActionRequest(
+        request_msg = plugin_service.ExecutePluginInstanceActionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_execute_plugin_instance_action_use_cached_wrapped_rpc():
@@ -4072,9 +3854,15 @@ async def test_execute_plugin_instance_action_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.ExecutePluginInstanceActionRequest(),
+        {},
+    ],
+)
 async def test_execute_plugin_instance_action_async(
-    transport: str = "grpc_asyncio",
-    request_type=plugin_service.ExecutePluginInstanceActionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ApiHubPluginAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4083,7 +3871,7 @@ async def test_execute_plugin_instance_action_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4103,11 +3891,6 @@ async def test_execute_plugin_instance_action_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_execute_plugin_instance_action_async_from_dict():
-    await test_execute_plugin_instance_action_async(request_type=dict)
 
 
 def test_execute_plugin_instance_action_field_headers():
@@ -4282,8 +4065,8 @@ async def test_execute_plugin_instance_action_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        plugin_service.GetPluginInstanceRequest,
-        dict,
+        plugin_service.GetPluginInstanceRequest(),
+        {},
     ],
 )
 def test_get_plugin_instance(request_type, transport: str = "grpc"):
@@ -4294,7 +4077,7 @@ def test_get_plugin_instance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4350,9 +4133,10 @@ def test_get_plugin_instance_non_empty_request_with_auto_populated_field():
         client.get_plugin_instance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == plugin_service.GetPluginInstanceRequest(
+        request_msg = plugin_service.GetPluginInstanceRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_plugin_instance_use_cached_wrapped_rpc():
@@ -4437,10 +4221,14 @@ async def test_get_plugin_instance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_plugin_instance_async(
-    transport: str = "grpc_asyncio",
-    request_type=plugin_service.GetPluginInstanceRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.GetPluginInstanceRequest(),
+        {},
+    ],
+)
+async def test_get_plugin_instance_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiHubPluginAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4448,7 +4236,7 @@ async def test_get_plugin_instance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4479,11 +4267,6 @@ async def test_get_plugin_instance_async(
     assert response.state == plugin_service.PluginInstance.State.CREATING
     assert response.error_message == "error_message_value"
     assert response.source_project_id == "source_project_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_plugin_instance_async_from_dict():
-    await test_get_plugin_instance_async(request_type=dict)
 
 
 def test_get_plugin_instance_field_headers():
@@ -4640,8 +4423,8 @@ async def test_get_plugin_instance_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        plugin_service.ListPluginInstancesRequest,
-        dict,
+        plugin_service.ListPluginInstancesRequest(),
+        {},
     ],
 )
 def test_list_plugin_instances(request_type, transport: str = "grpc"):
@@ -4652,7 +4435,7 @@ def test_list_plugin_instances(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4702,11 +4485,12 @@ def test_list_plugin_instances_non_empty_request_with_auto_populated_field():
         client.list_plugin_instances(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == plugin_service.ListPluginInstancesRequest(
+        request_msg = plugin_service.ListPluginInstancesRequest(
             parent="parent_value",
             filter="filter_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_plugin_instances_use_cached_wrapped_rpc():
@@ -4792,9 +4576,15 @@ async def test_list_plugin_instances_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.ListPluginInstancesRequest(),
+        {},
+    ],
+)
 async def test_list_plugin_instances_async(
-    transport: str = "grpc_asyncio",
-    request_type=plugin_service.ListPluginInstancesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ApiHubPluginAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4803,7 +4593,7 @@ async def test_list_plugin_instances_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4826,11 +4616,6 @@ async def test_list_plugin_instances_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListPluginInstancesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_plugin_instances_async_from_dict():
-    await test_list_plugin_instances_async(request_type=dict)
 
 
 def test_list_plugin_instances_field_headers():
@@ -5035,6 +4820,9 @@ def test_list_plugin_instances_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, plugin_service.PluginInstance) for i in results)
@@ -5127,6 +4915,8 @@ async def test_list_plugin_instances_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5185,8 +4975,8 @@ async def test_list_plugin_instances_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        plugin_service.EnablePluginInstanceActionRequest,
-        dict,
+        plugin_service.EnablePluginInstanceActionRequest(),
+        {},
     ],
 )
 def test_enable_plugin_instance_action(request_type, transport: str = "grpc"):
@@ -5197,7 +4987,7 @@ def test_enable_plugin_instance_action(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5243,10 +5033,11 @@ def test_enable_plugin_instance_action_non_empty_request_with_auto_populated_fie
         client.enable_plugin_instance_action(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == plugin_service.EnablePluginInstanceActionRequest(
+        request_msg = plugin_service.EnablePluginInstanceActionRequest(
             name="name_value",
             action_id="action_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_enable_plugin_instance_action_use_cached_wrapped_rpc():
@@ -5342,9 +5133,15 @@ async def test_enable_plugin_instance_action_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.EnablePluginInstanceActionRequest(),
+        {},
+    ],
+)
 async def test_enable_plugin_instance_action_async(
-    transport: str = "grpc_asyncio",
-    request_type=plugin_service.EnablePluginInstanceActionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ApiHubPluginAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5353,7 +5150,7 @@ async def test_enable_plugin_instance_action_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5373,11 +5170,6 @@ async def test_enable_plugin_instance_action_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_enable_plugin_instance_action_async_from_dict():
-    await test_enable_plugin_instance_action_async(request_type=dict)
 
 
 def test_enable_plugin_instance_action_field_headers():
@@ -5544,8 +5336,8 @@ async def test_enable_plugin_instance_action_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        plugin_service.DisablePluginInstanceActionRequest,
-        dict,
+        plugin_service.DisablePluginInstanceActionRequest(),
+        {},
     ],
 )
 def test_disable_plugin_instance_action(request_type, transport: str = "grpc"):
@@ -5556,7 +5348,7 @@ def test_disable_plugin_instance_action(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5602,10 +5394,11 @@ def test_disable_plugin_instance_action_non_empty_request_with_auto_populated_fi
         client.disable_plugin_instance_action(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == plugin_service.DisablePluginInstanceActionRequest(
+        request_msg = plugin_service.DisablePluginInstanceActionRequest(
             name="name_value",
             action_id="action_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_disable_plugin_instance_action_use_cached_wrapped_rpc():
@@ -5701,9 +5494,15 @@ async def test_disable_plugin_instance_action_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.DisablePluginInstanceActionRequest(),
+        {},
+    ],
+)
 async def test_disable_plugin_instance_action_async(
-    transport: str = "grpc_asyncio",
-    request_type=plugin_service.DisablePluginInstanceActionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ApiHubPluginAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5712,7 +5511,7 @@ async def test_disable_plugin_instance_action_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5732,11 +5531,6 @@ async def test_disable_plugin_instance_action_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_disable_plugin_instance_action_async_from_dict():
-    await test_disable_plugin_instance_action_async(request_type=dict)
 
 
 def test_disable_plugin_instance_action_field_headers():
@@ -5903,8 +5697,8 @@ async def test_disable_plugin_instance_action_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        plugin_service.UpdatePluginInstanceRequest,
-        dict,
+        plugin_service.UpdatePluginInstanceRequest(),
+        {},
     ],
 )
 def test_update_plugin_instance(request_type, transport: str = "grpc"):
@@ -5915,7 +5709,7 @@ def test_update_plugin_instance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5969,7 +5763,8 @@ def test_update_plugin_instance_non_empty_request_with_auto_populated_field():
         client.update_plugin_instance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == plugin_service.UpdatePluginInstanceRequest()
+        request_msg = plugin_service.UpdatePluginInstanceRequest()
+        assert args[0] == request_msg
 
 
 def test_update_plugin_instance_use_cached_wrapped_rpc():
@@ -6055,9 +5850,15 @@ async def test_update_plugin_instance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.UpdatePluginInstanceRequest(),
+        {},
+    ],
+)
 async def test_update_plugin_instance_async(
-    transport: str = "grpc_asyncio",
-    request_type=plugin_service.UpdatePluginInstanceRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ApiHubPluginAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6066,7 +5867,7 @@ async def test_update_plugin_instance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6097,11 +5898,6 @@ async def test_update_plugin_instance_async(
     assert response.state == plugin_service.PluginInstance.State.CREATING
     assert response.error_message == "error_message_value"
     assert response.source_project_id == "source_project_id_value"
-
-
-@pytest.mark.asyncio
-async def test_update_plugin_instance_async_from_dict():
-    await test_update_plugin_instance_async(request_type=dict)
 
 
 def test_update_plugin_instance_field_headers():
@@ -6268,8 +6064,8 @@ async def test_update_plugin_instance_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        plugin_service.DeletePluginInstanceRequest,
-        dict,
+        plugin_service.DeletePluginInstanceRequest(),
+        {},
     ],
 )
 def test_delete_plugin_instance(request_type, transport: str = "grpc"):
@@ -6280,7 +6076,7 @@ def test_delete_plugin_instance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6325,9 +6121,10 @@ def test_delete_plugin_instance_non_empty_request_with_auto_populated_field():
         client.delete_plugin_instance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == plugin_service.DeletePluginInstanceRequest(
+        request_msg = plugin_service.DeletePluginInstanceRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_plugin_instance_use_cached_wrapped_rpc():
@@ -6423,9 +6220,15 @@ async def test_delete_plugin_instance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.DeletePluginInstanceRequest(),
+        {},
+    ],
+)
 async def test_delete_plugin_instance_async(
-    transport: str = "grpc_asyncio",
-    request_type=plugin_service.DeletePluginInstanceRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ApiHubPluginAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6434,7 +6237,7 @@ async def test_delete_plugin_instance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6454,11 +6257,6 @@ async def test_delete_plugin_instance_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_plugin_instance_async_from_dict():
-    await test_delete_plugin_instance_async(request_type=dict)
 
 
 def test_delete_plugin_instance_field_headers():
@@ -6612,6 +6410,387 @@ async def test_delete_plugin_instance_flattened_error_async():
         )
 
 
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.ManagePluginInstanceSourceDataRequest(),
+        {},
+    ],
+)
+def test_manage_plugin_instance_source_data(request_type, transport: str = "grpc"):
+    client = ApiHubPluginClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.manage_plugin_instance_source_data), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = plugin_service.ManagePluginInstanceSourceDataResponse()
+        response = client.manage_plugin_instance_source_data(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = plugin_service.ManagePluginInstanceSourceDataRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, plugin_service.ManagePluginInstanceSourceDataResponse)
+
+
+def test_manage_plugin_instance_source_data_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ApiHubPluginClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = plugin_service.ManagePluginInstanceSourceDataRequest(
+        name="name_value",
+        relative_path="relative_path_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.manage_plugin_instance_source_data), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.manage_plugin_instance_source_data(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = plugin_service.ManagePluginInstanceSourceDataRequest(
+            name="name_value",
+            relative_path="relative_path_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_manage_plugin_instance_source_data_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ApiHubPluginClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.manage_plugin_instance_source_data
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.manage_plugin_instance_source_data
+        ] = mock_rpc
+        request = {}
+        client.manage_plugin_instance_source_data(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.manage_plugin_instance_source_data(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_manage_plugin_instance_source_data_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ApiHubPluginAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.manage_plugin_instance_source_data
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.manage_plugin_instance_source_data
+        ] = mock_rpc
+
+        request = {}
+        await client.manage_plugin_instance_source_data(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.manage_plugin_instance_source_data(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.ManagePluginInstanceSourceDataRequest(),
+        {},
+    ],
+)
+async def test_manage_plugin_instance_source_data_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = ApiHubPluginAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.manage_plugin_instance_source_data), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            plugin_service.ManagePluginInstanceSourceDataResponse()
+        )
+        response = await client.manage_plugin_instance_source_data(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = plugin_service.ManagePluginInstanceSourceDataRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, plugin_service.ManagePluginInstanceSourceDataResponse)
+
+
+def test_manage_plugin_instance_source_data_field_headers():
+    client = ApiHubPluginClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = plugin_service.ManagePluginInstanceSourceDataRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.manage_plugin_instance_source_data), "__call__"
+    ) as call:
+        call.return_value = plugin_service.ManagePluginInstanceSourceDataResponse()
+        client.manage_plugin_instance_source_data(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_manage_plugin_instance_source_data_field_headers_async():
+    client = ApiHubPluginAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = plugin_service.ManagePluginInstanceSourceDataRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.manage_plugin_instance_source_data), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            plugin_service.ManagePluginInstanceSourceDataResponse()
+        )
+        await client.manage_plugin_instance_source_data(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_manage_plugin_instance_source_data_flattened():
+    client = ApiHubPluginClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.manage_plugin_instance_source_data), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = plugin_service.ManagePluginInstanceSourceDataResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.manage_plugin_instance_source_data(
+            name="name_value",
+            data_type=plugin_service.ManagePluginInstanceSourceDataRequest.DataType.PROXY_DEPLOYMENT_MANIFEST,
+            action=plugin_service.ManagePluginInstanceSourceDataRequest.Action.UPLOAD,
+            relative_path="relative_path_value",
+            data=b"data_blob",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].data_type
+        mock_val = plugin_service.ManagePluginInstanceSourceDataRequest.DataType.PROXY_DEPLOYMENT_MANIFEST
+        assert arg == mock_val
+        arg = args[0].action
+        mock_val = plugin_service.ManagePluginInstanceSourceDataRequest.Action.UPLOAD
+        assert arg == mock_val
+        arg = args[0].relative_path
+        mock_val = "relative_path_value"
+        assert arg == mock_val
+        arg = args[0].data
+        mock_val = b"data_blob"
+        assert arg == mock_val
+
+
+def test_manage_plugin_instance_source_data_flattened_error():
+    client = ApiHubPluginClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.manage_plugin_instance_source_data(
+            plugin_service.ManagePluginInstanceSourceDataRequest(),
+            name="name_value",
+            data_type=plugin_service.ManagePluginInstanceSourceDataRequest.DataType.PROXY_DEPLOYMENT_MANIFEST,
+            action=plugin_service.ManagePluginInstanceSourceDataRequest.Action.UPLOAD,
+            relative_path="relative_path_value",
+            data=b"data_blob",
+        )
+
+
+@pytest.mark.asyncio
+async def test_manage_plugin_instance_source_data_flattened_async():
+    client = ApiHubPluginAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.manage_plugin_instance_source_data), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = plugin_service.ManagePluginInstanceSourceDataResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            plugin_service.ManagePluginInstanceSourceDataResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.manage_plugin_instance_source_data(
+            name="name_value",
+            data_type=plugin_service.ManagePluginInstanceSourceDataRequest.DataType.PROXY_DEPLOYMENT_MANIFEST,
+            action=plugin_service.ManagePluginInstanceSourceDataRequest.Action.UPLOAD,
+            relative_path="relative_path_value",
+            data=b"data_blob",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].data_type
+        mock_val = plugin_service.ManagePluginInstanceSourceDataRequest.DataType.PROXY_DEPLOYMENT_MANIFEST
+        assert arg == mock_val
+        arg = args[0].action
+        mock_val = plugin_service.ManagePluginInstanceSourceDataRequest.Action.UPLOAD
+        assert arg == mock_val
+        arg = args[0].relative_path
+        mock_val = "relative_path_value"
+        assert arg == mock_val
+        arg = args[0].data
+        mock_val = b"data_blob"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_manage_plugin_instance_source_data_flattened_error_async():
+    client = ApiHubPluginAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.manage_plugin_instance_source_data(
+            plugin_service.ManagePluginInstanceSourceDataRequest(),
+            name="name_value",
+            data_type=plugin_service.ManagePluginInstanceSourceDataRequest.DataType.PROXY_DEPLOYMENT_MANIFEST,
+            action=plugin_service.ManagePluginInstanceSourceDataRequest.Action.UPLOAD,
+            relative_path="relative_path_value",
+            data=b"data_blob",
+        )
+
+
 def test_get_plugin_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -6661,19 +6840,19 @@ def test_get_plugin_rest_required_fields(request_type=plugin_service.GetPluginRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_plugin._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetPlugin,
+        "_BaseGetPlugin__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_plugin._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6719,15 +6898,6 @@ def test_get_plugin_rest_required_fields(request_type=plugin_service.GetPluginRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_plugin_rest_unset_required_fields():
-    transport = transports.ApiHubPluginRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_plugin._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_plugin_rest_flattened():
@@ -6838,19 +7008,19 @@ def test_enable_plugin_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).enable_plugin._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseEnablePlugin,
+        "_BaseEnablePlugin__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).enable_plugin._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6897,15 +7067,6 @@ def test_enable_plugin_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_enable_plugin_rest_unset_required_fields():
-    transport = transports.ApiHubPluginRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.enable_plugin._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_enable_plugin_rest_flattened():
@@ -7017,19 +7178,19 @@ def test_disable_plugin_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).disable_plugin._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDisablePlugin,
+        "_BaseDisablePlugin__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).disable_plugin._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7076,15 +7237,6 @@ def test_disable_plugin_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_disable_plugin_rest_unset_required_fields():
-    transport = transports.ApiHubPluginRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.disable_plugin._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_disable_plugin_rest_flattened():
@@ -7196,21 +7348,22 @@ def test_create_plugin_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_plugin._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreatePlugin,
+        "_BaseCreatePlugin__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_plugin._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("plugin_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("pluginId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7257,23 +7410,6 @@ def test_create_plugin_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_plugin_rest_unset_required_fields():
-    transport = transports.ApiHubPluginRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_plugin._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("pluginId",))
-        & set(
-            (
-                "parent",
-                "plugin",
-            )
-        )
-    )
 
 
 def test_create_plugin_rest_flattened():
@@ -7388,27 +7524,28 @@ def test_list_plugins_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_plugins._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListPlugins,
+        "_BaseListPlugins__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_plugins._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7454,24 +7591,6 @@ def test_list_plugins_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_plugins_rest_unset_required_fields():
-    transport = transports.ApiHubPluginRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_plugins._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_plugins_rest_flattened():
@@ -7585,6 +7704,9 @@ def test_list_plugins_rest_pager(transport: str = "rest"):
 
         pager = client.list_plugins(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, plugin_service.Plugin) for i in results)
@@ -7649,19 +7771,19 @@ def test_delete_plugin_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_plugin._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeletePlugin,
+        "_BaseDeletePlugin__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_plugin._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7704,15 +7826,6 @@ def test_delete_plugin_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_plugin_rest_unset_required_fields():
-    transport = transports.ApiHubPluginRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_plugin._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_plugin_rest_flattened():
@@ -7830,21 +7943,22 @@ def test_create_plugin_instance_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_plugin_instance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreatePluginInstance,
+        "_BaseCreatePluginInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_plugin_instance._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("plugin_instance_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("pluginInstanceId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7888,23 +8002,6 @@ def test_create_plugin_instance_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_plugin_instance_rest_unset_required_fields():
-    transport = transports.ApiHubPluginRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_plugin_instance._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("pluginInstanceId",))
-        & set(
-            (
-                "parent",
-                "pluginInstance",
-            )
-        )
-    )
 
 
 def test_create_plugin_instance_rest_flattened():
@@ -8029,19 +8126,19 @@ def test_execute_plugin_instance_action_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_plugin_instance_action._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseExecutePluginInstanceAction,
+        "_BaseExecutePluginInstanceAction__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_plugin_instance_action._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8085,25 +8182,6 @@ def test_execute_plugin_instance_action_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_execute_plugin_instance_action_rest_unset_required_fields():
-    transport = transports.ApiHubPluginRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.execute_plugin_instance_action._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "actionExecutionDetail",
-            )
-        )
-    )
 
 
 def test_execute_plugin_instance_action_rest_flattened():
@@ -8225,19 +8303,19 @@ def test_get_plugin_instance_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_plugin_instance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetPluginInstance,
+        "_BaseGetPluginInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_plugin_instance._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8283,15 +8361,6 @@ def test_get_plugin_instance_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_plugin_instance_rest_unset_required_fields():
-    transport = transports.ApiHubPluginRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_plugin_instance._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_plugin_instance_rest_flattened():
@@ -8410,27 +8479,28 @@ def test_list_plugin_instances_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_plugin_instances._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListPluginInstances,
+        "_BaseListPluginInstances__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_plugin_instances._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -8476,24 +8546,6 @@ def test_list_plugin_instances_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_plugin_instances_rest_unset_required_fields():
-    transport = transports.ApiHubPluginRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_plugin_instances._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_plugin_instances_rest_flattened():
@@ -8612,6 +8664,9 @@ def test_list_plugin_instances_rest_pager(transport: str = "rest"):
 
         pager = client.list_plugin_instances(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, plugin_service.PluginInstance) for i in results)
@@ -8682,20 +8737,20 @@ def test_enable_plugin_instance_action_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).enable_plugin_instance_action._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseEnablePluginInstanceAction,
+        "_BaseEnablePluginInstanceAction__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
     jsonified_request["actionId"] = "action_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).enable_plugin_instance_action._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8741,25 +8796,6 @@ def test_enable_plugin_instance_action_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_enable_plugin_instance_action_rest_unset_required_fields():
-    transport = transports.ApiHubPluginRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.enable_plugin_instance_action._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "actionId",
-            )
-        )
-    )
 
 
 def test_enable_plugin_instance_action_rest_flattened():
@@ -8883,20 +8919,20 @@ def test_disable_plugin_instance_action_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).disable_plugin_instance_action._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDisablePluginInstanceAction,
+        "_BaseDisablePluginInstanceAction__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
     jsonified_request["actionId"] = "action_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).disable_plugin_instance_action._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8942,25 +8978,6 @@ def test_disable_plugin_instance_action_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_disable_plugin_instance_action_rest_unset_required_fields():
-    transport = transports.ApiHubPluginRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.disable_plugin_instance_action._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "actionId",
-            )
-        )
-    )
 
 
 def test_disable_plugin_instance_action_rest_flattened():
@@ -9078,19 +9095,20 @@ def test_update_plugin_instance_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_plugin_instance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdatePluginInstance,
+        "_BaseUpdatePluginInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_plugin_instance._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -9135,15 +9153,6 @@ def test_update_plugin_instance_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_plugin_instance_rest_unset_required_fields():
-    transport = transports.ApiHubPluginRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_plugin_instance._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("pluginInstance",)))
 
 
 def test_update_plugin_instance_rest_flattened():
@@ -9270,19 +9279,19 @@ def test_delete_plugin_instance_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_plugin_instance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeletePluginInstance,
+        "_BaseDeletePluginInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_plugin_instance._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -9325,15 +9334,6 @@ def test_delete_plugin_instance_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_plugin_instance_rest_unset_required_fields():
-    transport = transports.ApiHubPluginRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_plugin_instance._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_plugin_instance_rest_flattened():
@@ -9391,6 +9391,205 @@ def test_delete_plugin_instance_rest_flattened_error(transport: str = "rest"):
         client.delete_plugin_instance(
             plugin_service.DeletePluginInstanceRequest(),
             name="name_value",
+        )
+
+
+def test_manage_plugin_instance_source_data_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ApiHubPluginClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.manage_plugin_instance_source_data
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.manage_plugin_instance_source_data
+        ] = mock_rpc
+
+        request = {}
+        client.manage_plugin_instance_source_data(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.manage_plugin_instance_source_data(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_manage_plugin_instance_source_data_rest_required_fields(
+    request_type=plugin_service.ManagePluginInstanceSourceDataRequest,
+):
+    transport_class = transports.ApiHubPluginRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["relative_path"] = ""
+    request_init["data"] = b""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseManagePluginInstanceSourceData,
+        "_BaseManagePluginInstanceSourceData__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["relativePath"] = "relative_path_value"
+    jsonified_request["data"] = b"data_blob"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "relativePath" in jsonified_request
+    assert jsonified_request["relativePath"] == "relative_path_value"
+    assert "data" in jsonified_request
+    assert jsonified_request["data"] == b"data_blob"
+
+    client = ApiHubPluginClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = plugin_service.ManagePluginInstanceSourceDataResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = plugin_service.ManagePluginInstanceSourceDataResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.manage_plugin_instance_source_data(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_manage_plugin_instance_source_data_rest_flattened():
+    client = ApiHubPluginClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = plugin_service.ManagePluginInstanceSourceDataResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/plugins/sample3/instances/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            data_type=plugin_service.ManagePluginInstanceSourceDataRequest.DataType.PROXY_DEPLOYMENT_MANIFEST,
+            action=plugin_service.ManagePluginInstanceSourceDataRequest.Action.UPLOAD,
+            relative_path="relative_path_value",
+            data=b"data_blob",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = plugin_service.ManagePluginInstanceSourceDataResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.manage_plugin_instance_source_data(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/plugins/*/instances/*}:manageSourceData"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_manage_plugin_instance_source_data_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = ApiHubPluginClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.manage_plugin_instance_source_data(
+            plugin_service.ManagePluginInstanceSourceDataRequest(),
+            name="name_value",
+            data_type=plugin_service.ManagePluginInstanceSourceDataRequest.DataType.PROXY_DEPLOYMENT_MANIFEST,
+            action=plugin_service.ManagePluginInstanceSourceDataRequest.Action.UPLOAD,
+            relative_path="relative_path_value",
+            data=b"data_blob",
         )
 
 
@@ -9517,7 +9716,6 @@ def test_get_plugin_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.GetPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -9538,7 +9736,6 @@ def test_enable_plugin_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.EnablePluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -9559,7 +9756,6 @@ def test_disable_plugin_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.DisablePluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -9580,7 +9776,6 @@ def test_create_plugin_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.CreatePluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -9601,7 +9796,6 @@ def test_list_plugins_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.ListPluginsRequest()
-
         assert args[0] == request_msg
 
 
@@ -9622,7 +9816,6 @@ def test_delete_plugin_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.DeletePluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -9645,7 +9838,6 @@ def test_create_plugin_instance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.CreatePluginInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -9668,7 +9860,6 @@ def test_execute_plugin_instance_action_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.ExecutePluginInstanceActionRequest()
-
         assert args[0] == request_msg
 
 
@@ -9691,7 +9882,6 @@ def test_get_plugin_instance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.GetPluginInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -9714,7 +9904,6 @@ def test_list_plugin_instances_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.ListPluginInstancesRequest()
-
         assert args[0] == request_msg
 
 
@@ -9737,7 +9926,6 @@ def test_enable_plugin_instance_action_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.EnablePluginInstanceActionRequest()
-
         assert args[0] == request_msg
 
 
@@ -9760,7 +9948,6 @@ def test_disable_plugin_instance_action_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.DisablePluginInstanceActionRequest()
-
         assert args[0] == request_msg
 
 
@@ -9783,7 +9970,6 @@ def test_update_plugin_instance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.UpdatePluginInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -9806,7 +9992,28 @@ def test_delete_plugin_instance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.DeletePluginInstanceRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_manage_plugin_instance_source_data_empty_call_grpc():
+    client = ApiHubPluginClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.manage_plugin_instance_source_data), "__call__"
+    ) as call:
+        call.return_value = plugin_service.ManagePluginInstanceSourceDataResponse()
+        client.manage_plugin_instance_source_data(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = plugin_service.ManagePluginInstanceSourceDataRequest()
         assert args[0] == request_msg
 
 
@@ -9853,7 +10060,6 @@ async def test_get_plugin_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.GetPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -9886,7 +10092,6 @@ async def test_enable_plugin_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.EnablePluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -9919,7 +10124,6 @@ async def test_disable_plugin_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.DisablePluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -9952,7 +10156,6 @@ async def test_create_plugin_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.CreatePluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -9979,7 +10182,6 @@ async def test_list_plugins_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.ListPluginsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10004,7 +10206,6 @@ async def test_delete_plugin_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.DeletePluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -10031,7 +10232,6 @@ async def test_create_plugin_instance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.CreatePluginInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -10058,7 +10258,6 @@ async def test_execute_plugin_instance_action_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.ExecutePluginInstanceActionRequest()
-
         assert args[0] == request_msg
 
 
@@ -10091,7 +10290,6 @@ async def test_get_plugin_instance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.GetPluginInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -10120,7 +10318,6 @@ async def test_list_plugin_instances_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.ListPluginInstancesRequest()
-
         assert args[0] == request_msg
 
 
@@ -10147,7 +10344,6 @@ async def test_enable_plugin_instance_action_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.EnablePluginInstanceActionRequest()
-
         assert args[0] == request_msg
 
 
@@ -10174,7 +10370,6 @@ async def test_disable_plugin_instance_action_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.DisablePluginInstanceActionRequest()
-
         assert args[0] == request_msg
 
 
@@ -10207,7 +10402,6 @@ async def test_update_plugin_instance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.UpdatePluginInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -10234,7 +10428,32 @@ async def test_delete_plugin_instance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.DeletePluginInstanceRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_manage_plugin_instance_source_data_empty_call_grpc_asyncio():
+    client = ApiHubPluginAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.manage_plugin_instance_source_data), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            plugin_service.ManagePluginInstanceSourceDataResponse()
+        )
+        await client.manage_plugin_instance_source_data(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = plugin_service.ManagePluginInstanceSourceDataRequest()
         assert args[0] == request_msg
 
 
@@ -11267,6 +11486,7 @@ def test_create_plugin_instance_rest_call_success(request_type):
                         "error_message": "error_message_value",
                         "start_time": {"seconds": 751, "nanos": 543},
                         "end_time": {},
+                        "result_metadata": "result_metadata_value",
                     },
                 },
                 "action_id": "action_id_value",
@@ -11287,6 +11507,7 @@ def test_create_plugin_instance_rest_call_success(request_type):
         "create_time": {},
         "update_time": {},
         "source_project_id": "source_project_id_value",
+        "source_environments_config": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -12198,6 +12419,7 @@ def test_update_plugin_instance_rest_call_success(request_type):
                         "error_message": "error_message_value",
                         "start_time": {"seconds": 751, "nanos": 543},
                         "end_time": {},
+                        "result_metadata": "result_metadata_value",
                     },
                 },
                 "action_id": "action_id_value",
@@ -12218,6 +12440,7 @@ def test_update_plugin_instance_rest_call_success(request_type):
         "create_time": {},
         "update_time": {},
         "source_project_id": "source_project_id_value",
+        "source_environments_config": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -12507,6 +12730,147 @@ def test_delete_plugin_instance_rest_interceptors(null_interceptor):
         post_with_metadata.return_value = operations_pb2.Operation(), metadata
 
         client.delete_plugin_instance(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_manage_plugin_instance_source_data_rest_bad_request(
+    request_type=plugin_service.ManagePluginInstanceSourceDataRequest,
+):
+    client = ApiHubPluginClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/plugins/sample3/instances/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.manage_plugin_instance_source_data(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        plugin_service.ManagePluginInstanceSourceDataRequest,
+        dict,
+    ],
+)
+def test_manage_plugin_instance_source_data_rest_call_success(request_type):
+    client = ApiHubPluginClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/plugins/sample3/instances/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = plugin_service.ManagePluginInstanceSourceDataResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = plugin_service.ManagePluginInstanceSourceDataResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.manage_plugin_instance_source_data(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, plugin_service.ManagePluginInstanceSourceDataResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_manage_plugin_instance_source_data_rest_interceptors(null_interceptor):
+    transport = transports.ApiHubPluginRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ApiHubPluginRestInterceptor(),
+    )
+    client = ApiHubPluginClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ApiHubPluginRestInterceptor,
+            "post_manage_plugin_instance_source_data",
+        ) as post,
+        mock.patch.object(
+            transports.ApiHubPluginRestInterceptor,
+            "post_manage_plugin_instance_source_data_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ApiHubPluginRestInterceptor,
+            "pre_manage_plugin_instance_source_data",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = plugin_service.ManagePluginInstanceSourceDataRequest.pb(
+            plugin_service.ManagePluginInstanceSourceDataRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = plugin_service.ManagePluginInstanceSourceDataResponse.to_json(
+            plugin_service.ManagePluginInstanceSourceDataResponse()
+        )
+        req.return_value.content = return_value
+
+        request = plugin_service.ManagePluginInstanceSourceDataRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = plugin_service.ManagePluginInstanceSourceDataResponse()
+        post_with_metadata.return_value = (
+            plugin_service.ManagePluginInstanceSourceDataResponse(),
+            metadata,
+        )
+
+        client.manage_plugin_instance_source_data(
             request,
             metadata=[
                 ("key", "val"),
@@ -12916,7 +13280,6 @@ def test_get_plugin_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.GetPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -12936,7 +13299,6 @@ def test_enable_plugin_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.EnablePluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -12956,7 +13318,6 @@ def test_disable_plugin_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.DisablePluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -12976,7 +13337,6 @@ def test_create_plugin_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.CreatePluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -12996,7 +13356,6 @@ def test_list_plugins_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.ListPluginsRequest()
-
         assert args[0] == request_msg
 
 
@@ -13016,7 +13375,6 @@ def test_delete_plugin_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.DeletePluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -13038,7 +13396,6 @@ def test_create_plugin_instance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.CreatePluginInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -13060,7 +13417,6 @@ def test_execute_plugin_instance_action_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.ExecutePluginInstanceActionRequest()
-
         assert args[0] == request_msg
 
 
@@ -13082,7 +13438,6 @@ def test_get_plugin_instance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.GetPluginInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -13104,7 +13459,6 @@ def test_list_plugin_instances_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.ListPluginInstancesRequest()
-
         assert args[0] == request_msg
 
 
@@ -13126,7 +13480,6 @@ def test_enable_plugin_instance_action_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.EnablePluginInstanceActionRequest()
-
         assert args[0] == request_msg
 
 
@@ -13148,7 +13501,6 @@ def test_disable_plugin_instance_action_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.DisablePluginInstanceActionRequest()
-
         assert args[0] == request_msg
 
 
@@ -13170,7 +13522,6 @@ def test_update_plugin_instance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.UpdatePluginInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -13192,7 +13543,27 @@ def test_delete_plugin_instance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = plugin_service.DeletePluginInstanceRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_manage_plugin_instance_source_data_empty_call_rest():
+    client = ApiHubPluginClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.manage_plugin_instance_source_data), "__call__"
+    ) as call:
+        client.manage_plugin_instance_source_data(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = plugin_service.ManagePluginInstanceSourceDataRequest()
         assert args[0] == request_msg
 
 
@@ -13260,6 +13631,7 @@ def test_api_hub_plugin_base_transport():
         "disable_plugin_instance_action",
         "update_plugin_instance",
         "delete_plugin_instance",
+        "manage_plugin_instance_source_data",
         "get_location",
         "list_locations",
         "get_operation",
@@ -13307,7 +13679,11 @@ def test_api_hub_plugin_base_transport_with_credentials_file():
         load_creds.assert_called_once_with(
             "credentials.json",
             scopes=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             quota_project_id="octopus",
         )
 
@@ -13333,7 +13709,11 @@ def test_api_hub_plugin_auth_adc():
         ApiHubPluginClient()
         adc.assert_called_once_with(
             scopes=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             quota_project_id=None,
         )
 
@@ -13353,7 +13733,11 @@ def test_api_hub_plugin_transport_auth_adc(transport_class):
         transport_class(quota_project_id="octopus", scopes=["1", "2"])
         adc.assert_called_once_with(
             scopes=["1", "2"],
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             quota_project_id="octopus",
         )
 
@@ -13406,7 +13790,11 @@ def test_api_hub_plugin_transport_create_channel(transport_class, grpc_helpers):
             credentials=creds,
             credentials_file=None,
             quota_project_id="octopus",
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/apihub.readonly",
+                "https://www.googleapis.com/auth/apihub.readwrite",
+                "https://www.googleapis.com/auth/cloud-platform",
+            ),
             scopes=["1", "2"],
             default_host="apihub.googleapis.com",
             ssl_credentials=None,
@@ -13574,6 +13962,9 @@ def test_api_hub_plugin_client_transport_session_collision(transport_name):
     assert session1 != session2
     session1 = client1.transport.delete_plugin_instance._session
     session2 = client2.transport.delete_plugin_instance._session
+    assert session1 != session2
+    session1 = client1.transport.manage_plugin_instance_source_data._session
+    session2 = client2.transport.manage_plugin_instance_source_data._session
     assert session1 != session2
 
 

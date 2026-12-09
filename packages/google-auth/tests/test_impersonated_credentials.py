@@ -21,14 +21,18 @@ from unittest import mock
 
 import pytest  # type: ignore
 
-from google.auth import _helpers
-from google.auth import crypt
-from google.auth import exceptions
-from google.auth import impersonated_credentials
-from google.auth import transport
+from google.auth import (
+    _helpers,
+    crypt,
+    environment_vars,
+    exceptions,
+    impersonated_credentials,
+    transport,
+)
+from google.auth import credentials as auth_credentials
+from google.auth.credentials import DEFAULT_UNIVERSE_DOMAIN
 from google.auth.impersonated_credentials import Credentials
-from google.oauth2 import credentials
-from google.oauth2 import service_account
+from google.oauth2 import credentials, service_account
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "", "data")
 
@@ -36,6 +40,9 @@ with open(os.path.join(DATA_DIR, "privatekey.pem"), "rb") as fh:
     PRIVATE_KEY_BYTES = fh.read()
 
 SERVICE_ACCOUNT_JSON_FILE = os.path.join(DATA_DIR, "service_account.json")
+EXTERNAL_ACCOUNT_AUTHORIZED_USER_JSON_FILE = os.path.join(
+    DATA_DIR, "external_account_authorized_user.json"
+)
 IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_FILE = os.path.join(
     DATA_DIR, "impersonated_service_account_authorized_user_source.json"
 )
@@ -53,18 +60,17 @@ ID_TOKEN_EXPIRY = 1564475051
 with open(SERVICE_ACCOUNT_JSON_FILE, "rb") as fh:
     SERVICE_ACCOUNT_INFO = json.load(fh)
 
+with open(EXTERNAL_ACCOUNT_AUTHORIZED_USER_JSON_FILE, "rb") as fh:
+    EXTERNAL_ACCOUNT_AUTHORIZED_USER_INFO = json.load(fh)
+
 with open(IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_FILE, "rb") as fh:
     IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_INFO = json.load(fh)
 
 SIGNER = crypt.RSASigner.from_string(PRIVATE_KEY_BYTES, "1")
 TOKEN_URI = "https://example.com/oauth2/token"
 
-ACCESS_TOKEN_REQUEST_METRICS_HEADER_VALUE = (
-    "gl-python/3.7 auth/1.1 auth-request-type/at cred-type/imp"
-)
-ID_TOKEN_REQUEST_METRICS_HEADER_VALUE = (
-    "gl-python/3.7 auth/1.1 auth-request-type/it cred-type/imp"
-)
+ACCESS_TOKEN_REQUEST_METRICS_HEADER_VALUE = "gl-python/<python-version> auth/<library-version> auth-request-type/at cred-type/imp"
+ID_TOKEN_REQUEST_METRICS_HEADER_VALUE = "gl-python/<python-version> auth/<library-version> auth-request-type/it cred-type/imp"
 
 
 @pytest.fixture
@@ -639,6 +645,26 @@ class TestImpersonatedCredentials(object):
 
         assert signature == b"signature"
 
+    @mock.patch(
+        "google.auth.transport.requests.AuthorizedSession.configure_mtls_channel",
+        autospec=True,
+    )
+    def test_sign_bytes_configures_mtls(
+        self, mock_configure_mtls, mock_donor_credentials, mock_authorizedsession_sign
+    ):
+        credentials = self.make_credentials(lifetime=None)
+        # Refresh is needed to make credentials valid before signing
+        request = self.make_request(
+            data=json.dumps(
+                {"accessToken": "token", "expireTime": "2026-06-09T00:00:00Z"}
+            ),
+            status=http_client.OK,
+        )
+        credentials.refresh(request)
+
+        credentials.sign_bytes(b"signed bytes")
+        mock_configure_mtls.assert_called_once()
+
     def test_sign_bytes_failure(self):
         credentials = self.make_credentials(lifetime=None)
 
@@ -717,13 +743,35 @@ class TestImpersonatedCredentials(object):
 
         assert credentials._build_regional_access_boundary_lookup_url() is None
 
-    def test_build_regional_access_boundary_lookup_url_success(self):
+    def test_build_regional_access_boundary_lookup_url_success_standard(
+        self, monkeypatch
+    ):
+        from google.auth.transport import _mtls_helper
+
+        monkeypatch.setattr(_mtls_helper, "check_use_client_cert", lambda: False)
+
         credentials = self.make_credentials()
-        # Ensure service_account_email is properly set by default mock
+        url = credentials._build_regional_access_boundary_lookup_url()
         expected_url = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/{}/allowedLocations".format(
             credentials.service_account_email
         )
-        assert credentials._build_regional_access_boundary_lookup_url() == expected_url
+        assert url == expected_url
+
+    def test_build_regional_access_boundary_lookup_url_success_mtls(self, monkeypatch):
+        from google.auth.transport import _mtls_helper
+
+        monkeypatch.setattr(_mtls_helper, "check_use_client_cert", lambda: True)
+
+        credentials = self.make_credentials()
+        url = credentials._build_regional_access_boundary_lookup_url()
+        expected_url = "https://iamcredentials.mtls.googleapis.com/v1/projects/-/serviceAccounts/{}/allowedLocations".format(
+            credentials.service_account_email
+        )
+        assert url == expected_url
+
+    def test_build_regional_access_boundary_lookup_url_with_subject(self):
+        credentials = self.make_credentials(subject="user@example.com")
+        assert credentials._build_regional_access_boundary_lookup_url() is None
 
     def test_with_scopes_provide_default_scopes(self):
         credentials = self.make_credentials()
@@ -732,6 +780,29 @@ class TestImpersonatedCredentials(object):
             ["fake_scope1"], default_scopes=["fake_scope2"]
         )
         assert credentials._target_scopes == ["fake_scope1"]
+
+    @mock.patch(
+        "google.auth.transport.requests.AuthorizedSession.configure_mtls_channel",
+        autospec=True,
+    )
+    def test_id_token_refresh_configures_mtls(
+        self, mock_configure_mtls, mock_donor_credentials
+    ):
+        credentials = self.make_credentials(lifetime=None)
+        credentials.token = "token"
+        id_creds = impersonated_credentials.IDTokenCredentials(
+            credentials, target_audience="https://foo.bar"
+        )
+
+        with mock.patch(
+            "google.auth.transport.requests.AuthorizedSession.post", autospec=True
+        ) as mock_post:
+            mock_post.return_value = MockResponse(
+                {"token": ID_TOKEN_DATA}, http_client.OK
+            )
+            id_creds.refresh(None)
+
+            mock_configure_mtls.assert_called_once()
 
     def test_id_token_success(
         self, mock_donor_credentials, mock_authorizedsession_idtoken
@@ -906,7 +977,7 @@ class TestImpersonatedCredentials(object):
         with pytest.raises(exceptions.GoogleAuthError) as excinfo:
             impersonated_credentials.IDTokenCredentials(credentials)
 
-        assert excinfo.match("Provided Credential must be" " impersonated_credentials")
+        assert excinfo.match("Provided Credential must be impersonated_credentials")
 
     def test_id_token_with_include_email(
         self, mock_donor_credentials, mock_authorizedsession_idtoken
@@ -1023,3 +1094,895 @@ class TestImpersonatedCredentials(object):
             == "Unable to acquire impersonated credentials: No signed JWT in response."
         )
         assert excinfo.value.args[1] == "invalid_data"
+
+    def test_rab_lookup_inherits_explicit_universe_domain_from_source(
+        self, monkeypatch
+    ):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
+        with open(SERVICE_ACCOUNT_JSON_FILE, "r") as fh:
+            sa_info = json.load(fh)
+        sa_info.pop("universe_domain", None)
+
+        omitted_source = service_account.Credentials.from_service_account_info(sa_info)
+        omitted_impersonated = Credentials(
+            source_credentials=omitted_source,
+            target_principal="target@example.iam.gserviceaccount.com",
+            target_scopes=["https://www.googleapis.com/auth/devstorage.read_only"],
+        )
+        assert omitted_impersonated.universe_domain == DEFAULT_UNIVERSE_DOMAIN
+        assert (
+            omitted_impersonated._is_regional_access_boundary_lookup_required() is False
+        )
+
+        explicit_source = omitted_source.with_universe_domain(DEFAULT_UNIVERSE_DOMAIN)
+        explicit_impersonated = Credentials(
+            source_credentials=explicit_source,
+            target_principal="target@example.iam.gserviceaccount.com",
+            target_scopes=["https://www.googleapis.com/auth/devstorage.read_only"],
+        )
+        assert (
+            explicit_impersonated._is_regional_access_boundary_lookup_required() is True
+        )
+
+    @pytest.mark.parametrize(
+        "explicit_universe",
+        [DEFAULT_UNIVERSE_DOMAIN, DEFAULT_UNIVERSE_DOMAIN.upper()],
+    )
+    def test_explicit_universe_domain_over_omitted_source_enables_rab_and_dwd(
+        self, explicit_universe, monkeypatch
+    ):
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
+        with open(SERVICE_ACCOUNT_JSON_FILE, "r") as fh:
+            sa_info = json.load(fh)
+        sa_info.pop("universe_domain", None)
+        omitted_source = service_account.Credentials.from_service_account_info(sa_info)
+
+        creds = Credentials(
+            source_credentials=omitted_source,
+            target_principal="target@example.iam.gserviceaccount.com",
+            target_scopes=["https://www.googleapis.com/auth/devstorage.read_only"],
+            universe_domain=explicit_universe,
+        )
+        assert creds.universe_domain == DEFAULT_UNIVERSE_DOMAIN
+        assert creds._is_regional_access_boundary_lookup_required() is True
+        assert (
+            creds.with_scopes(
+                ["https://www.googleapis.com/auth/devstorage.read_only"]
+            )._is_regional_access_boundary_lookup_required()
+            is True
+        )
+
+        # Domain-wide delegation refresh also succeeds with canonical casing.
+        dwd_creds = Credentials(
+            source_credentials=omitted_source,
+            target_principal="target@example.iam.gserviceaccount.com",
+            target_scopes=["https://www.googleapis.com/auth/devstorage.read_only"],
+            subject="user@example.com",
+            universe_domain=explicit_universe,
+        )
+        assert dwd_creds.universe_domain == DEFAULT_UNIVERSE_DOMAIN
+        dwd_creds._source_credentials.token = "source-token"
+        dwd_creds._source_credentials.expiry = _helpers.utcnow() + datetime.timedelta(
+            seconds=500
+        )
+        request = self.make_request(
+            data=json.dumps({"signedJwt": "signed-jwt"}),
+            status=http_client.OK,
+        )
+        with mock.patch(
+            "google.oauth2._client.jwt_grant",
+            return_value=(
+                "dwd-token",
+                _helpers.utcnow() + datetime.timedelta(seconds=500),
+                {},
+            ),
+            autospec=True,
+        ) as mock_jwt_grant:
+            dwd_creds.refresh(request)
+
+        assert dwd_creds.token == "dwd-token"
+        mock_jwt_grant.assert_called_once()
+
+    @mock.patch(
+        "google.auth.compute_engine._metadata._get_explicit_universe_domain",
+        autospec=True,
+    )
+    def test_rab_lookup_resolves_lazy_compute_engine_source_universe_domain(
+        self, mock_get_universe_domain, monkeypatch
+    ):
+        from google.auth import compute_engine
+
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
+
+        mock_get_universe_domain.return_value = None
+        missing_impersonated = Credentials(
+            source_credentials=compute_engine.Credentials(),
+            target_principal="target@example.iam.gserviceaccount.com",
+            target_scopes=["https://www.googleapis.com/auth/devstorage.read_only"],
+        )
+        assert missing_impersonated.universe_domain == DEFAULT_UNIVERSE_DOMAIN
+        assert (
+            missing_impersonated._is_regional_access_boundary_lookup_required() is False
+        )
+
+        mock_get_universe_domain.return_value = DEFAULT_UNIVERSE_DOMAIN
+        confirmed_impersonated = Credentials(
+            source_credentials=compute_engine.Credentials(),
+            target_principal="target@example.iam.gserviceaccount.com",
+            target_scopes=["https://www.googleapis.com/auth/devstorage.read_only"],
+        )
+        assert (
+            confirmed_impersonated._is_regional_access_boundary_lookup_required()
+            is True
+        )
+
+    def test_rab_lookup_skips_omitted_non_rab_and_custom_sources(self, monkeypatch):
+        from google.auth import downscoped
+
+        monkeypatch.setenv(
+            environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+            "true",
+        )
+        oauth_source = credentials.Credentials(token="access-token")
+        downscoped_source = downscoped.Credentials(
+            source_credentials=oauth_source,
+            credential_access_boundary=downscoped.CredentialAccessBoundary(
+                rules=[
+                    downscoped.AccessBoundaryRule(
+                        available_resource="//storage.googleapis.com/projects/_/buckets/b",
+                        available_permissions=["inRole:roles/storage.objectViewer"],
+                    )
+                ]
+            ),
+        )
+        custom_default_source = mock.Mock(universe_domain=DEFAULT_UNIVERSE_DOMAIN)
+        custom_none_source = mock.Mock(universe_domain=None)
+        custom_other_source = mock.Mock(universe_domain="example.com")
+
+        for source, expected_universe in [
+            (oauth_source, DEFAULT_UNIVERSE_DOMAIN),
+            (downscoped_source, DEFAULT_UNIVERSE_DOMAIN),
+            (custom_default_source, DEFAULT_UNIVERSE_DOMAIN),
+            (custom_none_source, DEFAULT_UNIVERSE_DOMAIN),
+            (custom_other_source, "example.com"),
+        ]:
+            impersonated = Credentials(
+                source_credentials=source,
+                target_principal="target@example.iam.gserviceaccount.com",
+                target_scopes=["https://www.googleapis.com/auth/devstorage.read_only"],
+            )
+            assert impersonated.universe_domain == expected_universe
+            assert impersonated._is_regional_access_boundary_lookup_required() is False
+
+    @pytest.mark.parametrize(
+        "iam_endpoint_override,expected_sign_url",
+        [
+            pytest.param(
+                "https://us-east1-iamcredentials.googleapis.com/v1/projects/-"
+                "/serviceAccounts/impersonated@project.iam.gserviceaccount.com:generateAccessToken",
+                "https://us-east1-iamcredentials.googleapis.com/v1/projects/-"
+                "/serviceAccounts/impersonated@project.iam.gserviceaccount.com:signBlob",
+                id="full_generate_access_token_url",
+            ),
+            pytest.param(
+                "https://iamcredentials.example.com/v1/projects/-"
+                "/serviceAccounts/impersonated@project.iam.gserviceaccount.com:generateAccessToken?alt=json",
+                "https://iamcredentials.example.com/v1/projects/-"
+                "/serviceAccounts/impersonated@project.iam.gserviceaccount.com:signBlob?alt=json",
+                id="full_url_with_query",
+            ),
+            pytest.param(
+                "https://proxy.example.com/iam/",
+                "https://proxy.example.com/iam/v1/projects/-"
+                "/serviceAccounts/impersonated@project.iam.gserviceaccount.com:signBlob",
+                id="proxy_base_url_with_path_prefix",
+            ),
+            pytest.param(
+                "https://us-east1-iamcredentials.googleapis.com",
+                "https://us-east1-iamcredentials.googleapis.com/v1/projects/-"
+                "/serviceAccounts/impersonated@project.iam.gserviceaccount.com:signBlob",
+                id="origin_only_override",
+            ),
+        ],
+    )
+    def test_sign_bytes_uses_iam_endpoint_override(
+        self,
+        iam_endpoint_override,
+        expected_sign_url,
+        mock_authorizedsession_sign,
+    ):
+        creds = self.make_credentials(
+            lifetime=None, iam_endpoint_override=iam_endpoint_override
+        )
+        signature = creds.sign_bytes(b"signed bytes")
+
+        assert signature == b"signature"
+        mock_authorizedsession_sign.assert_called_once_with(
+            mock.ANY,
+            "POST",
+            expected_sign_url,
+            None,
+            json={"payload": "c2lnbmVkIGJ5dGVz", "delegates": []},
+            headers={"Content-Type": "application/json"},
+        )
+
+    def test_sign_bytes_rejects_schemeless_iam_endpoint_override(self):
+        creds = self.make_credentials(
+            lifetime=None,
+            iam_endpoint_override="us-east1-iamcredentials.googleapis.com",
+        )
+        with pytest.raises(
+            exceptions.InvalidValue, match="Invalid iam_endpoint_override"
+        ):
+            creds.sign_bytes(b"signed bytes")
+
+    @pytest.mark.parametrize(
+        "iam_endpoint_override,expected_token_url",
+        [
+            pytest.param(
+                "https://proxy.example.com/iam/",
+                "https://proxy.example.com/iam/v1/projects/-"
+                "/serviceAccounts/impersonated@project.iam.gserviceaccount.com:generateAccessToken",
+                id="proxy_base_url_with_path_prefix",
+            ),
+            pytest.param(
+                "https://us-east1-iamcredentials.googleapis.com",
+                "https://us-east1-iamcredentials.googleapis.com/v1/projects/-"
+                "/serviceAccounts/impersonated@project.iam.gserviceaccount.com:generateAccessToken",
+                id="origin_only_override",
+            ),
+        ],
+    )
+    def test_refresh_expands_iam_endpoint_override(
+        self, iam_endpoint_override, expected_token_url, mock_donor_credentials
+    ):
+        creds = self.make_credentials(
+            lifetime=None, iam_endpoint_override=iam_endpoint_override
+        )
+        expire_time = (
+            _helpers.utcnow().replace(microsecond=0) + datetime.timedelta(seconds=500)
+        ).isoformat("T") + "Z"
+        request = self.make_request(
+            data=json.dumps({"accessToken": "token", "expireTime": expire_time}),
+            status=http_client.OK,
+        )
+
+        creds.refresh(request)
+
+        assert creds.valid
+        assert request.call_args[1]["url"] == expected_token_url
+
+    def test_refresh_rejects_schemeless_iam_endpoint_override(
+        self, mock_donor_credentials
+    ):
+        creds = self.make_credentials(
+            lifetime=None,
+            iam_endpoint_override="us-east1-iamcredentials.googleapis.com",
+        )
+        request = self.make_request(data="{}", status=http_client.OK)
+
+        with pytest.raises(
+            exceptions.InvalidValue, match="Invalid iam_endpoint_override"
+        ):
+            creds.refresh(request)
+
+    def test_id_token_refresh_uses_iam_endpoint_override(
+        self, mock_authorizedsession_idtoken
+    ):
+        override = (
+            "https://us-east1-iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/impersonated@project.iam.gserviceaccount.com:generateAccessToken"
+        )
+        source = service_account.Credentials(
+            SIGNER, "some@email.com", TOKEN_URI, universe_domain="example.com"
+        )
+        target_creds = self.make_credentials(
+            lifetime=None, source_credentials=source, iam_endpoint_override=override
+        )
+        id_creds = impersonated_credentials.IDTokenCredentials(
+            target_creds, target_audience="https://example.com"
+        )
+        request = mock.create_autospec(transport.Request)
+
+        id_creds.refresh(request)
+
+        assert id_creds.token == ID_TOKEN_DATA
+        assert (
+            mock_authorizedsession_idtoken.call_args[0][2]
+            == "https://us-east1-iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/impersonated@project.iam.gserviceaccount.com:generateIdToken"
+        )
+
+    @pytest.mark.parametrize(
+        "source_info",
+        [
+            pytest.param(
+                IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_INFO[
+                    "source_credentials"
+                ],
+                id="authorized_user_source",
+            ),
+            pytest.param(
+                SERVICE_ACCOUNT_INFO,
+                id="service_account_source",
+            ),
+            pytest.param(
+                EXTERNAL_ACCOUNT_AUTHORIZED_USER_INFO,
+                id="external_account_authorized_user_source",
+            ),
+        ],
+    )
+    def test_from_impersonated_service_account_info_top_level_universe_domain(
+        self, source_info
+    ):
+        info = copy.deepcopy(IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_INFO)
+        info["source_credentials"] = copy.deepcopy(source_info)
+        info["universe_domain"] = "example.com"
+        info["service_account_impersonation_url"] = (
+            "https://iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/some@email.com:generateAccessToken"
+        )
+        original_source = copy.deepcopy(info["source_credentials"])
+
+        creds = (
+            impersonated_credentials.Credentials.from_impersonated_service_account_info(
+                info
+            )
+        )
+
+        assert creds.universe_domain == "example.com"
+        assert creds._source_credentials.universe_domain == "example.com"
+        # Caller's source_credentials dict must not be mutated.
+        assert info["source_credentials"] == original_source
+        assert creds.with_quota_project("qp").universe_domain == "example.com"
+
+        expire_time = (
+            _helpers.utcnow().replace(microsecond=0) + datetime.timedelta(seconds=500)
+        ).isoformat("T") + "Z"
+        request = self.make_request(
+            data=json.dumps({"accessToken": "token", "expireTime": expire_time}),
+            status=http_client.OK,
+        )
+        with mock.patch.object(creds._source_credentials, "refresh"):
+            creds._source_credentials.token = "source-token"
+            creds._source_credentials.expiry = _helpers.utcnow() + datetime.timedelta(
+                seconds=500
+            )
+            creds.refresh(request)
+
+        assert (
+            request.call_args[1]["url"] == "https://iamcredentials.example.com"
+            "/v1/projects/-/serviceAccounts/some@email.com:generateAccessToken"
+        )
+
+    def test_from_impersonated_service_account_info_matching_universes(self):
+        info = copy.deepcopy(IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_INFO)
+        info["universe_domain"] = "example.com"
+        info["source_credentials"]["universe_domain"] = "example.com"
+        info["service_account_impersonation_url"] = (
+            "https://iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/some@email.com:generateAccessToken"
+        )
+
+        creds = (
+            impersonated_credentials.Credentials.from_impersonated_service_account_info(
+                info
+            )
+        )
+        assert creds.universe_domain == "example.com"
+        assert creds._source_credentials.universe_domain == "example.com"
+
+    def test_from_impersonated_service_account_info_source_only_universe(self):
+        info = copy.deepcopy(IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_INFO)
+        info["source_credentials"]["universe_domain"] = "example.com"
+        info["service_account_impersonation_url"] = (
+            "https://iamcredentials.example.com/v1/projects/-"
+            "/serviceAccounts/some@email.com:generateAccessToken"
+        )
+
+        creds = (
+            impersonated_credentials.Credentials.from_impersonated_service_account_info(
+                info
+            )
+        )
+        assert creds.universe_domain == "example.com"
+        assert creds._source_credentials.universe_domain == "example.com"
+
+    @pytest.mark.parametrize(
+        "top_level_universe,source_universe,expected_match",
+        [
+            pytest.param(
+                "googleapis.com",
+                "other.com",
+                "does not match the expected universe domain",
+                id="top_level_conflicts_with_source",
+            ),
+            pytest.param(
+                "",
+                None,
+                "must be a valid non-empty domain string",
+                id="empty_top_level_universe",
+            ),
+            pytest.param(
+                " example.com ",
+                None,
+                "must be a valid non-empty domain string",
+                id="whitespace_top_level_universe",
+            ),
+            pytest.param(
+                123,
+                None,
+                "must be a valid non-empty domain string",
+                id="non_string_top_level_universe",
+            ),
+        ],
+    )
+    def test_from_impersonated_service_account_info_universe_validation_errors(
+        self, top_level_universe, source_universe, expected_match
+    ):
+        info = copy.deepcopy(IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_INFO)
+        if top_level_universe is not None:
+            info["universe_domain"] = top_level_universe
+        if source_universe is not None:
+            info["source_credentials"]["universe_domain"] = source_universe
+
+        with pytest.raises(exceptions.InvalidValue, match=expected_match):
+            impersonated_credentials.Credentials.from_impersonated_service_account_info(
+                info
+            )
+
+    def test_constructor_universe_domain_validation(self):
+        source = service_account.Credentials(
+            SIGNER, "some@email.com", TOKEN_URI, universe_domain="example.com"
+        )
+        creds = impersonated_credentials.Credentials(
+            source_credentials=source,
+            target_principal=self.TARGET_PRINCIPAL,
+            target_scopes=self.TARGET_SCOPES,
+            universe_domain="example.com",
+        )
+        assert creds.universe_domain == "example.com"
+
+        with pytest.raises(
+            exceptions.InvalidValue,
+            match="does not match the expected universe domain",
+        ):
+            impersonated_credentials.Credentials(
+                source_credentials=source,
+                target_principal=self.TARGET_PRINCIPAL,
+                target_scopes=self.TARGET_SCOPES,
+                universe_domain="other.com",
+            )
+
+        with pytest.raises(
+            exceptions.InvalidValue,
+            match="must be a valid non-empty domain string",
+        ):
+            impersonated_credentials.Credentials(
+                source_credentials=source,
+                target_principal=self.TARGET_PRINCIPAL,
+                target_scopes=self.TARGET_SCOPES,
+                universe_domain="   ",
+            )
+
+    def _refresh_impersonated_and_get_url(self, creds):
+        expire_time = (
+            _helpers.utcnow().replace(microsecond=0) + datetime.timedelta(seconds=500)
+        ).isoformat("T") + "Z"
+        request = self.make_request(
+            data=json.dumps({"accessToken": "token", "expireTime": expire_time}),
+            status=http_client.OK,
+        )
+        with mock.patch.object(creds._source_credentials, "refresh"):
+            creds._source_credentials.token = "source-token"
+            creds._source_credentials.expiry = _helpers.utcnow() + datetime.timedelta(
+                seconds=500
+            )
+            creds.refresh(request)
+        return request.call_args[1]["url"]
+
+    def test_from_impersonated_service_account_info_default_url_preserves_mtls_path(
+        self,
+    ):
+        info = copy.deepcopy(IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_INFO)
+        creds = (
+            impersonated_credentials.Credentials.from_impersonated_service_account_info(
+                info
+            )
+        )
+        assert creds.universe_domain == "googleapis.com"
+        assert creds._iam_endpoint_override is None
+        assert (
+            self._refresh_impersonated_and_get_url(creds)
+            == info["service_account_impersonation_url"]
+        )
+
+    @pytest.mark.parametrize(
+        "impersonation_url,expected_universe",
+        [
+            pytest.param(
+                "https://iamcredentials.example.com/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "example.com",
+                id="global_custom_universe",
+            ),
+            pytest.param(
+                "https://iamcredentials.example.com./v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "example.com",
+                id="trailing_dot_custom_universe",
+            ),
+            pytest.param(
+                "https://us-east1-iamcredentials.example.com/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "example.com",
+                id="dash_regional_custom_universe",
+            ),
+            pytest.param(
+                "https://us-east1.iamcredentials.example.com/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "example.com",
+                id="dot_regional_custom_universe",
+            ),
+            pytest.param(
+                "https://iamcredentials.us-east1.rep.example.com/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "example.com",
+                id="rep_custom_universe",
+            ),
+            pytest.param(
+                "https://iamcredentials-ep1.p.example.com/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "example.com",
+                id="psc_custom_universe",
+            ),
+            pytest.param(
+                "https://iamcredentials.p.example.com/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "example.com",
+                id="psc_plain_custom_universe",
+            ),
+            pytest.param(
+                "https://iamcredentials.mtls.example.com/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "example.com",
+                id="mtls_custom_universe",
+            ),
+        ],
+    )
+    def test_from_impersonated_service_account_info_infers_universe_from_url(
+        self, impersonation_url, expected_universe
+    ):
+        info = copy.deepcopy(IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_INFO)
+        info["service_account_impersonation_url"] = impersonation_url
+
+        creds = (
+            impersonated_credentials.Credentials.from_impersonated_service_account_info(
+                info
+            )
+        )
+        assert creds.universe_domain == expected_universe
+        assert creds._source_credentials.universe_domain == expected_universe
+        assert creds._iam_endpoint_override == impersonation_url
+        assert self._refresh_impersonated_and_get_url(creds) == impersonation_url
+
+    @pytest.mark.parametrize(
+        "top_level_universe,impersonation_url,expected_universe",
+        [
+            pytest.param(
+                None,
+                "https://us-east1-iamcredentials.googleapis.com/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "googleapis.com",
+                id="regional_default_universe",
+            ),
+            pytest.param(
+                "googleapis.com",
+                "https://iamcredentials.us-east1.rep.mtls.googleapis.com/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "googleapis.com",
+                id="rep_mtls_default_universe",
+            ),
+            pytest.param(
+                None,
+                "https://iamcredentials.foo.googleapis.com/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "googleapis.com",
+                id="extra_subdomain_default_universe",
+            ),
+            pytest.param(
+                "googleapis.com",
+                "https://iamcredentials.foo.googleapis.com/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "googleapis.com",
+                id="extra_subdomain_explicit_default_universe",
+            ),
+            pytest.param(
+                None,
+                "https://proxy.internal.corp/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "googleapis.com",
+                id="custom_proxy_with_omitted_universe",
+            ),
+            pytest.param(
+                "googleapis.com",
+                "https://proxy.internal.corp/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "googleapis.com",
+                id="custom_proxy_with_default_universe",
+            ),
+            pytest.param(
+                "example.com",
+                "https://proxy.internal.corp/v1/projects/-"
+                "/serviceAccounts/some@email.com:generateAccessToken",
+                "example.com",
+                id="custom_proxy_with_non_default_universe",
+            ),
+        ],
+    )
+    def test_from_impersonated_service_account_info_preserves_custom_origin(
+        self, top_level_universe, impersonation_url, expected_universe
+    ):
+        info = copy.deepcopy(IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_INFO)
+        if top_level_universe is not None:
+            info["universe_domain"] = top_level_universe
+        info["service_account_impersonation_url"] = impersonation_url
+
+        creds = (
+            impersonated_credentials.Credentials.from_impersonated_service_account_info(
+                info
+            )
+        )
+        assert creds.universe_domain == expected_universe
+        assert creds._iam_endpoint_override == impersonation_url
+        assert self._refresh_impersonated_and_get_url(creds) == impersonation_url
+
+    @pytest.mark.parametrize(
+        "top_level_universe,source_universe,impersonation_url,expected_match",
+        [
+            pytest.param(
+                "example.com",
+                None,
+                "https://iamcredentials.googleapis.com/v1/projects/-"
+                "/serviceAccounts/sa@example.com:generateAccessToken",
+                "does not match the expected universe domain",
+                id="non_default_universe_with_default_iam_url",
+            ),
+            pytest.param(
+                "example.com",
+                None,
+                "https://iamcredentials.googleapis.com./v1/projects/-"
+                "/serviceAccounts/sa@example.com:generateAccessToken",
+                "does not match the expected universe domain",
+                id="non_default_universe_with_trailing_dot_default_iam_url",
+            ),
+            pytest.param(
+                "example.com",
+                None,
+                "https://proxy.googleapis.com/v1/projects/-"
+                "/serviceAccounts/sa@example.com:generateAccessToken",
+                "cannot use default-universe impersonation URL host",
+                id="non_default_universe_with_googleapis_proxy_url",
+            ),
+            pytest.param(
+                "example.com",
+                None,
+                "https://proxy.googleapis.com./v1/projects/-"
+                "/serviceAccounts/sa@example.com:generateAccessToken",
+                "cannot use default-universe impersonation URL host",
+                id="non_default_universe_with_trailing_dot_googleapis_proxy",
+            ),
+            pytest.param(
+                None,
+                "googleapis.com",
+                "https://iamcredentials.example.com/v1/projects/-"
+                "/serviceAccounts/sa@example.com:generateAccessToken",
+                "does not match the expected universe domain",
+                id="source_universe_conflicts_with_url_universe",
+            ),
+            pytest.param(
+                None,
+                None,
+                None,
+                "Cannot extract target principal",
+                id="missing_impersonation_url",
+            ),
+            pytest.param(
+                None,
+                None,
+                "https://[invalid/v1/projects/-/serviceAccounts/sa@example.com:generateAccessToken",
+                "Cannot extract target principal",
+                id="malformed_ipv6_impersonation_url",
+            ),
+            pytest.param(
+                None,
+                None,
+                "https://iamcredentials.googleapis.com:notaport/v1/projects/-"
+                "/serviceAccounts/sa@example.com:generateAccessToken",
+                "Cannot extract target principal",
+                id="invalid_port_impersonation_url",
+            ),
+            pytest.param(
+                None,
+                None,
+                "http://iamcredentials.example.com/v1/projects/-"
+                "/serviceAccounts/sa@example.com:generateAccessToken",
+                "Cannot extract target principal",
+                id="plaintext_http_impersonation_url",
+            ),
+            pytest.param(
+                None,
+                None,
+                "https://evil.com@iamcredentials.googleapis.com/v1/projects/-"
+                "/serviceAccounts/sa@example.com:generateAccessToken",
+                "Cannot extract target principal",
+                id="userinfo_in_impersonation_url",
+            ),
+            pytest.param(
+                None,
+                None,
+                "https://iamcredentials.googleapis.com/v1/projects/-"
+                "/serviceAccounts/sa@example.com:generateAccessToken#frag",
+                "Cannot extract target principal",
+                id="fragment_in_impersonation_url",
+            ),
+            pytest.param(
+                None,
+                None,
+                "https://iamcredentials.googleapis.com/v1/projects/-"
+                "/serviceAccounts/sa@example.com:generateAccessToken\t",
+                "Cannot extract target principal",
+                id="whitespace_in_impersonation_url",
+            ),
+            pytest.param(
+                None,
+                None,
+                "https://iamcredentials.googleapis.com/v1/projects/-"
+                "/serviceAccounts/sa\x00@example.com:generateAccessToken",
+                "Cannot extract target principal",
+                id="control_char_in_impersonation_url",
+            ),
+            pytest.param(
+                "example.com",
+                None,
+                "https://iamcredentials.googleapis.com\\bypass/v1/projects/-"
+                "/serviceAccounts/sa@example.com:generateAccessToken",
+                "Cannot extract target principal",
+                id="backslash_in_impersonation_url_authority",
+            ),
+            pytest.param(
+                None,
+                None,
+                "https://iamcredentials.googleapis.com/v1/projects/-"
+                "/serviceAccounts/sa@example.com:generateAccessToken:extra",
+                "Cannot extract target principal",
+                id="trailing_junk_after_action",
+            ),
+            pytest.param(
+                None,
+                None,
+                "https://iamcredentials.googleapis.com/v1/projects/-"
+                "/serviceAccounts/:generateAccessToken",
+                "Cannot extract target principal",
+                id="empty_target_principal_in_url",
+            ),
+            pytest.param(
+                None,
+                None,
+                "https://./v1/projects/-/serviceAccounts/sa@example.com:generateAccessToken",
+                "Cannot extract target principal",
+                id="dot_only_host_in_url",
+            ),
+        ],
+    )
+    def test_from_impersonated_service_account_info_url_validation_errors(
+        self, top_level_universe, source_universe, impersonation_url, expected_match
+    ):
+        info = copy.deepcopy(IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_INFO)
+        if top_level_universe is not None:
+            info["universe_domain"] = top_level_universe
+        if source_universe is not None:
+            info["source_credentials"]["universe_domain"] = source_universe
+        info["service_account_impersonation_url"] = impersonation_url
+
+        with pytest.raises(exceptions.InvalidValue, match=expected_match):
+            impersonated_credentials.Credentials.from_impersonated_service_account_info(
+                info
+            )
+
+    @pytest.mark.parametrize("source_credentials_value", [None, "invalid"])
+    def test_from_impersonated_service_account_info_missing_source_credentials(
+        self, source_credentials_value
+    ):
+        info = copy.deepcopy(IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_INFO)
+        if source_credentials_value is None:
+            info.pop("source_credentials", None)
+        else:
+            info["source_credentials"] = source_credentials_value
+
+        with pytest.raises(
+            exceptions.InvalidValue,
+            match="The 'source_credentials' field is required",
+        ):
+            impersonated_credentials.Credentials.from_impersonated_service_account_info(
+                info
+            )
+
+    @pytest.mark.parametrize(
+        "top_level_universe,source_universe",
+        [
+            pytest.param(None, "", id="empty_source_universe"),
+            pytest.param("googleapis.com", "", id="default_top_level_empty_source"),
+            pytest.param("example.com", "", id="custom_top_level_empty_source"),
+            pytest.param(None, "   ", id="whitespace_source_universe"),
+            pytest.param(
+                None, "googleapis.com@testdomain.com", id="userinfo_injection_source"
+            ),
+            pytest.param(None, 123, id="non_string_source_universe"),
+        ],
+    )
+    def test_from_impersonated_service_account_info_invalid_source_universe_domain(
+        self, top_level_universe, source_universe
+    ):
+        info = copy.deepcopy(IMPERSONATED_SERVICE_ACCOUNT_AUTHORIZED_USER_SOURCE_INFO)
+        if top_level_universe is None:
+            info.pop("universe_domain", None)
+        else:
+            info["universe_domain"] = top_level_universe
+        info["source_credentials"]["universe_domain"] = source_universe
+
+        with pytest.raises(
+            exceptions.InvalidValue,
+            match="must be a valid non-empty domain string",
+        ):
+            impersonated_credentials.Credentials.from_impersonated_service_account_info(
+                info
+            )
+
+    @pytest.mark.parametrize(
+        "invalid_source_universe",
+        [
+            pytest.param("   ", id="whitespace"),
+            pytest.param("googleapis.com@testdomain.com", id="userinfo_injection"),
+        ],
+    )
+    def test_constructor_invalid_source_universe_domain_when_universe_omitted(
+        self, invalid_source_universe
+    ):
+        source = mock.Mock(spec=["universe_domain", "refresh", "apply", "token_state"])
+        source.universe_domain = invalid_source_universe
+        source.token_state = auth_credentials.TokenState.FRESH
+
+        with pytest.raises(
+            exceptions.InvalidValue,
+            match="must be a valid non-empty domain string",
+        ):
+            impersonated_credentials.Credentials(
+                source_credentials=source,
+                target_principal=self.TARGET_PRINCIPAL,
+                target_scopes=self.TARGET_SCOPES,
+            )
+
+    def test_impersonated_credentials_source_universe_none_defaults_to_default_universe(
+        self,
+    ):
+        source = mock.Mock(spec=["universe_domain", "refresh", "apply", "token_state"])
+        source.universe_domain = None
+        source.token_state = auth_credentials.TokenState.FRESH
+
+        creds = impersonated_credentials.Credentials(
+            source_credentials=source,
+            target_principal=self.TARGET_PRINCIPAL,
+            target_scopes=self.TARGET_SCOPES,
+        )
+
+        assert creds.universe_domain == auth_credentials.DEFAULT_UNIVERSE_DOMAIN

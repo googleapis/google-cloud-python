@@ -27,8 +27,9 @@ The main concepts with this API are:
 - :class:`~google.cloud.bigquery.table.Table` represents a single "relation".
 """
 
-import sys
 import warnings
+
+import google.api_core as api_core
 
 from google.cloud.bigquery import version as bigquery_version
 
@@ -57,6 +58,8 @@ from google.cloud.bigquery.external_config import ExternalSourceFormat
 from google.cloud.bigquery.external_config import HivePartitioningOptions
 from google.cloud.bigquery.format_options import AvroOptions
 from google.cloud.bigquery.format_options import ParquetOptions
+from google.cloud.bigquery.enums import QueryResultsCompressionCodec
+from google.cloud.bigquery.enums import QueryResultsFormat
 from google.cloud.bigquery.job.base import SessionInfo
 from google.cloud.bigquery.job import Compression
 from google.cloud.bigquery.job import CopyJob
@@ -92,6 +95,7 @@ from google.cloud.bigquery.query import SqlParameterScalarTypes
 from google.cloud.bigquery.query import StructQueryParameter
 from google.cloud.bigquery.query import StructQueryParameterType
 from google.cloud.bigquery.query import UDFResource
+from google.cloud.bigquery.retry import DEFAULT_INSERT_ROWS_RETRY
 from google.cloud.bigquery.retry import DEFAULT_RETRY
 from google.cloud.bigquery.routine import DeterminismLevel
 from google.cloud.bigquery.routine import Routine
@@ -100,6 +104,7 @@ from google.cloud.bigquery.routine import RoutineReference
 from google.cloud.bigquery.routine import RoutineType
 from google.cloud.bigquery.routine import RemoteFunctionOptions
 from google.cloud.bigquery.routine import ExternalRuntimeOptions
+from google.cloud.bigquery.schema import DataPolicy
 from google.cloud.bigquery.schema import PolicyTagList
 from google.cloud.bigquery.schema import SchemaField
 from google.cloud.bigquery.schema import FieldElementType
@@ -123,14 +128,8 @@ try:
 except ImportError:
     bigquery_magics = None
 
-if sys.version_info < (3, 10):
-    warnings.warn(
-        "The python-bigquery library no longer supports Python <= 3.9. "
-        f"Your Python version is {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}. We "
-        "recommend that you update soon to ensure ongoing support. For "
-        "more details, see: [Google Cloud Client Libraries Supported Python Versions policy](https://cloud.google.com/python/docs/supported-python-versions)",
-        FutureWarning,
-    )
+api_core.check_python_version(__name__)
+api_core.check_dependency_versions(__name__)
 
 __all__ = [
     "__version__",
@@ -183,6 +182,7 @@ __all__ = [
     # Shared helpers
     "SchemaField",
     "FieldElementType",
+    "DataPolicy",
     "PolicyTagList",
     "UDFResource",
     "ExternalConfig",
@@ -197,6 +197,7 @@ __all__ = [
     "ParquetOptions",
     "ScriptOptions",
     "TransactionInfo",
+    "DEFAULT_INSERT_ROWS_RETRY",
     "DEFAULT_RETRY",
     # Standard SQL types
     "StandardSqlDataType",
@@ -216,6 +217,8 @@ __all__ = [
     "KeyResultStatementKind",
     "OperationType",
     "QueryPriority",
+    "QueryResultsCompressionCodec",
+    "QueryResultsFormat",
     "RoutineType",
     "SchemaUpdateOption",
     "SourceFormat",

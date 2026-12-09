@@ -31,9 +31,7 @@ from google.ads.datamanager_v1.types import ingestion_service
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class IngestionServiceTransport(abc.ABC):
@@ -144,22 +142,102 @@ class IngestionServiceTransport(abc.ABC):
         self._wrapped_methods = {
             self.ingest_audience_members: gapic_v1.method.wrap_method(
                 self.ingest_audience_members,
-                default_timeout=None,
+                default_retry=retries.Retry(
+                    initial=5.0,
+                    maximum=60.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=120.0,
+                ),
+                default_timeout=120.0,
                 client_info=client_info,
             ),
             self.remove_audience_members: gapic_v1.method.wrap_method(
                 self.remove_audience_members,
+                default_retry=retries.Retry(
+                    initial=5.0,
+                    maximum=60.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=120.0,
+                ),
+                default_timeout=120.0,
+                client_info=client_info,
+            ),
+            self.remove_all_audience_members: gapic_v1.method.wrap_method(
+                self.remove_all_audience_members,
                 default_timeout=None,
                 client_info=client_info,
             ),
             self.ingest_events: gapic_v1.method.wrap_method(
                 self.ingest_events,
+                default_retry=retries.Retry(
+                    initial=5.0,
+                    maximum=60.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=120.0,
+                ),
+                default_timeout=120.0,
+                client_info=client_info,
+            ),
+            self.ingest_users: gapic_v1.method.wrap_method(
+                self.ingest_users,
+                default_retry=retries.Retry(
+                    initial=5.0,
+                    maximum=60.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=120.0,
+                ),
+                default_timeout=120.0,
+                client_info=client_info,
+            ),
+            self.remove_users: gapic_v1.method.wrap_method(
+                self.remove_users,
+                default_retry=retries.Retry(
+                    initial=5.0,
+                    maximum=60.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=120.0,
+                ),
+                default_timeout=120.0,
+                client_info=client_info,
+            ),
+            self.ingest_ad_events: gapic_v1.method.wrap_method(
+                self.ingest_ad_events,
                 default_timeout=None,
                 client_info=client_info,
             ),
             self.retrieve_request_status: gapic_v1.method.wrap_method(
                 self.retrieve_request_status,
-                default_timeout=None,
+                default_retry=retries.Retry(
+                    initial=5.0,
+                    maximum=60.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
                 client_info=client_info,
             ),
         }
@@ -198,6 +276,18 @@ class IngestionServiceTransport(abc.ABC):
         raise NotImplementedError()
 
     @property
+    def remove_all_audience_members(
+        self,
+    ) -> Callable[
+        [ingestion_service.RemoveAllAudienceMembersRequest],
+        Union[
+            ingestion_service.RemoveAllAudienceMembersResponse,
+            Awaitable[ingestion_service.RemoveAllAudienceMembersResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
     def ingest_events(
         self,
     ) -> Callable[
@@ -205,6 +295,42 @@ class IngestionServiceTransport(abc.ABC):
         Union[
             ingestion_service.IngestEventsResponse,
             Awaitable[ingestion_service.IngestEventsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def ingest_users(
+        self,
+    ) -> Callable[
+        [ingestion_service.IngestUsersRequest],
+        Union[
+            ingestion_service.IngestUsersResponse,
+            Awaitable[ingestion_service.IngestUsersResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def remove_users(
+        self,
+    ) -> Callable[
+        [ingestion_service.RemoveUsersRequest],
+        Union[
+            ingestion_service.RemoveUsersResponse,
+            Awaitable[ingestion_service.RemoveUsersResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def ingest_ad_events(
+        self,
+    ) -> Callable[
+        [ingestion_service.IngestAdEventsRequest],
+        Union[
+            ingestion_service.IngestAdEventsResponse,
+            Awaitable[ingestion_service.IngestAdEventsResponse],
         ],
     ]:
         raise NotImplementedError()

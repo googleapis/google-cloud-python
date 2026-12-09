@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import MutableMapping, MutableSequence
 
+import google.protobuf.duration_pb2 as duration_pb2  # type: ignore
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 import google.rpc.status_pb2 as status_pb2  # type: ignore
@@ -26,8 +27,10 @@ import proto  # type: ignore
 __protobuf__ = proto.module(
     package="google.cloud.dataform.v1beta1",
     manifest={
+        "DirectoryContentsView",
         "DataEncryptionState",
         "Repository",
+        "OAuthConfig",
         "PrivateResourceMetadata",
         "ListRepositoriesRequest",
         "ListRepositoriesResponse",
@@ -36,6 +39,8 @@ __protobuf__ = proto.module(
         "CreateRepositoryRequest",
         "UpdateRepositoryRequest",
         "DeleteRepositoryRequest",
+        "DeleteRepositoryLongRunningResponse",
+        "DeleteRepositoryLongRunningRequest",
         "CommitRepositoryChangesRequest",
         "CommitRepositoryChangesResponse",
         "ReadRepositoryFileRequest",
@@ -55,16 +60,24 @@ __protobuf__ = proto.module(
         "ListWorkspacesResponse",
         "GetWorkspaceRequest",
         "CreateWorkspaceRequest",
+        "CreateWorkspaceMetadata",
         "DeleteWorkspaceRequest",
         "CommitAuthor",
         "PullGitCommitsRequest",
         "PullGitCommitsResponse",
+        "CheckoutWorkspaceBranchRequest",
+        "SyncWorkspaceRefsRequest",
+        "SyncWorkspaceRefsResponse",
+        "DeleteBranchRequest",
+        "DeleteBranchResponse",
         "PushGitCommitsRequest",
         "PushGitCommitsResponse",
         "FetchFileGitStatusesRequest",
         "FetchFileGitStatusesResponse",
         "FetchGitAheadBehindRequest",
         "FetchGitAheadBehindResponse",
+        "FetchWorkspaceHistoryRequest",
+        "FetchWorkspaceHistoryResponse",
         "CommitWorkspaceChangesRequest",
         "CommitWorkspaceChangesResponse",
         "ResetWorkspaceChangesRequest",
@@ -74,6 +87,7 @@ __protobuf__ = proto.module(
         "QueryDirectoryContentsRequest",
         "QueryDirectoryContentsResponse",
         "DirectoryEntry",
+        "FilesystemEntryMetadata",
         "SearchFilesRequest",
         "SearchFilesResponse",
         "SearchResult",
@@ -103,12 +117,20 @@ __protobuf__ = proto.module(
         "UpdateReleaseConfigRequest",
         "DeleteReleaseConfigRequest",
         "CompilationResult",
+        "WorkflowTriggerConfig",
+        "TriggerEvaluationRecord",
+        "WorkflowTrigger",
+        "TableUpdateTrigger",
         "CodeCompilationConfig",
+        "GcsRepositorySnapshotMetadata",
+        "GcsRepositorySnapshotDestination",
         "NotebookRuntimeOptions",
+        "PipelineConfig",
         "ListCompilationResultsRequest",
         "ListCompilationResultsResponse",
         "GetCompilationResultRequest",
         "CreateCompilationResultRequest",
+        "CreateCompilationResultMetadata",
         "Target",
         "RelationDescriptor",
         "CompilationResultAction",
@@ -142,6 +164,9 @@ __protobuf__ = proto.module(
         "GetFolderRequest",
         "UpdateFolderRequest",
         "DeleteFolderRequest",
+        "DeleteFolderTreeRequest",
+        "DeleteTeamFolderTreeRequest",
+        "DeleteFolderTreeMetadata",
         "QueryFolderContentsRequest",
         "QueryFolderContentsResponse",
         "QueryUserRootContentsRequest",
@@ -157,8 +182,36 @@ __protobuf__ = proto.module(
         "SearchTeamFoldersResponse",
         "MoveFolderMetadata",
         "MoveRepositoryMetadata",
+        "DeleteRepositoryLongRunningMetadata",
+        "FetchWorkspaceBranchesRequest",
+        "BranchMetadata",
+        "FetchWorkspaceBranchesResponse",
+        "FetchCurrentWorkspaceBranchRequest",
+        "FetchCurrentWorkspaceBranchResponse",
     },
 )
+
+
+class DirectoryContentsView(proto.Enum):
+    r"""Represents the level of detail to return for directory
+    contents.
+
+    Values:
+        DIRECTORY_CONTENTS_VIEW_UNSPECIFIED (0):
+            The default unset value. Defaults to
+            DIRECTORY_CONTENTS_VIEW_BASIC.
+        DIRECTORY_CONTENTS_VIEW_BASIC (1):
+            Includes only the file or directory name.
+            This is the default behavior.
+        DIRECTORY_CONTENTS_VIEW_METADATA (2):
+            Includes all metadata for each file or
+            directory. Currently not supported by
+            CMEK-protected workspaces.
+    """
+
+    DIRECTORY_CONTENTS_VIEW_UNSPECIFIED = 0
+    DIRECTORY_CONTENTS_VIEW_BASIC = 1
+    DIRECTORY_CONTENTS_VIEW_METADATA = 2
 
 
 class DataEncryptionState(proto.Message):
@@ -254,17 +307,26 @@ class Repository(proto.Message):
             etc. The format of this field is a JSON string.
 
             This field is a member of `oneof`_ ``_internal_metadata``.
+        end_user_auth_config (google.cloud.dataform_v1beta1.types.Repository.EndUserAuthConfig):
+            Optional. Includes configuration options for
+            end user authentication.
     """
 
     class GitRemoteSettings(proto.Message):
         r"""Controls Git remote configuration for a repository.
 
+        .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
         Attributes:
             url (str):
                 Required. The Git remote's URL.
             default_branch (str):
-                Required. The Git remote's default branch
-                name.
+                Optional. The Git remote's default branch name. If not set,
+                ``main`` will be used.
+            effective_default_branch (str):
+                Output only. The Git remote's effective default branch name.
+                This is the default branch name of the Git remote if it is
+                set, otherwise it is ``main``.
             authentication_token_secret_version (str):
                 Optional. The name of the Secret Manager secret version to
                 use as an authentication token for Git operations. Must be
@@ -272,6 +334,18 @@ class Repository(proto.Message):
             ssh_authentication_config (google.cloud.dataform_v1beta1.types.Repository.GitRemoteSettings.SshAuthenticationConfig):
                 Optional. Authentication fields for remote
                 uris using SSH protocol.
+            account_connector (str):
+                Optional. Resource name for the Account Connector used for
+                personal authentication. Must be in the format
+                ``projects/*/locations/*/accountConnectors/*``
+
+                This field is a member of `oneof`_ ``_account_connector``.
+            git_repository_link (str):
+                Optional. Resource name for the ``GitRepositoryLink`` used
+                for machine credentials. Must be in the format
+                ``projects/*/locations/*/connections/*/gitRepositoryLinks/*``
+
+                This field is a member of `oneof`_ ``_git_repository_link``.
             token_status (google.cloud.dataform_v1beta1.types.Repository.GitRemoteSettings.TokenStatus):
                 Output only. Deprecated: The field does not
                 contain any token status information. Instead
@@ -332,6 +406,10 @@ class Repository(proto.Message):
             proto.STRING,
             number=2,
         )
+        effective_default_branch: str = proto.Field(
+            proto.STRING,
+            number=9,
+        )
         authentication_token_secret_version: str = proto.Field(
             proto.STRING,
             number=3,
@@ -340,6 +418,16 @@ class Repository(proto.Message):
             proto.MESSAGE,
             number=5,
             message="Repository.GitRemoteSettings.SshAuthenticationConfig",
+        )
+        account_connector: str = proto.Field(
+            proto.STRING,
+            number=6,
+            optional=True,
+        )
+        git_repository_link: str = proto.Field(
+            proto.STRING,
+            number=7,
+            optional=True,
         )
         token_status: "Repository.GitRemoteSettings.TokenStatus" = proto.Field(
             proto.ENUM,
@@ -381,6 +469,22 @@ class Repository(proto.Message):
         table_prefix: str = proto.Field(
             proto.STRING,
             number=3,
+        )
+
+    class EndUserAuthConfig(proto.Message):
+        r"""Includes configuration options for repository end user
+        authentication.
+
+        Attributes:
+            oauth_config (google.cloud.dataform_v1beta1.types.OAuthConfig):
+                Optional. OAuth configuration for repository
+                end user authentication.
+        """
+
+        oauth_config: "OAuthConfig" = proto.Field(
+            proto.MESSAGE,
+            number=1,
+            message="OAuthConfig",
         )
 
     name: str = proto.Field(
@@ -446,6 +550,27 @@ class Repository(proto.Message):
         proto.STRING,
         number=15,
         optional=True,
+    )
+    end_user_auth_config: EndUserAuthConfig = proto.Field(
+        proto.MESSAGE,
+        number=28,
+        message=EndUserAuthConfig,
+    )
+
+
+class OAuthConfig(proto.Message):
+    r"""OAuth configuration for end user authentication.
+
+    Attributes:
+        additional_oauth_scopes (MutableSequence[str]):
+            Optional. Additional OAuth scopes to use for BigQuery
+            executions. Scopes always in use:
+            ``https://www.googleapis.com/auth/bigquery``
+    """
+
+    additional_oauth_scopes: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=1,
     )
 
 
@@ -662,6 +787,37 @@ class DeleteRepositoryRequest(proto.Message):
             **Note:** *This flag doesn't support deletion of workspaces,
             release configs or workflow configs. If any of such
             resources exists in the repository, the request will fail.*.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    force: bool = proto.Field(
+        proto.BOOL,
+        number=2,
+    )
+
+
+class DeleteRepositoryLongRunningResponse(proto.Message):
+    r"""``DeleteRepositoryLongRunning`` response message."""
+
+
+class DeleteRepositoryLongRunningRequest(proto.Message):
+    r"""``DeleteRepositoryLongRunning`` request message.
+
+    Attributes:
+        name (str):
+            Required. The repository's name.
+        force (bool):
+            Optional. If set to true, child resources of this repository
+            (compilation results and workflow invocations) will also be
+            deleted. Otherwise, the request will only succeed if the
+            repository has no child resources.
+
+            **Note:** *This flag doesn't support deletion of workspaces,
+            release configs or workflow configs. If any of such
+            resources exists in the repository, the request will fail.*
     """
 
     name: str = proto.Field(
@@ -1064,12 +1220,16 @@ class ComputeRepositoryAccessTokenStatusResponse(proto.Message):
             VALID (3):
                 The token was used successfully to
                 authenticate against the Git remote.
+            PERMISSION_DENIED (4):
+                The token is not accessible due to permission
+                issues.
         """
 
         TOKEN_STATUS_UNSPECIFIED = 0
         NOT_FOUND = 1
         INVALID = 2
         VALID = 3
+        PERMISSION_DENIED = 4
 
     token_status: TokenStatus = proto.Field(
         proto.ENUM,
@@ -1134,10 +1294,43 @@ class Workspace(proto.Message):
             Instead, it will be deleted.
 
             This field is a member of `oneof`_ ``_disable_moves``.
+        original_branch (str):
+            Optional. Input only. Immutable. The name of
+            the default upstream branch for all pull/push
+            operations in the remote repository for this
+            workspace. If empty, the HEAD branch from
+            repository will be used.
+
+            This field is a member of `oneof`_ ``_original_branch``.
         private_resource_metadata (google.cloud.dataform_v1beta1.types.PrivateResourceMetadata):
             Output only. Metadata indicating whether this resource is
             user-scoped. For ``Workspace`` resources, the
             ``user_scoped`` field is always ``true``.
+        enable_branch_management (bool):
+            Immutable. Controls the enablement of branch
+            checkout for the workspace.
+
+            When set to True, the workspace will be allowed
+            to checkout branches.
+
+            This field is a member of `oneof`_ ``_enable_branch_management``.
+        depth (int):
+            Optional. Input only. Immutable. The maximum
+            depth of the Git repository to checkout for this
+            workspace. If defined and greater than 0, the
+            Git repository will be created as a shallow
+            clone with the given depth, otherwise a full
+            clone will be performed. This field is available
+            only for GitHub, GitLab and 1p repositories with
+            enabled branch management.
+        shallow (bool):
+            Output only. If set to true, the workspace
+            was created as a shallow clone. Will be set to
+            true if the depth field is set to a value
+            greater than 0, otherwise it will be set to
+            false.
+
+            This field is a member of `oneof`_ ``_shallow``.
     """
 
     name: str = proto.Field(
@@ -1164,10 +1357,29 @@ class Workspace(proto.Message):
         number=6,
         optional=True,
     )
+    original_branch: str = proto.Field(
+        proto.STRING,
+        number=7,
+        optional=True,
+    )
     private_resource_metadata: "PrivateResourceMetadata" = proto.Field(
         proto.MESSAGE,
         number=8,
         message="PrivateResourceMetadata",
+    )
+    enable_branch_management: bool = proto.Field(
+        proto.BOOL,
+        number=9,
+        optional=True,
+    )
+    depth: int = proto.Field(
+        proto.INT32,
+        number=10,
+    )
+    shallow: bool = proto.Field(
+        proto.BOOL,
+        number=11,
+        optional=True,
     )
 
 
@@ -1300,6 +1512,73 @@ class CreateWorkspaceRequest(proto.Message):
     )
 
 
+class CreateWorkspaceMetadata(proto.Message):
+    r"""Represents the metadata of the ``CreateWorkspaceLongRunning``
+    operation.
+
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        create_workspace_request (google.cloud.dataform_v1beta1.types.CreateWorkspaceRequest):
+            Output only. The CreateWorkspace requested.
+
+            This field is a member of `oneof`_ ``request``.
+        id (str):
+            Output only. The ID of the LRO.
+        target (str):
+            Output only. Server-defined resource path for
+            the target of the operation.
+        state (google.cloud.dataform_v1beta1.types.CreateWorkspaceMetadata.State):
+            Output only. The state of the LRO.
+    """
+
+    class State(proto.Enum):
+        r"""State of the LRO.
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                The state is unspecified.
+            CREATED (1):
+                The LRO has been created.
+            RUNNING (2):
+                The LRO is in progress.
+            FINISHED (3):
+                The RPC call has finished.
+            SUCCEEDED (4):
+                The LRO has succeeded.
+            FAILED (5):
+                The LRO has failed.
+        """
+
+        STATE_UNSPECIFIED = 0
+        CREATED = 1
+        RUNNING = 2
+        FINISHED = 3
+        SUCCEEDED = 4
+        FAILED = 5
+
+    create_workspace_request: "CreateWorkspaceRequest" = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        oneof="request",
+        message="CreateWorkspaceRequest",
+    )
+    id: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    target: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=3,
+        enum=State,
+    )
+
+
 class DeleteWorkspaceRequest(proto.Message):
     r"""``DeleteWorkspace`` request message.
 
@@ -1368,6 +1647,126 @@ class PullGitCommitsRequest(proto.Message):
 
 class PullGitCommitsResponse(proto.Message):
     r"""``PullGitCommits`` response message."""
+
+
+class CheckoutWorkspaceBranchRequest(proto.Message):
+    r"""``CheckoutWorkspaceBranch`` request message.
+
+    Attributes:
+        name (str):
+            Required. The workspace resource name.
+            Format:
+
+            projects/{project}/locations/{location}/repositories/{repository}/workspaces/{workspace}
+        branch (str):
+            Required. The name of the branch in the Git
+            repository to which the workspace should be
+            checked out.
+        create_if_not_exists (bool):
+            Optional. If set to true and the branch does
+            not exist, it will be created. Otherwise, an
+            error will be thrown.
+        source_branch (str):
+            Optional. The name of the branch in the Git repository from
+            which the new branch should be created. If left unset, the
+            workspace's current branch name will be used. Accepts only
+            branch names from FetchWorkspaceBranches response, and can
+            only be set if ``create_if_not_exists`` is true. Oherwise,
+            an error will be thrown.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    branch: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    create_if_not_exists: bool = proto.Field(
+        proto.BOOL,
+        number=3,
+    )
+    source_branch: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+
+
+class SyncWorkspaceRefsRequest(proto.Message):
+    r"""``SyncWorkspaceRefs`` request message.
+
+    Attributes:
+        name (str):
+            Required. The workspace resource name.
+            Format:
+
+            projects/{project}/locations/{location}/repositories/{repository}/workspaces/{workspace}
+        remote_branch_name (str):
+            Optional. The name of the branch in the Git
+            remote to which the refs should be fetched for.
+            If left unset, all remote branches will be
+            fetched.
+        deepen (int):
+            Optional. Can be used to deepen the commit
+            history of shallow clones. Git documentation:
+
+            https://git-scm.com/docs/git-fetch#Documentation/git-fetch.txt---deependepth
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    remote_branch_name: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    deepen: int = proto.Field(
+        proto.INT32,
+        number=3,
+    )
+
+
+class SyncWorkspaceRefsResponse(proto.Message):
+    r"""``SyncWorkspaceRefs`` response message."""
+
+
+class DeleteBranchRequest(proto.Message):
+    r"""``DeleteBranch`` request message.
+
+    Attributes:
+        name (str):
+            Required. The workspace resource name.
+            Format:
+
+            projects/{project}/locations/{location}/repositories/{repository}/workspaces/{workspace}
+        branch (str):
+            Required. The name of the branch in the Git
+            repository to delete.
+        force (bool):
+            Optional. If set to true, any non-pushed
+            commits on the branch will be deleted. Upstream
+            branch name will be the same as the branch to
+            delete.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    branch: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    force: bool = proto.Field(
+        proto.BOOL,
+        number=3,
+    )
+
+
+class DeleteBranchResponse(proto.Message):
+    r"""``DeleteBranch`` response message."""
 
 
 class PushGitCommitsRequest(proto.Message):
@@ -1519,6 +1918,77 @@ class FetchGitAheadBehindResponse(proto.Message):
     )
 
 
+class FetchWorkspaceHistoryRequest(proto.Message):
+    r"""``FetchWorkspaceHistory`` request message.
+
+    Attributes:
+        name (str):
+            Required. The workspace's name.
+        page_size (int):
+            Optional. Maximum number of commits to
+            return. The server may return fewer items than
+            requested. If unspecified, the server will pick
+            an appropriate default.
+        page_token (str):
+            Optional. Page token received from a previous
+            ``FetchWorkspaceHistory`` call. Provide this to retrieve the
+            subsequent page.
+
+            When paginating, all other parameters provided to
+            ``FetchWorkspaceHistory``, with the exception of
+            ``page_size``, must match the call that provided the page
+            token.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    page_size: int = proto.Field(
+        proto.INT32,
+        number=2,
+    )
+    page_token: str = proto.Field(
+        proto.STRING,
+        number=5,
+    )
+
+
+class FetchWorkspaceHistoryResponse(proto.Message):
+    r"""``FetchWorkspaceHistory`` response message.
+
+    Attributes:
+        commits (MutableSequence[google.cloud.dataform_v1beta1.types.CommitLogEntry]):
+            A list of commit logs, ordered by 'git log'
+            default order.
+        next_page_token (str):
+            Optional. A token, which can be sent as ``page_token`` to
+            retrieve the next page. If this field is omitted, there are
+            no subsequent pages.
+        reaches_shallow_boundary (bool):
+            Whether this response reaches the shallow
+            boundary of the repository.
+    """
+
+    @property
+    def raw_page(self):
+        return self
+
+    commits: MutableSequence["CommitLogEntry"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=1,
+        message="CommitLogEntry",
+    )
+    next_page_token: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    reaches_shallow_boundary: bool = proto.Field(
+        proto.BOOL,
+        number=3,
+    )
+
+
 class CommitWorkspaceChangesRequest(proto.Message):
     r"""``CommitWorkspaceChanges`` request message.
 
@@ -1651,6 +2121,12 @@ class QueryDirectoryContentsRequest(proto.Message):
             ``QueryDirectoryContents``, with the exception of
             ``page_size``, must match the call that provided the page
             token.
+        view (google.cloud.dataform_v1beta1.types.DirectoryContentsView):
+            Optional. Specifies the metadata to return for each
+            directory entry. If unspecified, the default is
+            ``DIRECTORY_CONTENTS_VIEW_BASIC``. Currently the
+            ``DIRECTORY_CONTENTS_VIEW_METADATA`` view is not supported
+            by CMEK-protected workspaces.
     """
 
     workspace: str = proto.Field(
@@ -1668,6 +2144,11 @@ class QueryDirectoryContentsRequest(proto.Message):
     page_token: str = proto.Field(
         proto.STRING,
         number=4,
+    )
+    view: "DirectoryContentsView" = proto.Field(
+        proto.ENUM,
+        number=5,
+        enum="DirectoryContentsView",
     )
 
 
@@ -1710,13 +2191,19 @@ class DirectoryEntry(proto.Message):
 
     Attributes:
         file (str):
-            A file in the directory.
+            A file in the directory. The path is returned
+            including the full folder structure from the
+            root.
 
             This field is a member of `oneof`_ ``entry``.
         directory (str):
-            A child directory in the directory.
+            A child directory in the directory. The path
+            is returned including the full folder structure
+            from the root.
 
             This field is a member of `oneof`_ ``entry``.
+        metadata (google.cloud.dataform_v1beta1.types.FilesystemEntryMetadata):
+            Entry with metadata.
     """
 
     file: str = proto.Field(
@@ -1728,6 +2215,34 @@ class DirectoryEntry(proto.Message):
         proto.STRING,
         number=2,
         oneof="entry",
+    )
+    metadata: "FilesystemEntryMetadata" = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message="FilesystemEntryMetadata",
+    )
+
+
+class FilesystemEntryMetadata(proto.Message):
+    r"""Represents metadata for a single entry in a filesystem.
+
+    Attributes:
+        size_bytes (int):
+            Output only. Provides the size of the entry
+            in bytes. For directories, this will be 0.
+        update_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. Represents the time of the last
+            modification of the entry.
+    """
+
+    size_bytes: int = proto.Field(
+        proto.INT64,
+        number=1,
+    )
+    update_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=timestamp_pb2.Timestamp,
     )
 
 
@@ -1842,7 +2357,7 @@ class FileSearchResult(proto.Message):
 
     Attributes:
         path (str):
-            File system path relative to the workspace
+            File system path relative to the file tree
             root.
     """
 
@@ -2086,11 +2601,20 @@ class InstallNpmPackagesRequest(proto.Message):
     Attributes:
         workspace (str):
             Required. The workspace's name.
+        pipeline_config (google.cloud.dataform_v1beta1.types.PipelineConfig):
+            Optional. The pipeline options which defines
+            the pipeline type and path within the Git
+            repository.
     """
 
     workspace: str = proto.Field(
         proto.STRING,
         number=1,
+    )
+    pipeline_config: "PipelineConfig" = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message="PipelineConfig",
     )
 
 
@@ -2124,9 +2648,9 @@ class ReleaseConfig(proto.Message):
         time_zone (str):
             Optional. Specifies the time zone to be used when
             interpreting cron_schedule. Must be a time zone name from
-            the time zone database
-            (https://en.wikipedia.org/wiki/List_of_tz_database_time_zones).
-            If left unspecified, the default is UTC.
+            the `time zone
+            database <https://en.wikipedia.org/wiki/List_of_tz_database_time_zones>`__.
+            If left unspecified, the default is ``UTC``.
         recent_scheduled_release_records (MutableSequence[google.cloud.dataform_v1beta1.types.ReleaseConfig.ScheduledReleaseRecord]):
             Output only. Records of the 10 most recent scheduled release
             attempts, ordered in descending order of ``release_time``.
@@ -2461,6 +2985,9 @@ class CompilationResult(proto.Message):
             Output only. Metadata indicating whether this resource is
             user-scoped. ``CompilationResult`` resource is
             ``user_scoped`` only if it is sourced from a workspace.
+        gcs_repository_snapshot_metadata (google.cloud.dataform_v1beta1.types.GcsRepositorySnapshotMetadata):
+            Output only. Metadata about the repository
+            snapshot used by scheduled notebooks.
     """
 
     class CompilationError(proto.Message):
@@ -2556,10 +3083,174 @@ class CompilationResult(proto.Message):
         number=12,
         message="PrivateResourceMetadata",
     )
+    gcs_repository_snapshot_metadata: "GcsRepositorySnapshotMetadata" = proto.Field(
+        proto.MESSAGE,
+        number=13,
+        message="GcsRepositorySnapshotMetadata",
+    )
+
+
+class WorkflowTriggerConfig(proto.Message):
+    r"""Represents a trigger configuration for a workflow.
+
+    Attributes:
+        condition (google.cloud.dataform_v1beta1.types.WorkflowTriggerConfig.Condition):
+            Optional. The condition to use when
+            triggering the workflow.
+        workflow_triggers (MutableSequence[google.cloud.dataform_v1beta1.types.WorkflowTrigger]):
+            Required. The trigger definitions to invoke a
+            workflow.
+        min_execution_duration (google.protobuf.duration_pb2.Duration):
+            Optional. Minimum duration between two
+            consecutive executions. If not specified, the
+            workflow will be executed every time trigger
+            conditions are met and there is no ongoing
+            workflow execution.
+        max_wait_duration (google.protobuf.duration_pb2.Duration):
+            Optional. The effective maximum wait time
+            duration for the trigger condition to be met. If
+            not specified, the workflow won't be triggered
+            until conditions are met.
+        recent_trigger_evaluation_records (MutableSequence[google.cloud.dataform_v1beta1.types.TriggerEvaluationRecord]):
+            Output only. Records of the 10 most recent trigger
+            evaluations, ordered in descending order of
+            ``evaluation_time``. Updated whenever the service evaluates
+            the trigger conditions (via polling or upon receiving a push
+            event).
+        last_successful_evaluation_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The timestamp of the last
+            successful trigger evaluation.
+    """
+
+    class Condition(proto.Enum):
+        r"""The condition to use when triggering the workflow.
+
+        Values:
+            CONDITION_UNSPECIFIED (0):
+                If CONDITION_UNSPECIFIED, the default value is ANY.
+            ALL (1):
+                If ALL, all the trigger config conditions
+                must be met before a workflow is invoked.
+            ANY (2):
+                If ANY, at least one of the trigger config
+                conditions must be met before a workflow is
+                invoked.
+        """
+
+        CONDITION_UNSPECIFIED = 0
+        ALL = 1
+        ANY = 2
+
+    condition: Condition = proto.Field(
+        proto.ENUM,
+        number=1,
+        enum=Condition,
+    )
+    workflow_triggers: MutableSequence["WorkflowTrigger"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=2,
+        message="WorkflowTrigger",
+    )
+    min_execution_duration: duration_pb2.Duration = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=duration_pb2.Duration,
+    )
+    max_wait_duration: duration_pb2.Duration = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message=duration_pb2.Duration,
+    )
+    recent_trigger_evaluation_records: MutableSequence["TriggerEvaluationRecord"] = (
+        proto.RepeatedField(
+            proto.MESSAGE,
+            number=5,
+            message="TriggerEvaluationRecord",
+        )
+    )
+    last_successful_evaluation_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        message=timestamp_pb2.Timestamp,
+    )
+
+
+class TriggerEvaluationRecord(proto.Message):
+    r"""A record of an attempt to evaluate trigger conditions.
+
+    Attributes:
+        evaluation_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The timestamp of this trigger
+            evaluation attempt.
+        status (google.rpc.status_pb2.Status):
+            Output only. The status of the trigger
+            evaluation. Success is indicated by a code of 0
+            (OK). Message will only be present if the status
+            code is non-zero.
+    """
+
+    evaluation_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=timestamp_pb2.Timestamp,
+    )
+    status: status_pb2.Status = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=status_pb2.Status,
+    )
+
+
+class WorkflowTrigger(proto.Message):
+    r"""The trigger definition to invoke a workflow.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
+
+    Attributes:
+        table_update_trigger (google.cloud.dataform_v1beta1.types.TableUpdateTrigger):
+            The table update trigger configuration.
+
+            This field is a member of `oneof`_ ``trigger``.
+    """
+
+    table_update_trigger: "TableUpdateTrigger" = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        oneof="trigger",
+        message="TableUpdateTrigger",
+    )
+
+
+class TableUpdateTrigger(proto.Message):
+    r"""Represents a table update trigger configuration.
+
+    Attributes:
+        table (google.cloud.dataform_v1beta1.types.Target):
+            The target table to trigger the workflow.
+        trigger_update_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The modification time of this
+            table that resulted in an invocation of the
+            workflow. This would be updated by the
+            triggering service after a successful workflow
+            invocation.
+    """
+
+    table: "Target" = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message="Target",
+    )
+    trigger_update_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=timestamp_pb2.Timestamp,
+    )
 
 
 class CodeCompilationConfig(proto.Message):
     r"""Configures various aspects of Dataform code compilation.
+
+    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
 
     Attributes:
         default_database (str):
@@ -2596,6 +3287,16 @@ class CodeCompilationConfig(proto.Message):
         default_notebook_runtime_options (google.cloud.dataform_v1beta1.types.NotebookRuntimeOptions):
             Optional. The default notebook runtime
             options.
+        pipeline_config (google.cloud.dataform_v1beta1.types.PipelineConfig):
+            Optional. The pipeline options which defines
+            the pipeline type and path within the Git
+            repository.
+        lineage_enabled (bool):
+            Output only. Whether OpenLineage events are emitted for
+            actions in this workflow. Reflects the ``lineage.enabled``
+            setting from ``workflow_settings.yaml``.
+
+            This field is a member of `oneof`_ ``_lineage_enabled``.
     """
 
     default_database: str = proto.Field(
@@ -2640,6 +3341,62 @@ class CodeCompilationConfig(proto.Message):
         number=9,
         message="NotebookRuntimeOptions",
     )
+    pipeline_config: "PipelineConfig" = proto.Field(
+        proto.MESSAGE,
+        number=12,
+        message="PipelineConfig",
+    )
+    lineage_enabled: bool = proto.Field(
+        proto.BOOL,
+        number=14,
+        optional=True,
+    )
+
+
+class GcsRepositorySnapshotMetadata(proto.Message):
+    r"""Metadata about a repository snapshot stored in Google Cloud
+    Storage.
+
+    Attributes:
+        repository_snapshot_uri (str):
+            Output only. The Google Cloud Storage URI of
+            the repository snapshot.
+        crc32c_checksum (str):
+            Output only. The crc32c checksum of the
+            repository snapshot, big-endian base64 encoded.
+        generation (int):
+            Output only. The generation number of the
+            Cloud Storage object. See
+            https://cloud.google.com/storage/docs/metadata#generation-number.
+    """
+
+    repository_snapshot_uri: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    crc32c_checksum: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    generation: int = proto.Field(
+        proto.INT64,
+        number=3,
+    )
+
+
+class GcsRepositorySnapshotDestination(proto.Message):
+    r"""Configures the destination for a repository snapshot.
+
+    Attributes:
+        repository_snapshot_uri (str):
+            Optional. The Google Cloud Storage destination to upload the
+            repository snapshot to. Format: ``gs://bucket-name/path/``.
+    """
+
+    repository_snapshot_uri: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
 
 
 class NotebookRuntimeOptions(proto.Message):
@@ -2653,6 +3410,12 @@ class NotebookRuntimeOptions(proto.Message):
             result to. Format: ``gs://bucket-name``.
 
             This field is a member of `oneof`_ ``execution_sink``.
+        gcs_repository_snapshot_destination (google.cloud.dataform_v1beta1.types.GcsRepositorySnapshotDestination):
+            Optional. The Google Cloud Storage destination to upload the
+            snapshot to. For empty URI it defaults to the provided
+            gcs_output_bucket. Format: ``gs://bucket-name/path/``.
+
+            This field is a member of `oneof`_ ``repository_snapshot_storage``.
         ai_platform_notebook_runtime_template (str):
             Optional. The resource name of the [Colab runtime template]
             (https://cloud.google.com/colab/docs/runtimes), from which a
@@ -2666,7 +3429,59 @@ class NotebookRuntimeOptions(proto.Message):
         number=1,
         oneof="execution_sink",
     )
+    gcs_repository_snapshot_destination: "GcsRepositorySnapshotDestination" = (
+        proto.Field(
+            proto.MESSAGE,
+            number=3,
+            oneof="repository_snapshot_storage",
+            message="GcsRepositorySnapshotDestination",
+        )
+    )
     ai_platform_notebook_runtime_template: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
+class PipelineConfig(proto.Message):
+    r"""Defines the pipeline type and path within the Git repository.
+
+    Attributes:
+        pipeline_type (google.cloud.dataform_v1beta1.types.PipelineConfig.PipelineType):
+            Required. The type of the pipeline.
+        path (str):
+            Required. The relative path within the Git repository where
+            the pipeline is defined. For example, for a Dataform
+            pipeline, it is a path to the folder where
+            ``workflow_settings.yaml`` or ``dataform.json`` is located.
+    """
+
+    class PipelineType(proto.Enum):
+        r"""The type of the pipeline. This may be extended in the future.
+        In case of UNSPECIFIED, the error will be thrown.
+
+        Values:
+            PIPELINE_TYPE_UNSPECIFIED (0):
+                Default value. This value is unused.
+            DATAFORM (1):
+                Regular Dataform pipeline.
+            SQL (3):
+                SQL single file asset.
+            NOTEBOOK (4):
+                Notebook single file asset.
+        """
+
+        PIPELINE_TYPE_UNSPECIFIED = 0
+        DATAFORM = 1
+        SQL = 3
+        NOTEBOOK = 4
+
+    pipeline_type: PipelineType = proto.Field(
+        proto.ENUM,
+        number=1,
+        enum=PipelineType,
+    )
+    path: str = proto.Field(
         proto.STRING,
         number=2,
     )
@@ -2795,6 +3610,68 @@ class CreateCompilationResultRequest(proto.Message):
     )
 
 
+class CreateCompilationResultMetadata(proto.Message):
+    r"""Represents the metadata of the
+    ``CreateCompilationResultLongRunning`` operation.
+
+    Attributes:
+        id (str):
+            Output only. The ID of the LRO.
+        target (str):
+            Output only. Server-defined resource path for
+            the target of the operation.
+        state (google.cloud.dataform_v1beta1.types.CreateCompilationResultMetadata.State):
+            Output only. The state of the LRO.
+        create_compilation_result_request (google.cloud.dataform_v1beta1.types.CreateCompilationResultRequest):
+            Output only. The CreateCompilationResult
+            requested.
+    """
+
+    class State(proto.Enum):
+        r"""State of the LRO.
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                The state is unspecified.
+            CREATED (1):
+                The LRO has been created.
+            RUNNING (2):
+                The LRO is in progress.
+            FINISHED (3):
+                The RPC call has finished.
+            SUCCEEDED (4):
+                The LRO has succeeded.
+            FAILED (5):
+                The LRO has failed.
+        """
+
+        STATE_UNSPECIFIED = 0
+        CREATED = 1
+        RUNNING = 2
+        FINISHED = 3
+        SUCCEEDED = 4
+        FAILED = 5
+
+    id: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    target: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=3,
+        enum=State,
+    )
+    create_compilation_result_request: "CreateCompilationResultRequest" = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message="CreateCompilationResultRequest",
+    )
+
+
 class Target(proto.Message):
     r"""Represents an action identifier. If the action writes output,
     the output will be written to the referenced database object.
@@ -2917,6 +3794,14 @@ class CompilationResultAction(proto.Message):
             This field is a member of `oneof`_ ``compiled_object``.
         data_preparation (google.cloud.dataform_v1beta1.types.CompilationResultAction.DataPreparation):
             The data preparation executed by this action.
+
+            This field is a member of `oneof`_ ``compiled_object``.
+        bigquery_unit_test (google.cloud.dataform_v1beta1.types.CompilationResultAction.BigQueryUnitTest):
+            The unit test executed by this action.
+
+            This field is a member of `oneof`_ ``compiled_object``.
+        property_graph (google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph):
+            The property graph created by this action.
 
             This field is a member of `oneof`_ ``compiled_object``.
         target (google.cloud.dataform_v1beta1.types.Target):
@@ -3453,6 +4338,305 @@ class CompilationResultAction(proto.Message):
             number=4,
         )
 
+    class BigQueryUnitTest(proto.Message):
+        r"""Represents a BigQuery unit test.
+
+        Attributes:
+            dependency_targets (MutableSequence[google.cloud.dataform_v1beta1.types.Target]):
+                A list of actions that this action depends
+                on.
+            disabled (bool):
+                Whether this action is disabled (i.e. should
+                not be run).
+            tags (MutableSequence[str]):
+                Arbitrary, user-defined tags on this action.
+            display_name (str):
+                The name of the unit test.
+            test_query (str):
+                Test query to execute.
+            expected_output_query (str):
+                Expected output query to compare against the
+                test query.
+        """
+
+        dependency_targets: MutableSequence["Target"] = proto.RepeatedField(
+            proto.MESSAGE,
+            number=1,
+            message="Target",
+        )
+        disabled: bool = proto.Field(
+            proto.BOOL,
+            number=2,
+        )
+        tags: MutableSequence[str] = proto.RepeatedField(
+            proto.STRING,
+            number=3,
+        )
+        display_name: str = proto.Field(
+            proto.STRING,
+            number=4,
+        )
+        test_query: str = proto.Field(
+            proto.STRING,
+            number=5,
+        )
+        expected_output_query: str = proto.Field(
+            proto.STRING,
+            number=6,
+        )
+
+    class PropertyGraph(proto.Message):
+        r"""Represents a BigQuery property graph action. Defines a graph
+        schema over one or more source tables (node tables) joined by
+        relationship tables (edge tables), rendered as a CREATE PROPERTY
+        GRAPH DDL statement.
+
+        Attributes:
+            dependency_targets (MutableSequence[google.cloud.dataform_v1beta1.types.Target]):
+                A list of actions that this action depends
+                on.
+            description (str):
+                Human-readable description of the property
+                graph.
+            nodes (MutableSequence[google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph.GraphNodeTable]):
+                Node tables in the property graph.
+            edges (MutableSequence[google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph.GraphEdgeTable]):
+                Edge tables in the property graph.
+            graph_body (str):
+                Rendered CREATE PROPERTY GRAPH DDL body.
+            disabled (bool):
+                Whether this action is disabled (i.e. should
+                not be run).
+        """
+
+        class GraphNodeTable(proto.Message):
+            r"""A node table entry in the property graph schema.
+
+            Attributes:
+                node_name (str):
+                    Node table name.
+                data_source (google.cloud.dataform_v1beta1.types.Target):
+                    Backing table.
+                keys (MutableSequence[str]):
+                    Key columns.
+                labels (MutableSequence[google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph.GraphLabel]):
+                    Attached labels.
+            """
+
+            node_name: str = proto.Field(
+                proto.STRING,
+                number=1,
+            )
+            data_source: "Target" = proto.Field(
+                proto.MESSAGE,
+                number=2,
+                message="Target",
+            )
+            keys: MutableSequence[str] = proto.RepeatedField(
+                proto.STRING,
+                number=3,
+            )
+            labels: MutableSequence[
+                "CompilationResultAction.PropertyGraph.GraphLabel"
+            ] = proto.RepeatedField(
+                proto.MESSAGE,
+                number=4,
+                message="CompilationResultAction.PropertyGraph.GraphLabel",
+            )
+
+        class GraphEdgeTable(proto.Message):
+            r"""An edge table entry in the property graph schema.
+
+            Attributes:
+                edge_name (str):
+                    Edge table name.
+                data_source (google.cloud.dataform_v1beta1.types.Target):
+                    Backing table.
+                keys (MutableSequence[str]):
+                    Key columns.
+                source (google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph.GraphEndpoint):
+                    Source endpoint.
+                destination (google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph.GraphEndpoint):
+                    Destination endpoint.
+                labels (MutableSequence[google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph.GraphLabel]):
+                    Attached labels.
+            """
+
+            edge_name: str = proto.Field(
+                proto.STRING,
+                number=1,
+            )
+            data_source: "Target" = proto.Field(
+                proto.MESSAGE,
+                number=2,
+                message="Target",
+            )
+            keys: MutableSequence[str] = proto.RepeatedField(
+                proto.STRING,
+                number=3,
+            )
+            source: "CompilationResultAction.PropertyGraph.GraphEndpoint" = proto.Field(
+                proto.MESSAGE,
+                number=4,
+                message="CompilationResultAction.PropertyGraph.GraphEndpoint",
+            )
+            destination: "CompilationResultAction.PropertyGraph.GraphEndpoint" = (
+                proto.Field(
+                    proto.MESSAGE,
+                    number=5,
+                    message="CompilationResultAction.PropertyGraph.GraphEndpoint",
+                )
+            )
+            labels: MutableSequence[
+                "CompilationResultAction.PropertyGraph.GraphLabel"
+            ] = proto.RepeatedField(
+                proto.MESSAGE,
+                number=6,
+                message="CompilationResultAction.PropertyGraph.GraphLabel",
+            )
+
+        class GraphLabel(proto.Message):
+            r"""A label attached to a node table or edge table.
+
+            Attributes:
+                label_name (str):
+                    Label name.
+                description (str):
+                    Human-readable description of the label.
+                synonyms (MutableSequence[str]):
+                    Alternative names for the label.
+                fields (MutableSequence[google.cloud.dataform_v1beta1.types.CompilationResultAction.PropertyGraph.GraphField]):
+                    Fields exposed by this label.
+                all_columns (bool):
+                    If true, expose all source columns as fields.
+                excluded_columns (MutableSequence[str]):
+                    Columns to exclude when all_columns is true.
+                is_default (bool):
+                    Whether this is the default label for its
+                    container.
+            """
+
+            label_name: str = proto.Field(
+                proto.STRING,
+                number=1,
+            )
+            description: str = proto.Field(
+                proto.STRING,
+                number=2,
+            )
+            synonyms: MutableSequence[str] = proto.RepeatedField(
+                proto.STRING,
+                number=3,
+            )
+            fields: MutableSequence[
+                "CompilationResultAction.PropertyGraph.GraphField"
+            ] = proto.RepeatedField(
+                proto.MESSAGE,
+                number=4,
+                message="CompilationResultAction.PropertyGraph.GraphField",
+            )
+            all_columns: bool = proto.Field(
+                proto.BOOL,
+                number=5,
+            )
+            excluded_columns: MutableSequence[str] = proto.RepeatedField(
+                proto.STRING,
+                number=6,
+            )
+            is_default: bool = proto.Field(
+                proto.BOOL,
+                number=7,
+            )
+
+        class GraphField(proto.Message):
+            r"""A field exposed by a label.
+
+            Attributes:
+                field_name (str):
+                    Field name.
+                expression (str):
+                    Optional SQL expression. If empty, maps to a
+                    source column.
+                description (str):
+                    Human-readable description of the field.
+                synonyms (MutableSequence[str]):
+                    Alternative names for the field.
+            """
+
+            field_name: str = proto.Field(
+                proto.STRING,
+                number=1,
+            )
+            expression: str = proto.Field(
+                proto.STRING,
+                number=2,
+            )
+            description: str = proto.Field(
+                proto.STRING,
+                number=3,
+            )
+            synonyms: MutableSequence[str] = proto.RepeatedField(
+                proto.STRING,
+                number=4,
+            )
+
+        class GraphEndpoint(proto.Message):
+            r"""Join specification linking an edge table to a node table.
+
+            Attributes:
+                node (str):
+                    Referenced node table name.
+                edge_columns (MutableSequence[str]):
+                    Join columns on the edge table.
+                node_columns (MutableSequence[str]):
+                    Join columns on the node table.
+            """
+
+            node: str = proto.Field(
+                proto.STRING,
+                number=1,
+            )
+            edge_columns: MutableSequence[str] = proto.RepeatedField(
+                proto.STRING,
+                number=2,
+            )
+            node_columns: MutableSequence[str] = proto.RepeatedField(
+                proto.STRING,
+                number=3,
+            )
+
+        dependency_targets: MutableSequence["Target"] = proto.RepeatedField(
+            proto.MESSAGE,
+            number=1,
+            message="Target",
+        )
+        description: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
+        nodes: MutableSequence[
+            "CompilationResultAction.PropertyGraph.GraphNodeTable"
+        ] = proto.RepeatedField(
+            proto.MESSAGE,
+            number=3,
+            message="CompilationResultAction.PropertyGraph.GraphNodeTable",
+        )
+        edges: MutableSequence[
+            "CompilationResultAction.PropertyGraph.GraphEdgeTable"
+        ] = proto.RepeatedField(
+            proto.MESSAGE,
+            number=4,
+            message="CompilationResultAction.PropertyGraph.GraphEdgeTable",
+        )
+        graph_body: str = proto.Field(
+            proto.STRING,
+            number=5,
+        )
+        disabled: bool = proto.Field(
+            proto.BOOL,
+            number=6,
+        )
+
     class LoadConfig(proto.Message):
         r"""Simplified load configuration for actions
 
@@ -3561,6 +4745,18 @@ class CompilationResultAction(proto.Message):
         number=9,
         oneof="compiled_object",
         message=DataPreparation,
+    )
+    bigquery_unit_test: BigQueryUnitTest = proto.Field(
+        proto.MESSAGE,
+        number=11,
+        oneof="compiled_object",
+        message=BigQueryUnitTest,
+    )
+    property_graph: PropertyGraph = proto.Field(
+        proto.MESSAGE,
+        number=12,
+        oneof="compiled_object",
+        message=PropertyGraph,
     )
     target: "Target" = proto.Field(
         proto.MESSAGE,
@@ -3677,9 +4873,9 @@ class WorkflowConfig(proto.Message):
         time_zone (str):
             Optional. Specifies the time zone to be used when
             interpreting cron_schedule. Must be a time zone name from
-            the time zone database
-            (https://en.wikipedia.org/wiki/List_of_tz_database_time_zones).
-            If left unspecified, the default is UTC.
+            the `time zone
+            database <https://en.wikipedia.org/wiki/List_of_tz_database_time_zones>`__.
+            If left unspecified, the default is ``UTC``.
         recent_scheduled_execution_records (MutableSequence[google.cloud.dataform_v1beta1.types.WorkflowConfig.ScheduledExecutionRecord]):
             Output only. Records of the 10 most recent scheduled
             execution attempts, ordered in descending order of
@@ -3701,6 +4897,10 @@ class WorkflowConfig(proto.Message):
             etc. The format of this field is a JSON string.
 
             This field is a member of `oneof`_ ``_internal_metadata``.
+        workflow_trigger_config (google.cloud.dataform_v1beta1.types.WorkflowTriggerConfig):
+            Optional. Trigger configuration for this
+            workflow. If present, the workflow will be
+            triggered based on the specified triggers.
     """
 
     class ScheduledExecutionRecord(proto.Message):
@@ -3796,6 +4996,11 @@ class WorkflowConfig(proto.Message):
         number=11,
         optional=True,
     )
+    workflow_trigger_config: "WorkflowTriggerConfig" = proto.Field(
+        proto.MESSAGE,
+        number=12,
+        message="WorkflowTriggerConfig",
+    )
 
 
 class InvocationConfig(proto.Message):
@@ -3825,6 +5030,9 @@ class InvocationConfig(proto.Message):
         service_account (str):
             Optional. The service account to run workflow
             invocations under.
+        end_user_auth_config (google.cloud.dataform_v1beta1.types.InvocationConfig.EndUserAuthenticationConfig):
+            Optional. Configuration for end user authentication. Do not
+            set if ``service_account`` is used.
         query_priority (google.cloud.dataform_v1beta1.types.InvocationConfig.QueryPriority):
             Optional. Specifies the priority for query
             execution in BigQuery. More information can be
@@ -3832,6 +5040,24 @@ class InvocationConfig(proto.Message):
             https://cloud.google.com/bigquery/docs/running-queries#queries.
 
             This field is a member of `oneof`_ ``_query_priority``.
+        concurrent_actions_limit (int):
+            Optional. Maximum number of actions that can
+            be executed concurrently.
+
+            This field is a member of `oneof`_ ``_concurrent_actions_limit``.
+        lineage_emission_mode (google.cloud.dataform_v1beta1.types.InvocationConfig.LineageEmissionMode):
+            Optional. Override for OpenLineage emission
+            (set on an invocation or a WorkflowConfig).
+
+            This field is a member of `oneof`_ ``_lineage_emission_mode``.
+        effective_lineage_emission_mode (google.cloud.dataform_v1beta1.types.InvocationConfig.LineageEmissionMode):
+            Output only. Indicates whether OpenLineage events are
+            emitted for actions in this workflow invocation. Reflects
+            the resolved emission state (from ``workflow_settings.yaml``
+            and ``lineage_emission_mode``).
+        execution_mode (google.cloud.dataform_v1beta1.types.InvocationConfig.ExecutionMode):
+            Optional. Specifies the execution mode for
+            the workflow invocation.
     """
 
     class QueryPriority(proto.Enum):
@@ -3854,6 +5080,67 @@ class InvocationConfig(proto.Message):
         QUERY_PRIORITY_UNSPECIFIED = 0
         INTERACTIVE = 1
         BATCH = 2
+
+    class LineageEmissionMode(proto.Enum):
+        r"""Override for OpenLineage emission. When unset, the
+        ``lineage.enabled`` value from ``workflow_settings.yaml`` is used.
+
+        Values:
+            LINEAGE_EMISSION_MODE_UNSPECIFIED (0):
+                Default. Yaml value from ``workflow_settings.yaml`` is used.
+            ENABLED (1):
+                Emit OpenLineage events for this invocation.
+            DISABLED (2):
+                Suppress OpenLineage events for this
+                invocation.
+        """
+
+        LINEAGE_EMISSION_MODE_UNSPECIFIED = 0
+        ENABLED = 1
+        DISABLED = 2
+
+    class ExecutionMode(proto.Enum):
+        r"""Execution mode for the workflow invocation.
+        Determines whether to run actions or unit tests.
+
+        Values:
+            EXECUTION_MODE_UNSPECIFIED (0):
+                Default value.
+            DEFAULT (1):
+                Default execution mode, which runs all actions except unit
+                tests. Same as ALL_EXCEPT_UNIT_TESTS.
+            ALL_EXCEPT_UNIT_TESTS (2):
+                Run all actions except unit tests.
+            UNIT_TESTS_ONLY (3):
+                Run unit tests only.
+        """
+
+        EXECUTION_MODE_UNSPECIFIED = 0
+        DEFAULT = 1
+        ALL_EXCEPT_UNIT_TESTS = 2
+        UNIT_TESTS_ONLY = 3
+
+    class EndUserAuthenticationConfig(proto.Message):
+        r"""Includes configuration options for end user authentication.
+
+        Attributes:
+            user_email (str):
+                Output only. Email address of the user to run
+                workflow invocations under.
+            oauth_config (google.cloud.dataform_v1beta1.types.OAuthConfig):
+                Optional. OAuth configuration for end user
+                authentication.
+        """
+
+        user_email: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
+        oauth_config: "OAuthConfig" = proto.Field(
+            proto.MESSAGE,
+            number=4,
+            message="OAuthConfig",
+        )
 
     included_targets: MutableSequence["Target"] = proto.RepeatedField(
         proto.MESSAGE,
@@ -3880,11 +5167,37 @@ class InvocationConfig(proto.Message):
         proto.STRING,
         number=6,
     )
+    end_user_auth_config: EndUserAuthenticationConfig = proto.Field(
+        proto.MESSAGE,
+        number=7,
+        message=EndUserAuthenticationConfig,
+    )
     query_priority: QueryPriority = proto.Field(
         proto.ENUM,
         number=9,
         optional=True,
         enum=QueryPriority,
+    )
+    concurrent_actions_limit: int = proto.Field(
+        proto.INT32,
+        number=10,
+        optional=True,
+    )
+    lineage_emission_mode: LineageEmissionMode = proto.Field(
+        proto.ENUM,
+        number=11,
+        optional=True,
+        enum=LineageEmissionMode,
+    )
+    effective_lineage_emission_mode: LineageEmissionMode = proto.Field(
+        proto.ENUM,
+        number=12,
+        enum=LineageEmissionMode,
+    )
+    execution_mode: ExecutionMode = proto.Field(
+        proto.ENUM,
+        number=16,
+        enum=ExecutionMode,
     )
 
 
@@ -4095,6 +5408,10 @@ class WorkflowInvocation(proto.Message):
             user-scoped. ``WorkflowInvocation`` resource is
             ``user_scoped`` only if it is sourced from a compilation
             result and the compilation result is user-scoped.
+        pipeline_config (google.cloud.dataform_v1beta1.types.PipelineConfig):
+            Output only. The pipeline options which
+            defines the pipeline type and path within the
+            Git repository.
     """
 
     class State(proto.Enum):
@@ -4173,6 +5490,11 @@ class WorkflowInvocation(proto.Message):
         proto.MESSAGE,
         number=10,
         message="PrivateResourceMetadata",
+    )
+    pipeline_config: "PipelineConfig" = proto.Field(
+        proto.MESSAGE,
+        number=11,
+        message="PipelineConfig",
     )
 
 
@@ -4361,6 +5683,11 @@ class WorkflowInvocationAction(proto.Message):
             preparation action details.
 
             This field is a member of `oneof`_ ``action``.
+        bigquery_unit_test_action (google.cloud.dataform_v1beta1.types.WorkflowInvocationAction.BigQueryUnitTestAction):
+            Output only. The workflow action's unit test
+            details.
+
+            This field is a member of `oneof`_ ``action``.
         target (google.cloud.dataform_v1beta1.types.Target):
             Output only. This action's identifier. Unique
             within the workflow invocation.
@@ -4411,6 +5738,9 @@ class WorkflowInvocationAction(proto.Message):
                 The action was cancelled. A terminal state.
             FAILED (6):
                 The action failed. A terminal state.
+            QUEUED (7):
+                Execution of the action was queued waiting
+                for an available concurrency slot.
         """
 
         PENDING = 0
@@ -4420,6 +5750,7 @@ class WorkflowInvocationAction(proto.Message):
         SUCCEEDED = 4
         CANCELLED = 5
         FAILED = 6
+        QUEUED = 7
 
     class BigQueryAction(proto.Message):
         r"""Represents a workflow action that will run against BigQuery.
@@ -4451,11 +5782,14 @@ class WorkflowInvocationAction(proto.Message):
                 Output only. The code contents of a Notebook
                 to be run.
             job_id (str):
-                Output only. The ID of the Vertex job that
-                executed the notebook in contents and also the
-                ID used for the outputs created in Google Cloud
-                Storage buckets. Only set once the job has
-                started to run.
+                Output only. The ID of the Gemini Enterprise
+                Agent Platform job that executed the notebook in
+                contents and also the ID used for the outputs
+                created in Google Cloud Storage buckets. Only
+                set once the job has started to run.
+            file_path (str):
+                Output only. The path to the notebook file in
+                the repository.
         """
 
         contents: str = proto.Field(
@@ -4465,6 +5799,10 @@ class WorkflowInvocationAction(proto.Message):
         job_id: str = proto.Field(
             proto.STRING,
             number=2,
+        )
+        file_path: str = proto.Field(
+            proto.STRING,
+            number=3,
         )
 
     class DataPreparationAction(proto.Message):
@@ -4644,6 +5982,56 @@ class WorkflowInvocationAction(proto.Message):
             number=4,
         )
 
+    class BigQueryUnitTestAction(proto.Message):
+        r"""Represents a workflow action that will run a BigQuery unit
+        test.
+
+        Attributes:
+            actual_results_job_id (str):
+                Output only. Job ID for the actual results.
+            actual_results_sql_script (str):
+                Output only. SQL script for the actual
+                results.
+            expected_results_job_id (str):
+                Output only. Job ID for the expected results.
+            expected_results_sql_script (str):
+                Output only. SQL script for the expected
+                results.
+            total_processed_bytes (int):
+                Output only. Total bytes processed for this
+                action. Combined total for actual and expected
+                jobs.
+            total_billed_bytes (int):
+                Output only. Total bytes billed for this
+                action. Combined total for actual and expected
+                jobs.
+        """
+
+        actual_results_job_id: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        actual_results_sql_script: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
+        expected_results_job_id: str = proto.Field(
+            proto.STRING,
+            number=3,
+        )
+        expected_results_sql_script: str = proto.Field(
+            proto.STRING,
+            number=4,
+        )
+        total_processed_bytes: int = proto.Field(
+            proto.INT64,
+            number=5,
+        )
+        total_billed_bytes: int = proto.Field(
+            proto.INT64,
+            number=6,
+        )
+
     bigquery_action: BigQueryAction = proto.Field(
         proto.MESSAGE,
         number=6,
@@ -4661,6 +6049,12 @@ class WorkflowInvocationAction(proto.Message):
         number=9,
         oneof="action",
         message=DataPreparationAction,
+    )
+    bigquery_unit_test_action: BigQueryUnitTestAction = proto.Field(
+        proto.MESSAGE,
+        number=12,
+        oneof="action",
+        message=BigQueryUnitTestAction,
     )
     target: "Target" = proto.Field(
         proto.MESSAGE,
@@ -4849,9 +6243,8 @@ class Folder(proto.Message):
             name. This should take the format:
             projects/{project}/locations/{location}/folders/{folder},
             projects/{project}/locations/{location}/teamFolders/{teamFolder},
-            or just projects/{project}/locations/{location}
-            if this is a root Folder. This field can only be
-            updated through MoveFolder.
+            or just "" if this is a root Folder. This field
+            can only be updated through MoveFolder.
         team_folder_name (str):
             Output only. The resource name of the
             TeamFolder that this Folder is associated with.
@@ -4928,9 +6321,11 @@ class CreateFolderRequest(proto.Message):
         folder (google.cloud.dataform_v1beta1.types.Folder):
             Required. The Folder to create.
         folder_id (str):
-            The ID to use for the Folder, which will
-            become the final component of the Folder's
-            resource name.
+            Deprecated: This field is not used. The
+            resource name is generated automatically.
+            The ID to use for the Folder, which will become
+            the final component of the Folder's resource
+            name.
     """
 
     parent: str = proto.Field(
@@ -5032,13 +6427,140 @@ class DeleteFolderRequest(proto.Message):
     )
 
 
+class DeleteFolderTreeRequest(proto.Message):
+    r"""``DeleteFolderTree`` request message.
+
+    Attributes:
+        name (str):
+            Required. The Folder's name.
+            Format:
+            projects/{project}/locations/{location}/folders/{folder}
+        force (bool):
+            Optional. If ``false`` (default): The operation will fail if
+            any Repository within the folder hierarchy has associated
+            Release Configs or Workflow Configs.
+
+            If ``true``: The operation will attempt to delete
+            everything, including any Release Configs and Workflow
+            Configs linked to Repositories within the folder hierarchy.
+            This permanently removes schedules and resources.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    force: bool = proto.Field(
+        proto.BOOL,
+        number=2,
+    )
+
+
+class DeleteTeamFolderTreeRequest(proto.Message):
+    r"""``DeleteTeamFolderTree`` request message.
+
+    Attributes:
+        name (str):
+            Required. The TeamFolder's name. Format:
+            projects/{project}/locations/{location}/teamFolders/{team_folder}
+        force (bool):
+            Optional. If ``false`` (default): The operation will fail if
+            any Repository within the folder hierarchy has associated
+            Release Configs or Workflow Configs.
+
+            If ``true``: The operation will attempt to delete
+            everything, including any Release Configs and Workflow
+            Configs linked to Repositories within the folder hierarchy.
+            This permanently removes schedules and resources.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    force: bool = proto.Field(
+        proto.BOOL,
+        number=2,
+    )
+
+
+class DeleteFolderTreeMetadata(proto.Message):
+    r"""Contains metadata about the progress of the DeleteFolderTree
+    Long-running operations.
+
+    Attributes:
+        create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The time the operation was
+            created.
+        end_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The time the operation finished
+            running.
+        target (str):
+            Output only. Resource name of the target of the operation.
+            Format:
+            projects/{project}/locations/{location}/folders/{folder} or
+            projects/{project}/locations/{location}/teamFolders/{team_folder}
+        state (google.cloud.dataform_v1beta1.types.DeleteFolderTreeMetadata.State):
+            Output only. The state of the operation.
+        percent_complete (int):
+            Output only. Percent complete of the operation [0, 100].
+    """
+
+    class State(proto.Enum):
+        r"""Different states of the DeleteFolderTree operation.
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                The state is unspecified.
+            INITIALIZED (1):
+                The operation was initialized and recorded by
+                the server, but not yet started.
+            IN_PROGRESS (2):
+                The operation is in progress.
+            SUCCEEDED (3):
+                The operation has completed successfully.
+            FAILED (4):
+                The operation has failed.
+        """
+
+        STATE_UNSPECIFIED = 0
+        INITIALIZED = 1
+        IN_PROGRESS = 2
+        SUCCEEDED = 3
+        FAILED = 4
+
+    create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=timestamp_pb2.Timestamp,
+    )
+    end_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=timestamp_pb2.Timestamp,
+    )
+    target: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=4,
+        enum=State,
+    )
+    percent_complete: int = proto.Field(
+        proto.INT32,
+        number=5,
+    )
+
+
 class QueryFolderContentsRequest(proto.Message):
     r"""``QueryFolderContents`` request message.
 
     Attributes:
         folder (str):
-            Required. Name of the folder whose contents to list. Format:
-            projects/*/locations/*/folders/\*
+            Required. Resource name of the Folder to list contents for.
+            Format: projects/*/locations/*/folders/\*
         page_size (int):
             Optional. Maximum number of paths to return.
             The server may return fewer items than
@@ -5159,8 +6681,8 @@ class QueryUserRootContentsRequest(proto.Message):
 
     Attributes:
         location (str):
-            Required. Location of the user root folder whose contents to
-            list. Format: projects/*/locations/*
+            Required. Location of the user root folder to list contents
+            for. Format: projects/*/locations/*
         page_size (int):
             Optional. Maximum number of paths to return.
             The server may return fewer items than
@@ -5351,6 +6873,8 @@ class CreateTeamFolderRequest(proto.Message):
         team_folder (google.cloud.dataform_v1beta1.types.TeamFolder):
             Required. The TeamFolder to create.
         team_folder_id (str):
+            Deprecated: This field is not used. The
+            resource name is generated automatically.
             The ID to use for the TeamFolder, which will
             become the final component of the TeamFolder's
             resource name.
@@ -5428,8 +6952,8 @@ class QueryTeamFolderContentsRequest(proto.Message):
 
     Attributes:
         team_folder (str):
-            Required. Name of the team_folder whose contents to list.
-            Format: ``projects/*/locations/*/teamFolders/*``.
+            Required. Resource name of the TeamFolder to list contents
+            for. Format: ``projects/*/locations/*/teamFolders/*``.
         page_size (int):
             Optional. Maximum number of paths to return.
             The server may return fewer items than
@@ -5553,10 +7077,10 @@ class SearchTeamFoldersRequest(proto.Message):
             Required. Location in which to query TeamFolders. Format:
             ``projects/*/locations/*``.
         page_size (int):
-            Optional. Maximum number of TeamFolders to
-            return. The server may return fewer items than
-            requested. If unspecified, the server will pick
-            an appropriate default.
+            Optional. Maximum number of ``TeamFolders`` to return. The
+            server may return fewer items than requested. If
+            unspecified, the server will pick a default of ``page_size``
+            = 50.
         page_token (str):
             Optional. Page token received from a previous
             ``SearchTeamFolders`` call. Provide this to retrieve the
@@ -5785,6 +7309,233 @@ class MoveRepositoryMetadata(proto.Message):
     percent_complete: int = proto.Field(
         proto.INT32,
         number=5,
+    )
+
+
+class DeleteRepositoryLongRunningMetadata(proto.Message):
+    r"""Represents metadata about the progress of the
+    DeleteRepository long-running operation.
+
+    Attributes:
+        create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The time the operation was
+            created.
+        end_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. The time the operation finished
+            running.
+        target (str):
+            Output only. Server-defined resource path for
+            the target of the operation. Format:
+            projects/{project}/locations/{location}/repositories/{repository}
+        state (google.cloud.dataform_v1beta1.types.DeleteRepositoryLongRunningMetadata.State):
+            Output only. The state of the operation.
+        percent_complete (int):
+            Output only. Percent complete of the operation [0, 100].
+        child_resources_count (int):
+            Output only. The total number of child
+            resources (Compilation Results, Workflow
+            Executions) that will be deleted.
+        remaining_child_resources_count (int):
+            Output only. The remaining number of child
+            resources to be deleted.
+    """
+
+    class State(proto.Enum):
+        r"""Different states of the DeleteRepositoryLongRunning
+        operation.
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                The state is unspecified.
+            RUNNING (1):
+                The operation is running.
+            SUCCEEDED (2):
+                The operation has completed successfully.
+            FAILED (3):
+                The operation has failed.
+        """
+
+        STATE_UNSPECIFIED = 0
+        RUNNING = 1
+        SUCCEEDED = 2
+        FAILED = 3
+
+    create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message=timestamp_pb2.Timestamp,
+    )
+    end_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=timestamp_pb2.Timestamp,
+    )
+    target: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=4,
+        enum=State,
+    )
+    percent_complete: int = proto.Field(
+        proto.INT32,
+        number=5,
+    )
+    child_resources_count: int = proto.Field(
+        proto.INT64,
+        number=6,
+    )
+    remaining_child_resources_count: int = proto.Field(
+        proto.INT64,
+        number=7,
+    )
+
+
+class FetchWorkspaceBranchesRequest(proto.Message):
+    r"""Request message for ``FetchWorkspaceBranches`` method.
+
+    Attributes:
+        name (str):
+            Required. The workspace resource name.
+            Format:
+
+            projects/{project}/locations/{location}/repositories/{repository}/workspaces/{workspace}
+        filter (google.cloud.dataform_v1beta1.types.FetchWorkspaceBranchesRequest.BranchFilter):
+            Optional. Filter for the returned list.
+        page_size (int):
+            Optional. Maximum number of branches to
+            return. The server may return fewer items than
+            requested. If unspecified, the server will pick
+            an appropriate default. The maximum value is
+            1000; values above 1000 will be coerced to 1000.
+        page_token (str):
+            Optional. Page token received from a previous
+            ``FetchWorkspaceBranches`` call. Provide this to retrieve
+            the subsequent page.
+
+            When paginating, all other parameters provided to
+            ``FetchWorkspaceBranches``, with the exception of
+            ``page_size``, must match the call that provided the page
+            token.
+    """
+
+    class BranchFilter(proto.Enum):
+        r"""Filter for the returned list.
+
+        Values:
+            BRANCH_FILTER_UNSPECIFIED (0):
+                Default value. This value is unused.
+            LOCAL_ONLY (1):
+                Returns local branches.
+            REMOTE_ONLY (2):
+                Returns remote branches.
+            ALL (3):
+                Returns all branches.
+        """
+
+        BRANCH_FILTER_UNSPECIFIED = 0
+        LOCAL_ONLY = 1
+        REMOTE_ONLY = 2
+        ALL = 3
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    filter: BranchFilter = proto.Field(
+        proto.ENUM,
+        number=2,
+        enum=BranchFilter,
+    )
+    page_size: int = proto.Field(
+        proto.INT32,
+        number=3,
+    )
+    page_token: str = proto.Field(
+        proto.STRING,
+        number=4,
+    )
+
+
+class BranchMetadata(proto.Message):
+    r"""Contains metadata about a branch.
+
+    Attributes:
+        branch_name (str):
+            The branch name.
+        last_commit (google.cloud.dataform_v1beta1.types.CommitLogEntry):
+            The last commit on the branch.
+    """
+
+    branch_name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    last_commit: "CommitLogEntry" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message="CommitLogEntry",
+    )
+
+
+class FetchWorkspaceBranchesResponse(proto.Message):
+    r"""Response message for ``FetchWorkspaceBranches`` method.
+
+    Attributes:
+        branches (MutableSequence[google.cloud.dataform_v1beta1.types.BranchMetadata]):
+            The branches in the workspace.
+        next_page_token (str):
+            A token, which can be sent as ``page_token`` to retrieve the
+            next page. If this field is omitted, there are no subsequent
+            pages.
+    """
+
+    @property
+    def raw_page(self):
+        return self
+
+    branches: MutableSequence["BranchMetadata"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=1,
+        message="BranchMetadata",
+    )
+    next_page_token: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
+class FetchCurrentWorkspaceBranchRequest(proto.Message):
+    r"""Request message for ``FetchCurrentWorkspaceBranch`` method.
+
+    Attributes:
+        name (str):
+            Required. The workspace resource name.
+            Format:
+
+            projects/{project}/locations/{location}/repositories/{repository}/workspaces/{workspace}
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+
+
+class FetchCurrentWorkspaceBranchResponse(proto.Message):
+    r"""Response message for ``FetchCurrentWorkspaceBranch`` method.
+
+    Attributes:
+        branch_name (str):
+            The name of the current branch for the
+            workspace.
+    """
+
+    branch_name: str = proto.Field(
+        proto.STRING,
+        number=1,
     )
 
 

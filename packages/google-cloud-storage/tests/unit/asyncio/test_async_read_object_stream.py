@@ -12,10 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
 from unittest import mock
 from unittest.mock import AsyncMock
 
 import pytest
+from google.api_core.exceptions import Aborted
 
 from google.cloud import _storage_v2
 from google.cloud.storage.asyncio import async_read_object_stream
@@ -38,9 +40,11 @@ async def instantiate_read_obj_stream(mock_client, mock_cls_async_bidi_rpc, open
     socket_like_rpc.open = AsyncMock()
 
     recv_response = mock.MagicMock(spec=_storage_v2.BidiReadObjectResponse)
-    recv_response.metadata = mock.MagicMock(spec=_storage_v2.Object)
+    recv_response.metadata = mock.MagicMock()
     recv_response.metadata.generation = _TEST_GENERATION_NUMBER
     recv_response.metadata.size = _TEST_OBJECT_SIZE
+    recv_response.metadata.finalize_time.second = 30
+    recv_response.metadata.checksums.crc32c = 98765
     recv_response.read_handle = _TEST_READ_HANDLE
     socket_like_rpc.recv = AsyncMock(return_value=recv_response)
 
@@ -130,6 +134,8 @@ async def test_open(mock_client, mock_cls_async_bidi_rpc):
     assert read_obj_stream.generation_number == _TEST_GENERATION_NUMBER
     assert read_obj_stream.read_handle == _TEST_READ_HANDLE
     assert read_obj_stream.persisted_size == _TEST_OBJECT_SIZE
+    assert read_obj_stream.is_finalized is True
+    assert read_obj_stream.full_obj_server_crc32c == 98765
     assert read_obj_stream.is_stream_open
 
 
@@ -196,6 +202,123 @@ async def test_close(mock_client, mock_cls_async_bidi_rpc):
     # assert
     read_obj_stream.requests_done.assert_called_once()
     read_obj_stream.socket_like_rpc.close.assert_called_once()
+    assert not read_obj_stream.is_stream_open
+
+
+@mock.patch("google.cloud.storage.asyncio.async_read_object_stream.AsyncBidiRpc")
+@mock.patch(
+    "google.cloud.storage.asyncio.async_grpc_client.AsyncGrpcClient.grpc_client"
+)
+@pytest.mark.asyncio
+async def test_open_closes_rpc_when_first_recv_fails(
+    mock_client, mock_cls_async_bidi_rpc
+):
+    read_obj_stream = await instantiate_read_obj_stream(
+        mock_client, mock_cls_async_bidi_rpc, open=False
+    )
+    socket_like_rpc = mock_cls_async_bidi_rpc.return_value
+    socket_like_rpc.recv = AsyncMock(
+        side_effect=Aborted("Idle stream has been closed.")
+    )
+
+    with pytest.raises(Aborted):
+        await read_obj_stream.open()
+
+    socket_like_rpc.open.assert_awaited_once()
+    socket_like_rpc.close.assert_awaited_once()
+    assert not read_obj_stream.is_stream_open
+
+
+@mock.patch("google.cloud.storage.asyncio.async_read_object_stream.AsyncBidiRpc")
+@mock.patch(
+    "google.cloud.storage.asyncio.async_grpc_client.AsyncGrpcClient.grpc_client"
+)
+@pytest.mark.parametrize("cancelled_await", ["open", "recv"])
+@pytest.mark.asyncio
+async def test_open_closes_rpc_when_cancelled(
+    mock_client, mock_cls_async_bidi_rpc, cancelled_await
+):
+    read_obj_stream = await instantiate_read_obj_stream(
+        mock_client, mock_cls_async_bidi_rpc, open=False
+    )
+    socket_like_rpc = mock_cls_async_bidi_rpc.return_value
+    setattr(
+        socket_like_rpc,
+        cancelled_await,
+        AsyncMock(side_effect=asyncio.CancelledError),
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        await read_obj_stream.open()
+
+    socket_like_rpc.close.assert_awaited_once()
+    assert not read_obj_stream.is_stream_open
+
+
+@mock.patch("google.cloud.storage.asyncio.async_read_object_stream.AsyncBidiRpc")
+@mock.patch(
+    "google.cloud.storage.asyncio.async_grpc_client.AsyncGrpcClient.grpc_client"
+)
+@pytest.mark.asyncio
+async def test_open_propagates_close_failure_from_failed_open(
+    mock_client, mock_cls_async_bidi_rpc
+):
+    read_obj_stream = await instantiate_read_obj_stream(
+        mock_client, mock_cls_async_bidi_rpc, open=False
+    )
+    socket_like_rpc = mock_cls_async_bidi_rpc.return_value
+    socket_like_rpc.recv = AsyncMock(
+        side_effect=Aborted("Idle stream has been closed.")
+    )
+    socket_like_rpc.close = AsyncMock(side_effect=RuntimeError("close blew up"))
+
+    with pytest.raises(Aborted):
+        await read_obj_stream.open()
+
+    assert not read_obj_stream.is_stream_open
+
+
+@mock.patch("google.cloud.storage.asyncio.async_read_object_stream.AsyncBidiRpc")
+@mock.patch(
+    "google.cloud.storage.asyncio.async_grpc_client.AsyncGrpcClient.grpc_client"
+)
+@pytest.mark.asyncio
+async def test_close_closes_rpc_when_requests_done_fails(
+    mock_client, mock_cls_async_bidi_rpc
+):
+    read_obj_stream = await instantiate_read_obj_stream(
+        mock_client, mock_cls_async_bidi_rpc, open=True
+    )
+    socket_like_rpc = read_obj_stream.socket_like_rpc
+    read_obj_stream.requests_done = AsyncMock(
+        side_effect=Aborted("Idle stream has been closed.")
+    )
+
+    with pytest.raises(Aborted):
+        await read_obj_stream.close()
+
+    socket_like_rpc.close.assert_awaited_once()
+    assert not read_obj_stream.is_stream_open
+
+
+@mock.patch("google.cloud.storage.asyncio.async_read_object_stream.AsyncBidiRpc")
+@mock.patch(
+    "google.cloud.storage.asyncio.async_grpc_client.AsyncGrpcClient.grpc_client"
+)
+@pytest.mark.asyncio
+async def test_close_skips_requests_done_on_inactive_rpc(
+    mock_client, mock_cls_async_bidi_rpc
+):
+    read_obj_stream = await instantiate_read_obj_stream(
+        mock_client, mock_cls_async_bidi_rpc, open=True
+    )
+    read_obj_stream.socket_like_rpc.is_active = False
+    read_obj_stream.requests_done = AsyncMock()
+
+    await read_obj_stream.close()
+
+    read_obj_stream.requests_done.assert_not_called()
+    read_obj_stream.socket_like_rpc.close.assert_awaited_once()
     assert not read_obj_stream.is_stream_open
 
 
@@ -381,3 +504,36 @@ async def test_recv_updates_read_handle_on_refresh(
 
     await stream.recv()
     assert stream.read_handle == refreshed_handle
+
+
+@mock.patch("google.cloud.storage.asyncio.async_read_object_stream.AsyncBidiRpc")
+@mock.patch(
+    "google.cloud.storage.asyncio.async_grpc_client.AsyncGrpcClient.grpc_client"
+)
+@pytest.mark.asyncio
+async def test_open_unfinalized_object_skips_checksum(
+    mock_client, mock_cls_async_bidi_rpc
+):
+    socket_like_rpc = AsyncMock()
+    mock_cls_async_bidi_rpc.return_value = socket_like_rpc
+    socket_like_rpc.open = AsyncMock()
+
+    recv_response = mock.MagicMock(spec=_storage_v2.BidiReadObjectResponse)
+    recv_response.metadata = mock.MagicMock()
+    recv_response.metadata.generation = _TEST_GENERATION_NUMBER
+    recv_response.metadata.size = _TEST_OBJECT_SIZE
+    recv_response.metadata.finalize_time.second = 0  # NOT finalized!
+    recv_response.metadata.checksums.crc32c = 98765
+    recv_response.read_handle = _TEST_READ_HANDLE
+    socket_like_rpc.recv = AsyncMock(return_value=recv_response)
+
+    read_obj_stream = _AsyncReadObjectStream(
+        client=mock_client,
+        bucket_name=_TEST_BUCKET_NAME,
+        object_name=_TEST_OBJECT_NAME,
+    )
+
+    await read_obj_stream.open()
+
+    assert read_obj_stream.is_finalized is False
+    assert read_obj_stream.full_obj_server_crc32c is None

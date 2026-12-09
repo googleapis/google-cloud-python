@@ -15,27 +15,43 @@
 """Shared helper functions for BigQuery API classes."""
 
 import base64
+import copy
 import datetime
 import decimal
 import json
 import math
-import re
 import os
+import re
 import textwrap
 import warnings
+from collections.abc import Mapping
 from typing import Any, Optional, Tuple, Type, Union
 
 from dateutil import relativedelta
-from google.cloud._helpers import UTC  # type: ignore
-from google.cloud._helpers import _date_from_iso8601_date
-from google.cloud._helpers import _datetime_from_microseconds
-from google.cloud._helpers import _RFC3339_MICROS
-from google.cloud._helpers import _RFC3339_NO_FRACTION
-from google.cloud._helpers import _to_bytes
+from google.api_core import client_options as client_options_lib
+from google.api_core import universe as api_core_universe
+from google.auth import compute_engine
+from google.auth import credentials as ga_credentials  # type: ignore
+from google.cloud._helpers import (
+    _RFC3339_MICROS,
+    _RFC3339_NO_FRACTION,
+    UTC,  # type: ignore
+    _date_from_iso8601_date,
+    _datetime_from_microseconds,
+    _to_bytes,
+)
+
 from google.cloud.bigquery import enums
 
-from google.auth import credentials as ga_credentials  # type: ignore
-from google.api_core import client_options as client_options_lib
+try:
+    from google.auth.aio import credentials as _aio_credentials
+
+    _ANONYMOUS_CREDENTIAL_TYPES: tuple[type[Any], ...] = (
+        ga_credentials.AnonymousCredentials,
+        _aio_credentials.AnonymousCredentials,
+    )
+except ImportError:  # pragma: NO COVER
+    _ANONYMOUS_CREDENTIAL_TYPES = (ga_credentials.AnonymousCredentials,)
 
 TimeoutType = Union[float, None]
 
@@ -77,7 +93,7 @@ _SUPPORTED_RANGE_ELEMENTS = {"TIMESTAMP", "DATETIME", "DATE"}
 
 
 def _get_client_universe(
-    client_options: Optional[Union[client_options_lib.ClientOptions, dict]]
+    client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None,
 ) -> str:
     """Retrieves the specified universe setting.
 
@@ -87,7 +103,7 @@ def _get_client_universe(
         str: resolved universe setting.
 
     """
-    if isinstance(client_options, dict):
+    if isinstance(client_options, Mapping):
         client_options = client_options_lib.from_dict(client_options)
     universe = _DEFAULT_UNIVERSE
     options_universe = getattr(client_options, "universe_domain", None)
@@ -104,27 +120,94 @@ def _get_client_universe(
     return universe
 
 
-def _validate_universe(client_universe: str, credentials: ga_credentials.Credentials):
+# TODO(https://github.com/googleapis/google-cloud-python/issues/19297): Replace with
+# google.api_core.universe.validate_credentials_universe once minimum allowed
+# google-api-core version reaches 2.44.0.
+def _validate_universe(client_universe: str, credentials: Any) -> None:
     """Validates that client provided universe and universe embedded in credentials match.
 
     Args:
         client_universe (str): The universe domain configured via the client options.
-        credentials (ga_credentials.Credentials): The credentials being used in the client.
+        credentials (ga_credentials.Credentials | None): The credentials being
+            used in the client. Validation is skipped when ``None``,
+            ``AnonymousCredentials`` (sync or async), or uncached
+            ``compute_engine.Credentials``.
 
     Raises:
-        ValueError: when client_universe does not match the universe in credentials.
+        google.api_core.universe.UniverseMismatchError: (subclass of ``ValueError``)
+            when ``client_universe`` does not match the universe in ``credentials``.
     """
-    if hasattr(credentials, "universe_domain"):
-        cred_universe = getattr(credentials, "universe_domain")
-        if isinstance(cred_universe, str):
-            if client_universe != cred_universe:
-                raise ValueError(
-                    "The configured universe domain "
-                    f"({client_universe}) does not match the universe domain "
-                    f"found in the credentials ({cred_universe}). "
-                    "If you haven't configured the universe domain explicitly, "
-                    f"`{_DEFAULT_UNIVERSE}` is the default."
-                )
+    if credentials is None or isinstance(credentials, _ANONYMOUS_CREDENTIAL_TYPES):
+        return
+    if isinstance(credentials, compute_engine.Credentials) and not getattr(
+        credentials, "_universe_domain_cached", False
+    ):
+        return
+    api_core_universe.compare_domains(client_universe, credentials)
+
+
+def _inherit_universe_in_client_options(
+    parent_universe: str,
+    client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None = None,
+    *,
+    clear_credentials: bool = False,
+) -> client_options_lib.ClientOptions | None:
+    """Inherit parent universe domain when child client_options leaves it unset.
+
+    Caller-supplied mappings and ``ClientOptions`` instances are not mutated.
+
+    Args:
+        parent_universe: The resolved universe domain of the parent client.
+        client_options: Optional child client options mapping or object.
+            When ``None``, a new ``ClientOptions`` is created only if
+            inheritance is needed.
+        clear_credentials: Set to ``True`` when forwarding ``client_options``
+            alongside already-resolved ``credentials=self._credentials`` so
+            leftover ``credentials_file`` or ``api_key`` fields do not trigger
+            ``DuplicateCredentialArgs``.
+
+    Returns:
+        A ``ClientOptions`` instance with ``universe_domain`` populated when
+        needed, or ``None`` when ``client_options`` is ``None`` and the
+        parent uses the default universe with no overriding env var.
+
+    Raises:
+        TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
+            ``Mapping``, or ``None``.
+    """
+    should_inherit = (
+        parent_universe != _DEFAULT_UNIVERSE
+        or _get_client_universe(None) != parent_universe
+    )
+    if client_options is None:
+        if should_inherit:
+            return client_options_lib.ClientOptions(universe_domain=parent_universe)
+        return None
+    if isinstance(client_options, Mapping):
+        opts = client_options_lib.from_dict(client_options)
+        is_fresh_copy = True
+    elif isinstance(client_options, client_options_lib.ClientOptions):
+        opts = client_options
+        is_fresh_copy = False
+    else:
+        raise TypeError(
+            "client_options must be a ClientOptions instance, Mapping, or None; "
+            f"got {type(client_options).__name__}"
+        )
+    opts_universe = getattr(opts, "universe_domain", None)
+    needs_universe = opts_universe is None and should_inherit
+    needs_cred_clear = clear_credentials and bool(
+        getattr(opts, "credentials_file", None) or getattr(opts, "api_key", None)
+    )
+    if needs_universe or needs_cred_clear:
+        if not is_fresh_copy:
+            opts = copy.copy(opts)
+        if needs_universe:
+            opts.universe_domain = parent_universe
+        if needs_cred_clear:
+            opts.credentials_file = None
+            opts.api_key = None
+    return opts
 
 
 def _get_bigquery_host():
@@ -295,7 +378,7 @@ class CellDataParser:
             return _date_from_iso8601_date(value)
 
     def time_to_py(self, value, field):
-        """Coerce 'value' to a datetime date, if set or not nullable"""
+        """Coerce 'value' to a datetime time, if set or not nullable"""
         if _not_null(value, field):
             if len(value) == 8:  # HH:MM:SS
                 fmt = _TIMEONLY_WO_MICROS

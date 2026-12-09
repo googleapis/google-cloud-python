@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -40,6 +41,7 @@ except ImportError:  # pragma: NO COVER
 import google.api_core.operation_async as operation_async  # type: ignore
 import google.auth
 import google.protobuf.duration_pb2 as duration_pb2  # type: ignore
+import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 from google.api_core import (
     client_options,
@@ -69,7 +71,7 @@ from google.cloud.dataproc_v1.services.batch_controller import (
     pagers,
     transports,
 )
-from google.cloud.dataproc_v1.types import batches, operations, shared
+from google.cloud.dataproc_v1.types import batches, operations, shared, spark_common
 
 CRED_INFO_JSON = {
     "credential_source": "/path/to/file",
@@ -77,6 +79,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -119,208 +133,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert BatchControllerClient._get_default_mtls_endpoint(None) is None
-    assert (
-        BatchControllerClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        BatchControllerClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        BatchControllerClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        BatchControllerClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        BatchControllerClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    )
-    assert (
-        BatchControllerClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert BatchControllerClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert BatchControllerClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert BatchControllerClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                BatchControllerClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert BatchControllerClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert BatchControllerClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert BatchControllerClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert BatchControllerClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            BatchControllerClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert BatchControllerClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert BatchControllerClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert BatchControllerClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert BatchControllerClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert BatchControllerClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert BatchControllerClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert BatchControllerClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert BatchControllerClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert BatchControllerClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert BatchControllerClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                BatchControllerClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert BatchControllerClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert BatchControllerClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -354,97 +179,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    BatchControllerClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(BatchControllerClient),
-)
-@mock.patch.object(
-    BatchControllerAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(BatchControllerAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = BatchControllerClient._DEFAULT_UNIVERSE
-    default_endpoint = BatchControllerClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = BatchControllerClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        BatchControllerClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        BatchControllerClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == BatchControllerClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BatchControllerClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        BatchControllerClient._get_api_endpoint(None, None, default_universe, "always")
-        == BatchControllerClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BatchControllerClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == BatchControllerClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BatchControllerClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        BatchControllerClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        BatchControllerClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        BatchControllerClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        BatchControllerClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        BatchControllerClient._get_universe_domain(None, None)
-        == BatchControllerClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        BatchControllerClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -972,11 +706,19 @@ def test_batch_controller_client_get_mtls_endpoint_and_cert_source(client_class)
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1019,11 +761,19 @@ def test_batch_controller_client_get_mtls_endpoint_and_cert_source(client_class)
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1350,8 +1100,8 @@ def test_batch_controller_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        batches.CreateBatchRequest,
-        dict,
+        batches.CreateBatchRequest(),
+        {},
     ],
 )
 def test_create_batch(request_type, transport: str = "grpc"):
@@ -1362,7 +1112,7 @@ def test_create_batch(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_batch), "__call__") as call:
@@ -1405,11 +1155,12 @@ def test_create_batch_non_empty_request_with_auto_populated_field():
         client.create_batch(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batches.CreateBatchRequest(
+        request_msg = batches.CreateBatchRequest(
             parent="parent_value",
             batch_id="batch_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_batch_use_cached_wrapped_rpc():
@@ -1500,9 +1251,14 @@ async def test_create_batch_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_batch_async(
-    transport: str = "grpc_asyncio", request_type=batches.CreateBatchRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.CreateBatchRequest(),
+        {},
+    ],
+)
+async def test_create_batch_async(request_type, transport: str = "grpc_asyncio"):
     client = BatchControllerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1510,7 +1266,7 @@ async def test_create_batch_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_batch), "__call__") as call:
@@ -1528,11 +1284,6 @@ async def test_create_batch_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_batch_async_from_dict():
-    await test_create_batch_async(request_type=dict)
 
 
 def test_create_batch_field_headers():
@@ -1701,8 +1452,8 @@ async def test_create_batch_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batches.GetBatchRequest,
-        dict,
+        batches.GetBatchRequest(),
+        {},
     ],
 )
 def test_get_batch(request_type, transport: str = "grpc"):
@@ -1713,7 +1464,7 @@ def test_get_batch(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_batch), "__call__") as call:
@@ -1767,9 +1518,10 @@ def test_get_batch_non_empty_request_with_auto_populated_field():
         client.get_batch(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batches.GetBatchRequest(
+        request_msg = batches.GetBatchRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_batch_use_cached_wrapped_rpc():
@@ -1848,9 +1600,14 @@ async def test_get_batch_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_batch_async(
-    transport: str = "grpc_asyncio", request_type=batches.GetBatchRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.GetBatchRequest(),
+        {},
+    ],
+)
+async def test_get_batch_async(request_type, transport: str = "grpc_asyncio"):
     client = BatchControllerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1858,7 +1615,7 @@ async def test_get_batch_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_batch), "__call__") as call:
@@ -1889,11 +1646,6 @@ async def test_get_batch_async(
     assert response.state_message == "state_message_value"
     assert response.creator == "creator_value"
     assert response.operation == "operation_value"
-
-
-@pytest.mark.asyncio
-async def test_get_batch_async_from_dict():
-    await test_get_batch_async(request_type=dict)
 
 
 def test_get_batch_field_headers():
@@ -2038,8 +1790,8 @@ async def test_get_batch_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batches.ListBatchesRequest,
-        dict,
+        batches.ListBatchesRequest(),
+        {},
     ],
 )
 def test_list_batches(request_type, transport: str = "grpc"):
@@ -2050,7 +1802,7 @@ def test_list_batches(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_batches), "__call__") as call:
@@ -2099,12 +1851,13 @@ def test_list_batches_non_empty_request_with_auto_populated_field():
         client.list_batches(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batches.ListBatchesRequest(
+        request_msg = batches.ListBatchesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_batches_use_cached_wrapped_rpc():
@@ -2185,9 +1938,14 @@ async def test_list_batches_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_batches_async(
-    transport: str = "grpc_asyncio", request_type=batches.ListBatchesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.ListBatchesRequest(),
+        {},
+    ],
+)
+async def test_list_batches_async(request_type, transport: str = "grpc_asyncio"):
     client = BatchControllerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2195,7 +1953,7 @@ async def test_list_batches_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_batches), "__call__") as call:
@@ -2218,11 +1976,6 @@ async def test_list_batches_async(
     assert isinstance(response, pagers.ListBatchesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_batches_async_from_dict():
-    await test_list_batches_async(request_type=dict)
 
 
 def test_list_batches_field_headers():
@@ -2417,6 +2170,9 @@ def test_list_batches_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, batches.Batch) for i in results)
@@ -2505,6 +2261,8 @@ async def test_list_batches_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2561,8 +2319,8 @@ async def test_list_batches_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        batches.DeleteBatchRequest,
-        dict,
+        batches.DeleteBatchRequest(),
+        {},
     ],
 )
 def test_delete_batch(request_type, transport: str = "grpc"):
@@ -2573,7 +2331,7 @@ def test_delete_batch(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_batch), "__call__") as call:
@@ -2614,9 +2372,10 @@ def test_delete_batch_non_empty_request_with_auto_populated_field():
         client.delete_batch(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == batches.DeleteBatchRequest(
+        request_msg = batches.DeleteBatchRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_batch_use_cached_wrapped_rpc():
@@ -2697,9 +2456,14 @@ async def test_delete_batch_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_batch_async(
-    transport: str = "grpc_asyncio", request_type=batches.DeleteBatchRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.DeleteBatchRequest(),
+        {},
+    ],
+)
+async def test_delete_batch_async(request_type, transport: str = "grpc_asyncio"):
     client = BatchControllerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2707,7 +2471,7 @@ async def test_delete_batch_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_batch), "__call__") as call:
@@ -2723,11 +2487,6 @@ async def test_delete_batch_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_batch_async_from_dict():
-    await test_delete_batch_async(request_type=dict)
 
 
 def test_delete_batch_field_headers():
@@ -2869,6 +2628,9880 @@ async def test_delete_batch_flattened_error_async():
         )
 
 
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationsRequest(),
+        {},
+    ],
+)
+def test_search_spark_applications(request_type, transport: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_applications), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationsResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_spark_applications(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_applications_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.SearchSparkApplicationsRequest(
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_applications), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_spark_applications(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationsRequest(
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_spark_applications_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_applications
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_applications
+        ] = mock_rpc
+        request = {}
+        client.search_spark_applications(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_applications(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_spark_applications_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_spark_applications
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_spark_applications
+        ] = mock_rpc
+
+        request = {}
+        await client.search_spark_applications(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_spark_applications(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationsRequest(),
+        {},
+    ],
+)
+async def test_search_spark_applications_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_applications), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_spark_applications(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationsAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_applications_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_applications), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationsResponse()
+        client.search_spark_applications(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_spark_applications_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationsRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_applications), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationsResponse()
+        )
+        await client.search_spark_applications(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_search_spark_applications_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_applications), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_spark_applications(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_search_spark_applications_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_applications(
+            batches.SearchSparkApplicationsRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_spark_applications_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_applications), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_spark_applications(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_spark_applications_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_spark_applications(
+            batches.SearchSparkApplicationsRequest(),
+            parent="parent_value",
+        )
+
+
+def test_search_spark_applications_pager(transport_name: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_applications), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", ""),)),
+        )
+        pager = client.search_spark_applications(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, shared.SparkApplication) for i in results)
+
+
+def test_search_spark_applications_pages(transport_name: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_applications), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.search_spark_applications(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_spark_applications_async_pager():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_applications),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_spark_applications(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, shared.SparkApplication) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_spark_applications_async_pages():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_applications),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (await client.search_spark_applications(request={})).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationRequest(),
+        {},
+    ],
+)
+def test_access_spark_application(request_type, transport: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationResponse()
+        response = client.access_spark_application(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationResponse)
+
+
+def test_access_spark_application_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.AccessSparkApplicationRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_spark_application(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_spark_application_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application
+        ] = mock_rpc
+        request = {}
+        client.access_spark_application(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_spark_application
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_spark_application
+        ] = mock_rpc
+
+        request = {}
+        await client.access_spark_application(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_spark_application(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationRequest(),
+        {},
+    ],
+)
+async def test_access_spark_application_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationResponse()
+        )
+        response = await client.access_spark_application(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationResponse)
+
+
+def test_access_spark_application_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationResponse()
+        client.access_spark_application(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationResponse()
+        )
+        await client.access_spark_application(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_spark_application_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_spark_application(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_access_spark_application_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application(
+            batches.AccessSparkApplicationRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_spark_application(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_spark_application(
+            batches.AccessSparkApplicationRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationJobsRequest(),
+        {},
+    ],
+)
+def test_search_spark_application_jobs(request_type, transport: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationJobsResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationJobsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationJobsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_jobs_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.SearchSparkApplicationJobsRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_spark_application_jobs(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationJobsRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_spark_application_jobs_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_jobs
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_jobs
+        ] = mock_rpc
+        request = {}
+        client.search_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_jobs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_jobs_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_spark_application_jobs
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_spark_application_jobs
+        ] = mock_rpc
+
+        request = {}
+        await client.search_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_spark_application_jobs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationJobsRequest(),
+        {},
+    ],
+)
+async def test_search_spark_application_jobs_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationJobsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationJobsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationJobsAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_jobs_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationJobsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationJobsResponse()
+        client.search_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_jobs_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationJobsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationJobsResponse()
+        )
+        await client.search_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_spark_application_jobs_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationJobsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_spark_application_jobs(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_search_spark_application_jobs_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_jobs(
+            batches.SearchSparkApplicationJobsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_jobs_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationJobsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationJobsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_spark_application_jobs(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_jobs_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_spark_application_jobs(
+            batches.SearchSparkApplicationJobsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_spark_application_jobs_pager(transport_name: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_jobs), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_spark_application_jobs(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.JobData) for i in results)
+
+
+def test_search_spark_application_jobs_pages(transport_name: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_jobs), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.search_spark_application_jobs(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_jobs_async_pager():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_jobs),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_spark_application_jobs(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, spark_common.JobData) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_jobs_async_pages():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_jobs),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_spark_application_jobs(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationJobRequest(),
+        {},
+    ],
+)
+def test_access_spark_application_job(request_type, transport: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_job), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationJobResponse()
+        response = client.access_spark_application_job(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationJobRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationJobResponse)
+
+
+def test_access_spark_application_job_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.AccessSparkApplicationJobRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_job), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_spark_application_job(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationJobRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_spark_application_job_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_job
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_job
+        ] = mock_rpc
+        request = {}
+        client.access_spark_application_job(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_job(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_job_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_spark_application_job
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_spark_application_job
+        ] = mock_rpc
+
+        request = {}
+        await client.access_spark_application_job(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_spark_application_job(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationJobRequest(),
+        {},
+    ],
+)
+async def test_access_spark_application_job_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_job), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationJobResponse()
+        )
+        response = await client.access_spark_application_job(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationJobRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationJobResponse)
+
+
+def test_access_spark_application_job_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationJobRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_job), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationJobResponse()
+        client.access_spark_application_job(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_job_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationJobRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_job), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationJobResponse()
+        )
+        await client.access_spark_application_job(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_spark_application_job_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_job), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationJobResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_spark_application_job(
+            name="name_value",
+            parent="parent_value",
+            job_id=615,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].job_id
+        mock_val = 615
+        assert arg == mock_val
+
+
+def test_access_spark_application_job_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_job(
+            batches.AccessSparkApplicationJobRequest(),
+            name="name_value",
+            parent="parent_value",
+            job_id=615,
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_job_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_job), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationJobResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationJobResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_spark_application_job(
+            name="name_value",
+            parent="parent_value",
+            job_id=615,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].job_id
+        mock_val = 615
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_job_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_spark_application_job(
+            batches.AccessSparkApplicationJobRequest(),
+            name="name_value",
+            parent="parent_value",
+            job_id=615,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationStagesRequest(),
+        {},
+    ],
+)
+def test_search_spark_application_stages(request_type, transport: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationStagesResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationStagesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationStagesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_stages_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.SearchSparkApplicationStagesRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_spark_application_stages(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationStagesRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_spark_application_stages_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_stages
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_stages
+        ] = mock_rpc
+        request = {}
+        client.search_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_stages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stages_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_spark_application_stages
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_spark_application_stages
+        ] = mock_rpc
+
+        request = {}
+        await client.search_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_spark_application_stages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationStagesRequest(),
+        {},
+    ],
+)
+async def test_search_spark_application_stages_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationStagesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationStagesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationStagesAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_stages_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationStagesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationStagesResponse()
+        client.search_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stages_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationStagesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationStagesResponse()
+        )
+        await client.search_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_spark_application_stages_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationStagesResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_spark_application_stages(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_search_spark_application_stages_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_stages(
+            batches.SearchSparkApplicationStagesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stages_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationStagesResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationStagesResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_spark_application_stages(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stages_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_spark_application_stages(
+            batches.SearchSparkApplicationStagesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_spark_application_stages_pager(transport_name: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stages), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_spark_application_stages(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.StageData) for i in results)
+
+
+def test_search_spark_application_stages_pages(transport_name: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stages), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.search_spark_application_stages(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stages_async_pager():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stages),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_spark_application_stages(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, spark_common.StageData) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stages_async_pages():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stages),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_spark_application_stages(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationStageAttemptsRequest(),
+        {},
+    ],
+)
+def test_search_spark_application_stage_attempts(request_type, transport: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempts), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationStageAttemptsResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_spark_application_stage_attempts(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationStageAttemptsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationStageAttemptsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_stage_attempts_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.SearchSparkApplicationStageAttemptsRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempts), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_spark_application_stage_attempts(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationStageAttemptsRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_spark_application_stage_attempts_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_stage_attempts
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_stage_attempts
+        ] = mock_rpc
+        request = {}
+        client.search_spark_application_stage_attempts(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_stage_attempts(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stage_attempts_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_spark_application_stage_attempts
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_spark_application_stage_attempts
+        ] = mock_rpc
+
+        request = {}
+        await client.search_spark_application_stage_attempts(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_spark_application_stage_attempts(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationStageAttemptsRequest(),
+        {},
+    ],
+)
+async def test_search_spark_application_stage_attempts_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempts), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_spark_application_stage_attempts(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationStageAttemptsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationStageAttemptsAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_stage_attempts_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationStageAttemptsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempts), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationStageAttemptsResponse()
+        client.search_spark_application_stage_attempts(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stage_attempts_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationStageAttemptsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempts), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationStageAttemptsResponse()
+        )
+        await client.search_spark_application_stage_attempts(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_spark_application_stage_attempts_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempts), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationStageAttemptsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_spark_application_stage_attempts(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+
+
+def test_search_spark_application_stage_attempts_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_stage_attempts(
+            batches.SearchSparkApplicationStageAttemptsRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stage_attempts_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempts), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationStageAttemptsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationStageAttemptsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_spark_application_stage_attempts(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stage_attempts_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_spark_application_stage_attempts(
+            batches.SearchSparkApplicationStageAttemptsRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+
+def test_search_spark_application_stage_attempts_pager(transport_name: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempts), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_spark_application_stage_attempts(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.StageData) for i in results)
+
+
+def test_search_spark_application_stage_attempts_pages(transport_name: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempts), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.search_spark_application_stage_attempts(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stage_attempts_async_pager():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempts),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_spark_application_stage_attempts(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, spark_common.StageData) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stage_attempts_async_pages():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempts),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_spark_application_stage_attempts(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationStageAttemptRequest(),
+        {},
+    ],
+)
+def test_access_spark_application_stage_attempt(request_type, transport: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_attempt), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationStageAttemptResponse()
+        response = client.access_spark_application_stage_attempt(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationStageAttemptRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationStageAttemptResponse)
+
+
+def test_access_spark_application_stage_attempt_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.AccessSparkApplicationStageAttemptRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_attempt), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_spark_application_stage_attempt(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationStageAttemptRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_spark_application_stage_attempt_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_stage_attempt
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_stage_attempt
+        ] = mock_rpc
+        request = {}
+        client.access_spark_application_stage_attempt(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_stage_attempt(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_stage_attempt_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_spark_application_stage_attempt
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_spark_application_stage_attempt
+        ] = mock_rpc
+
+        request = {}
+        await client.access_spark_application_stage_attempt(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_spark_application_stage_attempt(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationStageAttemptRequest(),
+        {},
+    ],
+)
+async def test_access_spark_application_stage_attempt_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_attempt), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationStageAttemptResponse()
+        )
+        response = await client.access_spark_application_stage_attempt(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationStageAttemptRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationStageAttemptResponse)
+
+
+def test_access_spark_application_stage_attempt_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationStageAttemptRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_attempt), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationStageAttemptResponse()
+        client.access_spark_application_stage_attempt(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_stage_attempt_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationStageAttemptRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_attempt), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationStageAttemptResponse()
+        )
+        await client.access_spark_application_stage_attempt(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_spark_application_stage_attempt_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_attempt), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationStageAttemptResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_spark_application_stage_attempt(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+def test_access_spark_application_stage_attempt_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_stage_attempt(
+            batches.AccessSparkApplicationStageAttemptRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_stage_attempt_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_attempt), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationStageAttemptResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationStageAttemptResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_spark_application_stage_attempt(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_stage_attempt_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_spark_application_stage_attempt(
+            batches.AccessSparkApplicationStageAttemptRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationStageAttemptTasksRequest(),
+        {},
+    ],
+)
+def test_search_spark_application_stage_attempt_tasks(
+    request_type, transport: str = "grpc"
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempt_tasks), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationStageAttemptTasksResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationStageAttemptTasksPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_stage_attempt_tasks_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.SearchSparkApplicationStageAttemptTasksRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempt_tasks), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_spark_application_stage_attempt_tasks(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationStageAttemptTasksRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_spark_application_stage_attempt_tasks_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_stage_attempt_tasks
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_stage_attempt_tasks
+        ] = mock_rpc
+        request = {}
+        client.search_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_stage_attempt_tasks(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stage_attempt_tasks_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_spark_application_stage_attempt_tasks
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_spark_application_stage_attempt_tasks
+        ] = mock_rpc
+
+        request = {}
+        await client.search_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_spark_application_stage_attempt_tasks(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationStageAttemptTasksRequest(),
+        {},
+    ],
+)
+async def test_search_spark_application_stage_attempt_tasks_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempt_tasks), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, pagers.SearchSparkApplicationStageAttemptTasksAsyncPager
+    )
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_stage_attempt_tasks_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationStageAttemptTasksRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempt_tasks), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationStageAttemptTasksResponse()
+        client.search_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stage_attempt_tasks_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationStageAttemptTasksRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempt_tasks), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationStageAttemptTasksResponse()
+        )
+        await client.search_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_spark_application_stage_attempt_tasks_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempt_tasks), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationStageAttemptTasksResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_spark_application_stage_attempt_tasks(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+def test_search_spark_application_stage_attempt_tasks_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_stage_attempt_tasks(
+            batches.SearchSparkApplicationStageAttemptTasksRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stage_attempt_tasks_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempt_tasks), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationStageAttemptTasksResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationStageAttemptTasksResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_spark_application_stage_attempt_tasks(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stage_attempt_tasks_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_spark_application_stage_attempt_tasks(
+            batches.SearchSparkApplicationStageAttemptTasksRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+def test_search_spark_application_stage_attempt_tasks_pager(
+    transport_name: str = "grpc",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempt_tasks), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_spark_application_stage_attempt_tasks(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.TaskData) for i in results)
+
+
+def test_search_spark_application_stage_attempt_tasks_pages(
+    transport_name: str = "grpc",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempt_tasks), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(
+            client.search_spark_application_stage_attempt_tasks(request={}).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stage_attempt_tasks_async_pager():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempt_tasks),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_spark_application_stage_attempt_tasks(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, spark_common.TaskData) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_stage_attempt_tasks_async_pages():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempt_tasks),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_spark_application_stage_attempt_tasks(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationExecutorsRequest(),
+        {},
+    ],
+)
+def test_search_spark_application_executors(request_type, transport: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationExecutorsResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationExecutorsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationExecutorsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_executors_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.SearchSparkApplicationExecutorsRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_spark_application_executors(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationExecutorsRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_spark_application_executors_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_executors
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_executors
+        ] = mock_rpc
+        request = {}
+        client.search_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_executors(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_executors_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_spark_application_executors
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_spark_application_executors
+        ] = mock_rpc
+
+        request = {}
+        await client.search_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_spark_application_executors(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationExecutorsRequest(),
+        {},
+    ],
+)
+async def test_search_spark_application_executors_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationExecutorsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationExecutorsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationExecutorsAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_executors_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationExecutorsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationExecutorsResponse()
+        client.search_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_executors_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationExecutorsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationExecutorsResponse()
+        )
+        await client.search_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_spark_application_executors_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationExecutorsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_spark_application_executors(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_search_spark_application_executors_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_executors(
+            batches.SearchSparkApplicationExecutorsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_executors_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationExecutorsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationExecutorsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_spark_application_executors(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_executors_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_spark_application_executors(
+            batches.SearchSparkApplicationExecutorsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_spark_application_executors_pager(transport_name: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executors), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_spark_application_executors(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.ExecutorSummary) for i in results)
+
+
+def test_search_spark_application_executors_pages(transport_name: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executors), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.search_spark_application_executors(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_executors_async_pager():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executors),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_spark_application_executors(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, spark_common.ExecutorSummary) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_executors_async_pages():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executors),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_spark_application_executors(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationExecutorStageSummaryRequest(),
+        {},
+    ],
+)
+def test_search_spark_application_executor_stage_summary(
+    request_type, transport: str = "grpc"
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationExecutorStageSummaryResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_spark_application_executor_stage_summary(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationExecutorStageSummaryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationExecutorStageSummaryPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_executor_stage_summary_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.SearchSparkApplicationExecutorStageSummaryRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_spark_application_executor_stage_summary(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationExecutorStageSummaryRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_spark_application_executor_stage_summary_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_executor_stage_summary
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_executor_stage_summary
+        ] = mock_rpc
+        request = {}
+        client.search_spark_application_executor_stage_summary(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_executor_stage_summary(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_executor_stage_summary_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_spark_application_executor_stage_summary
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_spark_application_executor_stage_summary
+        ] = mock_rpc
+
+        request = {}
+        await client.search_spark_application_executor_stage_summary(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_spark_application_executor_stage_summary(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationExecutorStageSummaryRequest(),
+        {},
+    ],
+)
+async def test_search_spark_application_executor_stage_summary_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_spark_application_executor_stage_summary(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationExecutorStageSummaryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, pagers.SearchSparkApplicationExecutorStageSummaryAsyncPager
+    )
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_executor_stage_summary_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationExecutorStageSummaryRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationExecutorStageSummaryResponse()
+        client.search_spark_application_executor_stage_summary(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_executor_stage_summary_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationExecutorStageSummaryRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationExecutorStageSummaryResponse()
+        )
+        await client.search_spark_application_executor_stage_summary(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_spark_application_executor_stage_summary_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationExecutorStageSummaryResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_spark_application_executor_stage_summary(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+def test_search_spark_application_executor_stage_summary_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_executor_stage_summary(
+            batches.SearchSparkApplicationExecutorStageSummaryRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_executor_stage_summary_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationExecutorStageSummaryResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationExecutorStageSummaryResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_spark_application_executor_stage_summary(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_executor_stage_summary_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_spark_application_executor_stage_summary(
+            batches.SearchSparkApplicationExecutorStageSummaryRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+def test_search_spark_application_executor_stage_summary_pager(
+    transport_name: str = "grpc",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_spark_application_executor_stage_summary(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.ExecutorStageSummary) for i in results)
+
+
+def test_search_spark_application_executor_stage_summary_pages(
+    transport_name: str = "grpc",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(
+            client.search_spark_application_executor_stage_summary(request={}).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_executor_stage_summary_async_pager():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executor_stage_summary),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_spark_application_executor_stage_summary(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, spark_common.ExecutorStageSummary) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_executor_stage_summary_async_pages():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executor_stage_summary),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_spark_application_executor_stage_summary(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationSqlQueriesRequest(),
+        {},
+    ],
+)
+def test_search_spark_application_sql_queries(request_type, transport: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationSqlQueriesResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_spark_application_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationSqlQueriesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationSqlQueriesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_sql_queries_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.SearchSparkApplicationSqlQueriesRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_sql_queries), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_spark_application_sql_queries(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationSqlQueriesRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_spark_application_sql_queries_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_sql_queries
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_sql_queries
+        ] = mock_rpc
+        request = {}
+        client.search_spark_application_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_sql_queries(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_sql_queries_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_spark_application_sql_queries
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_spark_application_sql_queries
+        ] = mock_rpc
+
+        request = {}
+        await client.search_spark_application_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_spark_application_sql_queries(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationSqlQueriesRequest(),
+        {},
+    ],
+)
+async def test_search_spark_application_sql_queries_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_spark_application_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationSqlQueriesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationSqlQueriesAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_sql_queries_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationSqlQueriesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_sql_queries), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationSqlQueriesResponse()
+        client.search_spark_application_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_sql_queries_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationSqlQueriesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_sql_queries), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationSqlQueriesResponse()
+        )
+        await client.search_spark_application_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_spark_application_sql_queries_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationSqlQueriesResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_spark_application_sql_queries(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_search_spark_application_sql_queries_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_sql_queries(
+            batches.SearchSparkApplicationSqlQueriesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_sql_queries_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationSqlQueriesResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationSqlQueriesResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_spark_application_sql_queries(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_sql_queries_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_spark_application_sql_queries(
+            batches.SearchSparkApplicationSqlQueriesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_spark_application_sql_queries_pager(transport_name: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_sql_queries), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_spark_application_sql_queries(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.SqlExecutionUiData) for i in results)
+
+
+def test_search_spark_application_sql_queries_pages(transport_name: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_sql_queries), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.search_spark_application_sql_queries(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_sql_queries_async_pager():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_sql_queries),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_spark_application_sql_queries(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, spark_common.SqlExecutionUiData) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_sql_queries_async_pages():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_sql_queries),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_spark_application_sql_queries(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationSqlQueryRequest(),
+        {},
+    ],
+)
+def test_access_spark_application_sql_query(request_type, transport: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationSqlQueryResponse()
+        response = client.access_spark_application_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationSqlQueryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationSqlQueryResponse)
+
+
+def test_access_spark_application_sql_query_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.AccessSparkApplicationSqlQueryRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_query), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_spark_application_sql_query(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationSqlQueryRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_spark_application_sql_query_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_sql_query
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_sql_query
+        ] = mock_rpc
+        request = {}
+        client.access_spark_application_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_sql_query(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_sql_query_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_spark_application_sql_query
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_spark_application_sql_query
+        ] = mock_rpc
+
+        request = {}
+        await client.access_spark_application_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_spark_application_sql_query(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationSqlQueryRequest(),
+        {},
+    ],
+)
+async def test_access_spark_application_sql_query_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationSqlQueryResponse()
+        )
+        response = await client.access_spark_application_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationSqlQueryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationSqlQueryResponse)
+
+
+def test_access_spark_application_sql_query_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationSqlQueryRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_query), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationSqlQueryResponse()
+        client.access_spark_application_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_sql_query_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationSqlQueryRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_query), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationSqlQueryResponse()
+        )
+        await client.access_spark_application_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_spark_application_sql_query_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationSqlQueryResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_spark_application_sql_query(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].execution_id
+        mock_val = 1280
+        assert arg == mock_val
+
+
+def test_access_spark_application_sql_query_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_sql_query(
+            batches.AccessSparkApplicationSqlQueryRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_sql_query_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationSqlQueryResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationSqlQueryResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_spark_application_sql_query(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].execution_id
+        mock_val = 1280
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_sql_query_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_spark_application_sql_query(
+            batches.AccessSparkApplicationSqlQueryRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationSqlSparkPlanGraphRequest(),
+        {},
+    ],
+)
+def test_access_spark_application_sql_spark_plan_graph(
+    request_type, transport: str = "grpc"
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_spark_plan_graph), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationSqlSparkPlanGraphResponse()
+        response = client.access_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationSqlSparkPlanGraphRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationSqlSparkPlanGraphResponse)
+
+
+def test_access_spark_application_sql_spark_plan_graph_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.AccessSparkApplicationSqlSparkPlanGraphRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_spark_plan_graph), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_spark_application_sql_spark_plan_graph(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationSqlSparkPlanGraphRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_spark_application_sql_spark_plan_graph_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_sql_spark_plan_graph
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_sql_spark_plan_graph
+        ] = mock_rpc
+        request = {}
+        client.access_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_sql_spark_plan_graph_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_spark_application_sql_spark_plan_graph
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_spark_application_sql_spark_plan_graph
+        ] = mock_rpc
+
+        request = {}
+        await client.access_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationSqlSparkPlanGraphRequest(),
+        {},
+    ],
+)
+async def test_access_spark_application_sql_spark_plan_graph_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_spark_plan_graph), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationSqlSparkPlanGraphResponse()
+        )
+        response = await client.access_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationSqlSparkPlanGraphRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationSqlSparkPlanGraphResponse)
+
+
+def test_access_spark_application_sql_spark_plan_graph_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationSqlSparkPlanGraphRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_spark_plan_graph), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationSqlSparkPlanGraphResponse()
+        client.access_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_sql_spark_plan_graph_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationSqlSparkPlanGraphRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_spark_plan_graph), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationSqlSparkPlanGraphResponse()
+        )
+        await client.access_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_spark_application_sql_spark_plan_graph_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_spark_plan_graph), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationSqlSparkPlanGraphResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_spark_application_sql_spark_plan_graph(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].execution_id
+        mock_val = 1280
+        assert arg == mock_val
+
+
+def test_access_spark_application_sql_spark_plan_graph_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_sql_spark_plan_graph(
+            batches.AccessSparkApplicationSqlSparkPlanGraphRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_sql_spark_plan_graph_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_spark_plan_graph), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationSqlSparkPlanGraphResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationSqlSparkPlanGraphResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_spark_application_sql_spark_plan_graph(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].execution_id
+        mock_val = 1280
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_sql_spark_plan_graph_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_spark_application_sql_spark_plan_graph(
+            batches.AccessSparkApplicationSqlSparkPlanGraphRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationStageRddOperationGraphRequest(),
+        {},
+    ],
+)
+def test_access_spark_application_stage_rdd_operation_graph(
+    request_type, transport: str = "grpc"
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_rdd_operation_graph),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            batches.AccessSparkApplicationStageRddOperationGraphResponse()
+        )
+        response = client.access_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationStageRddOperationGraphRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, batches.AccessSparkApplicationStageRddOperationGraphResponse
+    )
+
+
+def test_access_spark_application_stage_rdd_operation_graph_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.AccessSparkApplicationStageRddOperationGraphRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_rdd_operation_graph),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_spark_application_stage_rdd_operation_graph(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationStageRddOperationGraphRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_spark_application_stage_rdd_operation_graph_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_stage_rdd_operation_graph
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_stage_rdd_operation_graph
+        ] = mock_rpc
+        request = {}
+        client.access_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_stage_rdd_operation_graph_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_spark_application_stage_rdd_operation_graph
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_spark_application_stage_rdd_operation_graph
+        ] = mock_rpc
+
+        request = {}
+        await client.access_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationStageRddOperationGraphRequest(),
+        {},
+    ],
+)
+async def test_access_spark_application_stage_rdd_operation_graph_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_rdd_operation_graph),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationStageRddOperationGraphResponse()
+        )
+        response = await client.access_spark_application_stage_rdd_operation_graph(
+            request
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationStageRddOperationGraphRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, batches.AccessSparkApplicationStageRddOperationGraphResponse
+    )
+
+
+def test_access_spark_application_stage_rdd_operation_graph_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationStageRddOperationGraphRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_rdd_operation_graph),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            batches.AccessSparkApplicationStageRddOperationGraphResponse()
+        )
+        client.access_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_stage_rdd_operation_graph_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationStageRddOperationGraphRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_rdd_operation_graph),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationStageRddOperationGraphResponse()
+        )
+        await client.access_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_spark_application_stage_rdd_operation_graph_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_rdd_operation_graph),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            batches.AccessSparkApplicationStageRddOperationGraphResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_spark_application_stage_rdd_operation_graph(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+
+
+def test_access_spark_application_stage_rdd_operation_graph_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_stage_rdd_operation_graph(
+            batches.AccessSparkApplicationStageRddOperationGraphRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_stage_rdd_operation_graph_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_rdd_operation_graph),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = (
+            batches.AccessSparkApplicationStageRddOperationGraphResponse()
+        )
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationStageRddOperationGraphResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_spark_application_stage_rdd_operation_graph(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_stage_rdd_operation_graph_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_spark_application_stage_rdd_operation_graph(
+            batches.AccessSparkApplicationStageRddOperationGraphRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationEnvironmentInfoRequest(),
+        {},
+    ],
+)
+def test_access_spark_application_environment_info(
+    request_type, transport: str = "grpc"
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_environment_info), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationEnvironmentInfoResponse()
+        response = client.access_spark_application_environment_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationEnvironmentInfoRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationEnvironmentInfoResponse)
+
+
+def test_access_spark_application_environment_info_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.AccessSparkApplicationEnvironmentInfoRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_environment_info), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_spark_application_environment_info(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationEnvironmentInfoRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_spark_application_environment_info_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_environment_info
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_environment_info
+        ] = mock_rpc
+        request = {}
+        client.access_spark_application_environment_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_environment_info(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_environment_info_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_spark_application_environment_info
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_spark_application_environment_info
+        ] = mock_rpc
+
+        request = {}
+        await client.access_spark_application_environment_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_spark_application_environment_info(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationEnvironmentInfoRequest(),
+        {},
+    ],
+)
+async def test_access_spark_application_environment_info_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_environment_info), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationEnvironmentInfoResponse()
+        )
+        response = await client.access_spark_application_environment_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationEnvironmentInfoRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationEnvironmentInfoResponse)
+
+
+def test_access_spark_application_environment_info_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationEnvironmentInfoRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_environment_info), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationEnvironmentInfoResponse()
+        client.access_spark_application_environment_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_environment_info_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationEnvironmentInfoRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_environment_info), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationEnvironmentInfoResponse()
+        )
+        await client.access_spark_application_environment_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_spark_application_environment_info_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_environment_info), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationEnvironmentInfoResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_spark_application_environment_info(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_access_spark_application_environment_info_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_environment_info(
+            batches.AccessSparkApplicationEnvironmentInfoRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_environment_info_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_environment_info), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationEnvironmentInfoResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationEnvironmentInfoResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_spark_application_environment_info(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_environment_info_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_spark_application_environment_info(
+            batches.AccessSparkApplicationEnvironmentInfoRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SummarizeSparkApplicationJobsRequest(),
+        {},
+    ],
+)
+def test_summarize_spark_application_jobs(request_type, transport: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SummarizeSparkApplicationJobsResponse()
+        response = client.summarize_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.SummarizeSparkApplicationJobsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.SummarizeSparkApplicationJobsResponse)
+
+
+def test_summarize_spark_application_jobs_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.SummarizeSparkApplicationJobsRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.summarize_spark_application_jobs(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationJobsRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_summarize_spark_application_jobs_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_spark_application_jobs
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_spark_application_jobs
+        ] = mock_rpc
+        request = {}
+        client.summarize_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_spark_application_jobs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_jobs_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.summarize_spark_application_jobs
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.summarize_spark_application_jobs
+        ] = mock_rpc
+
+        request = {}
+        await client.summarize_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.summarize_spark_application_jobs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SummarizeSparkApplicationJobsRequest(),
+        {},
+    ],
+)
+async def test_summarize_spark_application_jobs_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationJobsResponse()
+        )
+        response = await client.summarize_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.SummarizeSparkApplicationJobsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.SummarizeSparkApplicationJobsResponse)
+
+
+def test_summarize_spark_application_jobs_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SummarizeSparkApplicationJobsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value = batches.SummarizeSparkApplicationJobsResponse()
+        client.summarize_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_jobs_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SummarizeSparkApplicationJobsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationJobsResponse()
+        )
+        await client.summarize_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_summarize_spark_application_jobs_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SummarizeSparkApplicationJobsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.summarize_spark_application_jobs(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_summarize_spark_application_jobs_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_spark_application_jobs(
+            batches.SummarizeSparkApplicationJobsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_jobs_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SummarizeSparkApplicationJobsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationJobsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.summarize_spark_application_jobs(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_jobs_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.summarize_spark_application_jobs(
+            batches.SummarizeSparkApplicationJobsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SummarizeSparkApplicationStagesRequest(),
+        {},
+    ],
+)
+def test_summarize_spark_application_stages(request_type, transport: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SummarizeSparkApplicationStagesResponse()
+        response = client.summarize_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.SummarizeSparkApplicationStagesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.SummarizeSparkApplicationStagesResponse)
+
+
+def test_summarize_spark_application_stages_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.SummarizeSparkApplicationStagesRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.summarize_spark_application_stages(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationStagesRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_summarize_spark_application_stages_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_spark_application_stages
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_spark_application_stages
+        ] = mock_rpc
+        request = {}
+        client.summarize_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_spark_application_stages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_stages_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.summarize_spark_application_stages
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.summarize_spark_application_stages
+        ] = mock_rpc
+
+        request = {}
+        await client.summarize_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.summarize_spark_application_stages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SummarizeSparkApplicationStagesRequest(),
+        {},
+    ],
+)
+async def test_summarize_spark_application_stages_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationStagesResponse()
+        )
+        response = await client.summarize_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.SummarizeSparkApplicationStagesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.SummarizeSparkApplicationStagesResponse)
+
+
+def test_summarize_spark_application_stages_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SummarizeSparkApplicationStagesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value = batches.SummarizeSparkApplicationStagesResponse()
+        client.summarize_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_stages_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SummarizeSparkApplicationStagesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationStagesResponse()
+        )
+        await client.summarize_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_summarize_spark_application_stages_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SummarizeSparkApplicationStagesResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.summarize_spark_application_stages(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_summarize_spark_application_stages_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_spark_application_stages(
+            batches.SummarizeSparkApplicationStagesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_stages_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SummarizeSparkApplicationStagesResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationStagesResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.summarize_spark_application_stages(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_stages_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.summarize_spark_application_stages(
+            batches.SummarizeSparkApplicationStagesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SummarizeSparkApplicationStageAttemptTasksRequest(),
+        {},
+    ],
+)
+def test_summarize_spark_application_stage_attempt_tasks(
+    request_type, transport: str = "grpc"
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SummarizeSparkApplicationStageAttemptTasksResponse()
+        response = client.summarize_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.SummarizeSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, batches.SummarizeSparkApplicationStageAttemptTasksResponse
+    )
+
+
+def test_summarize_spark_application_stage_attempt_tasks_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.SummarizeSparkApplicationStageAttemptTasksRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.summarize_spark_application_stage_attempt_tasks(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationStageAttemptTasksRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_summarize_spark_application_stage_attempt_tasks_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_spark_application_stage_attempt_tasks
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_spark_application_stage_attempt_tasks
+        ] = mock_rpc
+        request = {}
+        client.summarize_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_spark_application_stage_attempt_tasks(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_stage_attempt_tasks_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.summarize_spark_application_stage_attempt_tasks
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.summarize_spark_application_stage_attempt_tasks
+        ] = mock_rpc
+
+        request = {}
+        await client.summarize_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.summarize_spark_application_stage_attempt_tasks(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SummarizeSparkApplicationStageAttemptTasksRequest(),
+        {},
+    ],
+)
+async def test_summarize_spark_application_stage_attempt_tasks_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationStageAttemptTasksResponse()
+        )
+        response = await client.summarize_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.SummarizeSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, batches.SummarizeSparkApplicationStageAttemptTasksResponse
+    )
+
+
+def test_summarize_spark_application_stage_attempt_tasks_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SummarizeSparkApplicationStageAttemptTasksRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        call.return_value = batches.SummarizeSparkApplicationStageAttemptTasksResponse()
+        client.summarize_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_stage_attempt_tasks_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SummarizeSparkApplicationStageAttemptTasksRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationStageAttemptTasksResponse()
+        )
+        await client.summarize_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_summarize_spark_application_stage_attempt_tasks_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SummarizeSparkApplicationStageAttemptTasksResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.summarize_spark_application_stage_attempt_tasks(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+def test_summarize_spark_application_stage_attempt_tasks_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_spark_application_stage_attempt_tasks(
+            batches.SummarizeSparkApplicationStageAttemptTasksRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_stage_attempt_tasks_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SummarizeSparkApplicationStageAttemptTasksResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationStageAttemptTasksResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.summarize_spark_application_stage_attempt_tasks(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].stage_id
+        mock_val = 832
+        assert arg == mock_val
+        arg = args[0].stage_attempt_id
+        mock_val = 1694
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_stage_attempt_tasks_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.summarize_spark_application_stage_attempt_tasks(
+            batches.SummarizeSparkApplicationStageAttemptTasksRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SummarizeSparkApplicationExecutorsRequest(),
+        {},
+    ],
+)
+def test_summarize_spark_application_executors(request_type, transport: str = "grpc"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SummarizeSparkApplicationExecutorsResponse(
+            application_id="application_id_value",
+        )
+        response = client.summarize_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.SummarizeSparkApplicationExecutorsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.SummarizeSparkApplicationExecutorsResponse)
+    assert response.application_id == "application_id_value"
+
+
+def test_summarize_spark_application_executors_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.SummarizeSparkApplicationExecutorsRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.summarize_spark_application_executors(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationExecutorsRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_summarize_spark_application_executors_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_spark_application_executors
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_spark_application_executors
+        ] = mock_rpc
+        request = {}
+        client.summarize_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_spark_application_executors(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_executors_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.summarize_spark_application_executors
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.summarize_spark_application_executors
+        ] = mock_rpc
+
+        request = {}
+        await client.summarize_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.summarize_spark_application_executors(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SummarizeSparkApplicationExecutorsRequest(),
+        {},
+    ],
+)
+async def test_summarize_spark_application_executors_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationExecutorsResponse(
+                application_id="application_id_value",
+            )
+        )
+        response = await client.summarize_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.SummarizeSparkApplicationExecutorsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.SummarizeSparkApplicationExecutorsResponse)
+    assert response.application_id == "application_id_value"
+
+
+def test_summarize_spark_application_executors_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SummarizeSparkApplicationExecutorsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value = batches.SummarizeSparkApplicationExecutorsResponse()
+        client.summarize_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_executors_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SummarizeSparkApplicationExecutorsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationExecutorsResponse()
+        )
+        await client.summarize_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_summarize_spark_application_executors_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SummarizeSparkApplicationExecutorsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.summarize_spark_application_executors(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_summarize_spark_application_executors_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_spark_application_executors(
+            batches.SummarizeSparkApplicationExecutorsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_executors_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SummarizeSparkApplicationExecutorsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationExecutorsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.summarize_spark_application_executors(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_summarize_spark_application_executors_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.summarize_spark_application_executors(
+            batches.SummarizeSparkApplicationExecutorsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationNativeSqlQueriesRequest(),
+        {},
+    ],
+)
+def test_search_spark_application_native_sql_queries(
+    request_type, transport: str = "grpc"
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_native_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationNativeSqlQueriesResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.search_spark_application_native_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationNativeSqlQueriesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationNativeSqlQueriesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_native_sql_queries_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.SearchSparkApplicationNativeSqlQueriesRequest(
+        name="name_value",
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_native_sql_queries), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.search_spark_application_native_sql_queries(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationNativeSqlQueriesRequest(
+            name="name_value",
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_search_spark_application_native_sql_queries_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_native_sql_queries
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_native_sql_queries
+        ] = mock_rpc
+        request = {}
+        client.search_spark_application_native_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_native_sql_queries(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_native_sql_queries_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.search_spark_application_native_sql_queries
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.search_spark_application_native_sql_queries
+        ] = mock_rpc
+
+        request = {}
+        await client.search_spark_application_native_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.search_spark_application_native_sql_queries(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationNativeSqlQueriesRequest(),
+        {},
+    ],
+)
+async def test_search_spark_application_native_sql_queries_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_native_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.search_spark_application_native_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.SearchSparkApplicationNativeSqlQueriesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationNativeSqlQueriesAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_search_spark_application_native_sql_queries_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationNativeSqlQueriesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_native_sql_queries), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationNativeSqlQueriesResponse()
+        client.search_spark_application_native_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_native_sql_queries_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.SearchSparkApplicationNativeSqlQueriesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_native_sql_queries), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationNativeSqlQueriesResponse()
+        )
+        await client.search_spark_application_native_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_search_spark_application_native_sql_queries_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_native_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationNativeSqlQueriesResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.search_spark_application_native_sql_queries(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_search_spark_application_native_sql_queries_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_native_sql_queries(
+            batches.SearchSparkApplicationNativeSqlQueriesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_native_sql_queries_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_native_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.SearchSparkApplicationNativeSqlQueriesResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationNativeSqlQueriesResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.search_spark_application_native_sql_queries(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_native_sql_queries_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.search_spark_application_native_sql_queries(
+            batches.SearchSparkApplicationNativeSqlQueriesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_spark_application_native_sql_queries_pager(
+    transport_name: str = "grpc",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_native_sql_queries), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.search_spark_application_native_sql_queries(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(
+            isinstance(i, spark_common.NativeSqlExecutionUiData) for i in results
+        )
+
+
+def test_search_spark_application_native_sql_queries_pages(
+    transport_name: str = "grpc",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_native_sql_queries), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(
+            client.search_spark_application_native_sql_queries(request={}).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_native_sql_queries_async_pager():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_native_sql_queries),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.search_spark_application_native_sql_queries(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(
+            isinstance(i, spark_common.NativeSqlExecutionUiData) for i in responses
+        )
+
+
+@pytest.mark.asyncio
+async def test_search_spark_application_native_sql_queries_async_pages():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_native_sql_queries),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.search_spark_application_native_sql_queries(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationNativeSqlQueryRequest(),
+        {},
+    ],
+)
+def test_access_spark_application_native_sql_query(
+    request_type, transport: str = "grpc"
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationNativeSqlQueryResponse()
+        response = client.access_spark_application_native_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationNativeSqlQueryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationNativeSqlQueryResponse)
+
+
+def test_access_spark_application_native_sql_query_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.AccessSparkApplicationNativeSqlQueryRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_sql_query), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_spark_application_native_sql_query(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationNativeSqlQueryRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_spark_application_native_sql_query_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_native_sql_query
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_native_sql_query
+        ] = mock_rpc
+        request = {}
+        client.access_spark_application_native_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_native_sql_query(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_native_sql_query_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_spark_application_native_sql_query
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_spark_application_native_sql_query
+        ] = mock_rpc
+
+        request = {}
+        await client.access_spark_application_native_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_spark_application_native_sql_query(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationNativeSqlQueryRequest(),
+        {},
+    ],
+)
+async def test_access_spark_application_native_sql_query_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationNativeSqlQueryResponse()
+        )
+        response = await client.access_spark_application_native_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationNativeSqlQueryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationNativeSqlQueryResponse)
+
+
+def test_access_spark_application_native_sql_query_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationNativeSqlQueryRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_sql_query), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationNativeSqlQueryResponse()
+        client.access_spark_application_native_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_native_sql_query_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationNativeSqlQueryRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_sql_query), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationNativeSqlQueryResponse()
+        )
+        await client.access_spark_application_native_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_spark_application_native_sql_query_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationNativeSqlQueryResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_spark_application_native_sql_query(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].execution_id
+        mock_val = 1280
+        assert arg == mock_val
+
+
+def test_access_spark_application_native_sql_query_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_native_sql_query(
+            batches.AccessSparkApplicationNativeSqlQueryRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_native_sql_query_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationNativeSqlQueryResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationNativeSqlQueryResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_spark_application_native_sql_query(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].execution_id
+        mock_val = 1280
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_native_sql_query_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_spark_application_native_sql_query(
+            batches.AccessSparkApplicationNativeSqlQueryRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationNativeBuildInfoRequest(),
+        {},
+    ],
+)
+def test_access_spark_application_native_build_info(
+    request_type, transport: str = "grpc"
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_build_info), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationNativeBuildInfoResponse()
+        response = client.access_spark_application_native_build_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationNativeBuildInfoRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationNativeBuildInfoResponse)
+
+
+def test_access_spark_application_native_build_info_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = batches.AccessSparkApplicationNativeBuildInfoRequest(
+        name="name_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_build_info), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.access_spark_application_native_build_info(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationNativeBuildInfoRequest(
+            name="name_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_access_spark_application_native_build_info_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_native_build_info
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_native_build_info
+        ] = mock_rpc
+        request = {}
+        client.access_spark_application_native_build_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_native_build_info(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_native_build_info_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = BatchControllerAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.access_spark_application_native_build_info
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.access_spark_application_native_build_info
+        ] = mock_rpc
+
+        request = {}
+        await client.access_spark_application_native_build_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.access_spark_application_native_build_info(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationNativeBuildInfoRequest(),
+        {},
+    ],
+)
+async def test_access_spark_application_native_build_info_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_build_info), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationNativeBuildInfoResponse()
+        )
+        response = await client.access_spark_application_native_build_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = batches.AccessSparkApplicationNativeBuildInfoRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationNativeBuildInfoResponse)
+
+
+def test_access_spark_application_native_build_info_field_headers():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationNativeBuildInfoRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_build_info), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationNativeBuildInfoResponse()
+        client.access_spark_application_native_build_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_native_build_info_field_headers_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = batches.AccessSparkApplicationNativeBuildInfoRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_build_info), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationNativeBuildInfoResponse()
+        )
+        await client.access_spark_application_native_build_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_access_spark_application_native_build_info_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_build_info), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationNativeBuildInfoResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.access_spark_application_native_build_info(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_access_spark_application_native_build_info_flattened_error():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_native_build_info(
+            batches.AccessSparkApplicationNativeBuildInfoRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_native_build_info_flattened_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_build_info), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = batches.AccessSparkApplicationNativeBuildInfoResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationNativeBuildInfoResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.access_spark_application_native_build_info(
+            name="name_value",
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_access_spark_application_native_build_info_flattened_error_async():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.access_spark_application_native_build_info(
+            batches.AccessSparkApplicationNativeBuildInfoRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
 def test_create_batch_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -2922,26 +12555,27 @@ def test_create_batch_rest_required_fields(request_type=batches.CreateBatchReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_batch._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateBatch,
+        "_BaseCreateBatch__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_batch._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "batch_id",
-            "request_id",
+            "batchId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -2985,28 +12619,6 @@ def test_create_batch_rest_required_fields(request_type=batches.CreateBatchReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_batch_rest_unset_required_fields():
-    transport = transports.BatchControllerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_batch._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "batchId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "batch",
-            )
-        )
-    )
 
 
 def test_create_batch_rest_flattened():
@@ -3117,19 +12729,19 @@ def test_get_batch_rest_required_fields(request_type=batches.GetBatchRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_batch._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBatch,
+        "_BaseGetBatch__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_batch._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -3175,15 +12787,6 @@ def test_get_batch_rest_required_fields(request_type=batches.GetBatchRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_batch_rest_unset_required_fields():
-    transport = transports.BatchControllerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_batch._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_batch_rest_flattened():
@@ -3292,28 +12895,29 @@ def test_list_batches_rest_required_fields(request_type=batches.ListBatchesReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_batches._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListBatches,
+        "_BaseListBatches__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_batches._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -3359,25 +12963,6 @@ def test_list_batches_rest_required_fields(request_type=batches.ListBatchesReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_batches_rest_unset_required_fields():
-    transport = transports.BatchControllerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_batches._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_batches_rest_flattened():
@@ -3489,6 +13074,9 @@ def test_list_batches_rest_pager(transport: str = "rest"):
 
         pager = client.list_batches(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, batches.Batch) for i in results)
@@ -3547,19 +13135,19 @@ def test_delete_batch_rest_required_fields(request_type=batches.DeleteBatchReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_batch._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteBatch,
+        "_BaseDeleteBatch__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_batch._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -3602,15 +13190,6 @@ def test_delete_batch_rest_required_fields(request_type=batches.DeleteBatchReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_batch_rest_unset_required_fields():
-    transport = transports.BatchControllerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_batch._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_batch_rest_flattened():
@@ -3665,6 +13244,5295 @@ def test_delete_batch_rest_flattened_error(transport: str = "rest"):
         client.delete_batch(
             batches.DeleteBatchRequest(),
             name="name_value",
+        )
+
+
+def test_search_spark_applications_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_applications
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_applications
+        ] = mock_rpc
+
+        request = {}
+        client.search_spark_applications(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_applications(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_spark_applications_rest_required_fields(
+    request_type=batches.SearchSparkApplicationsRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseSearchSparkApplications,
+        "_BaseSearchSparkApplications__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.SearchSparkApplicationsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.SearchSparkApplicationsResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_spark_applications(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_spark_applications_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "parent": "projects/sample1/locations/sample2/batches/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_spark_applications(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=projects/*/locations/*/batches/*}/sparkApplications:search"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_spark_applications_rest_flattened_error(transport: str = "rest"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_applications(
+            batches.SearchSparkApplicationsRequest(),
+            parent="parent_value",
+        )
+
+
+def test_search_spark_applications_rest_pager(transport: str = "rest"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationsResponse(
+                spark_applications=[
+                    shared.SparkApplication(),
+                    shared.SparkApplication(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            batches.SearchSparkApplicationsResponse.to_json(x) for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "parent": "projects/sample1/locations/sample2/batches/sample3"
+        }
+
+        pager = client.search_spark_applications(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, shared.SparkApplication) for i in results)
+
+        pages = list(client.search_spark_applications(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_access_spark_application_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application
+        ] = mock_rpc
+
+        request = {}
+        client.access_spark_application(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_spark_application_rest_required_fields(
+    request_type=batches.AccessSparkApplicationRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSparkApplication,
+        "_BaseAccessSparkApplication__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("parent",))
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.AccessSparkApplicationResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.AccessSparkApplicationResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_spark_application(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_spark_application_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_spark_application(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:access"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_spark_application_rest_flattened_error(transport: str = "rest"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application(
+            batches.AccessSparkApplicationRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_spark_application_jobs_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_jobs
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_jobs
+        ] = mock_rpc
+
+        request = {}
+        client.search_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_jobs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_spark_application_jobs_rest_required_fields(
+    request_type=batches.SearchSparkApplicationJobsRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSparkApplicationJobs,
+        "_BaseSearchSparkApplicationJobs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "jobStatus",
+            "pageSize",
+            "pageToken",
+            "parent",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.SearchSparkApplicationJobsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.SearchSparkApplicationJobsResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_spark_application_jobs(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_spark_application_jobs_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationJobsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationJobsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_spark_application_jobs(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:searchJobs"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_spark_application_jobs_rest_flattened_error(transport: str = "rest"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_jobs(
+            batches.SearchSparkApplicationJobsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_spark_application_jobs_rest_pager(transport: str = "rest"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationJobsResponse(
+                spark_application_jobs=[
+                    spark_common.JobData(),
+                    spark_common.JobData(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            batches.SearchSparkApplicationJobsResponse.to_json(x) for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_spark_application_jobs(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.JobData) for i in results)
+
+        pages = list(client.search_spark_application_jobs(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_access_spark_application_job_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_job
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_job
+        ] = mock_rpc
+
+        request = {}
+        client.access_spark_application_job(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_job(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_spark_application_job_rest_required_fields(
+    request_type=batches.AccessSparkApplicationJobRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["job_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "jobId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSparkApplicationJob,
+        "_BaseAccessSparkApplicationJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "jobId" in jsonified_request
+    assert jsonified_request["jobId"] == request_init["job_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["jobId"] = 615
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "jobId",
+            "parent",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "jobId" in jsonified_request
+    assert jsonified_request["jobId"] == 615
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.AccessSparkApplicationJobResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.AccessSparkApplicationJobResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_spark_application_job(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "jobId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_spark_application_job_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationJobResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            job_id=615,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationJobResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_spark_application_job(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:accessJob"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_spark_application_job_rest_flattened_error(transport: str = "rest"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_job(
+            batches.AccessSparkApplicationJobRequest(),
+            name="name_value",
+            parent="parent_value",
+            job_id=615,
+        )
+
+
+def test_search_spark_application_stages_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_stages
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_stages
+        ] = mock_rpc
+
+        request = {}
+        client.search_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_stages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_spark_application_stages_rest_required_fields(
+    request_type=batches.SearchSparkApplicationStagesRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSparkApplicationStages,
+        "_BaseSearchSparkApplicationStages__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+            "parent",
+            "stageStatus",
+            "summaryMetricsMask",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.SearchSparkApplicationStagesResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.SearchSparkApplicationStagesResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_spark_application_stages(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_spark_application_stages_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationStagesResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationStagesResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_spark_application_stages(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:searchStages"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_spark_application_stages_rest_flattened_error(transport: str = "rest"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_stages(
+            batches.SearchSparkApplicationStagesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_spark_application_stages_rest_pager(transport: str = "rest"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStagesResponse(
+                spark_application_stages=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            batches.SearchSparkApplicationStagesResponse.to_json(x) for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_spark_application_stages(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.StageData) for i in results)
+
+        pages = list(
+            client.search_spark_application_stages(request=sample_request).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_search_spark_application_stage_attempts_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_stage_attempts
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_stage_attempts
+        ] = mock_rpc
+
+        request = {}
+        client.search_spark_application_stage_attempts(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_stage_attempts(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_spark_application_stage_attempts_rest_required_fields(
+    request_type=batches.SearchSparkApplicationStageAttemptsRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["stage_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "stageId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSparkApplicationStageAttempts,
+        "_BaseSearchSparkApplicationStageAttempts__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == request_init["stage_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["stageId"] = 832
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+            "parent",
+            "stageId",
+            "summaryMetricsMask",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == 832
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.SearchSparkApplicationStageAttemptsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.SearchSparkApplicationStageAttemptsResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_spark_application_stage_attempts(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "stageId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_spark_application_stage_attempts_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationStageAttemptsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationStageAttemptsResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_spark_application_stage_attempts(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:searchStageAttempts"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_spark_application_stage_attempts_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_stage_attempts(
+            batches.SearchSparkApplicationStageAttemptsRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+
+def test_search_spark_application_stage_attempts_rest_pager(transport: str = "rest"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                spark_application_stage_attempts=[
+                    spark_common.StageData(),
+                    spark_common.StageData(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            batches.SearchSparkApplicationStageAttemptsResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_spark_application_stage_attempts(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.StageData) for i in results)
+
+        pages = list(
+            client.search_spark_application_stage_attempts(request=sample_request).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_access_spark_application_stage_attempt_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_stage_attempt
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_stage_attempt
+        ] = mock_rpc
+
+        request = {}
+        client.access_spark_application_stage_attempt(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_stage_attempt(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_spark_application_stage_attempt_rest_required_fields(
+    request_type=batches.AccessSparkApplicationStageAttemptRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["stage_id"] = 0
+    request_init["stage_attempt_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "stageId" not in jsonified_request
+    assert "stageAttemptId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSparkApplicationStageAttempt,
+        "_BaseAccessSparkApplicationStageAttempt__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == request_init["stage_id"]
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == request_init["stage_attempt_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["stageId"] = 832
+    jsonified_request["stageAttemptId"] = 1694
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "parent",
+            "stageAttemptId",
+            "stageId",
+            "summaryMetricsMask",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == 832
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == 1694
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.AccessSparkApplicationStageAttemptResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.AccessSparkApplicationStageAttemptResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_spark_application_stage_attempt(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "stageId",
+                    str(0),
+                ),
+                (
+                    "stageAttemptId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_spark_application_stage_attempt_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationStageAttemptResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationStageAttemptResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_spark_application_stage_attempt(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:accessStageAttempt"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_spark_application_stage_attempt_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_stage_attempt(
+            batches.AccessSparkApplicationStageAttemptRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+def test_search_spark_application_stage_attempt_tasks_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_stage_attempt_tasks
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_stage_attempt_tasks
+        ] = mock_rpc
+
+        request = {}
+        client.search_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_stage_attempt_tasks(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_spark_application_stage_attempt_tasks_rest_required_fields(
+    request_type=batches.SearchSparkApplicationStageAttemptTasksRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["stage_id"] = 0
+    request_init["stage_attempt_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "stageId" not in jsonified_request
+    assert "stageAttemptId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSparkApplicationStageAttemptTasks,
+        "_BaseSearchSparkApplicationStageAttemptTasks__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == request_init["stage_id"]
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == request_init["stage_attempt_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["stageId"] = 832
+    jsonified_request["stageAttemptId"] = 1694
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+            "parent",
+            "stageAttemptId",
+            "stageId",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == 832
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == 1694
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.SearchSparkApplicationStageAttemptTasksResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.SearchSparkApplicationStageAttemptTasksResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_spark_application_stage_attempt_tasks(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "stageId",
+                    str(0),
+                ),
+                (
+                    "stageAttemptId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_spark_application_stage_attempt_tasks_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationStageAttemptTasksResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationStageAttemptTasksResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_spark_application_stage_attempt_tasks(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:searchStageAttemptTasks"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_spark_application_stage_attempt_tasks_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_stage_attempt_tasks(
+            batches.SearchSparkApplicationStageAttemptTasksRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+def test_search_spark_application_stage_attempt_tasks_rest_pager(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                spark_application_stage_attempt_tasks=[
+                    spark_common.TaskData(),
+                    spark_common.TaskData(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            batches.SearchSparkApplicationStageAttemptTasksResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_spark_application_stage_attempt_tasks(
+            request=sample_request
+        )
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.TaskData) for i in results)
+
+        pages = list(
+            client.search_spark_application_stage_attempt_tasks(
+                request=sample_request
+            ).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_search_spark_application_executors_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_executors
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_executors
+        ] = mock_rpc
+
+        request = {}
+        client.search_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_executors(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_spark_application_executors_rest_required_fields(
+    request_type=batches.SearchSparkApplicationExecutorsRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSparkApplicationExecutors,
+        "_BaseSearchSparkApplicationExecutors__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "executorStatus",
+            "pageSize",
+            "pageToken",
+            "parent",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.SearchSparkApplicationExecutorsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.SearchSparkApplicationExecutorsResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_spark_application_executors(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_spark_application_executors_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationExecutorsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationExecutorsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_spark_application_executors(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:searchExecutors"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_spark_application_executors_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_executors(
+            batches.SearchSparkApplicationExecutorsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_spark_application_executors_rest_pager(transport: str = "rest"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationExecutorsResponse(
+                spark_application_executors=[
+                    spark_common.ExecutorSummary(),
+                    spark_common.ExecutorSummary(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            batches.SearchSparkApplicationExecutorsResponse.to_json(x) for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_spark_application_executors(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.ExecutorSummary) for i in results)
+
+        pages = list(
+            client.search_spark_application_executors(request=sample_request).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_search_spark_application_executor_stage_summary_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_executor_stage_summary
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_executor_stage_summary
+        ] = mock_rpc
+
+        request = {}
+        client.search_spark_application_executor_stage_summary(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_executor_stage_summary(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_spark_application_executor_stage_summary_rest_required_fields(
+    request_type=batches.SearchSparkApplicationExecutorStageSummaryRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["stage_id"] = 0
+    request_init["stage_attempt_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "stageId" not in jsonified_request
+    assert "stageAttemptId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSparkApplicationExecutorStageSummary,
+        "_BaseSearchSparkApplicationExecutorStageSummary__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == request_init["stage_id"]
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == request_init["stage_attempt_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["stageId"] = 832
+    jsonified_request["stageAttemptId"] = 1694
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+            "parent",
+            "stageAttemptId",
+            "stageId",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == 832
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == 1694
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.SearchSparkApplicationExecutorStageSummaryResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                batches.SearchSparkApplicationExecutorStageSummaryResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_spark_application_executor_stage_summary(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "stageId",
+                    str(0),
+                ),
+                (
+                    "stageAttemptId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_spark_application_executor_stage_summary_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationExecutorStageSummaryResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationExecutorStageSummaryResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_spark_application_executor_stage_summary(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:searchExecutorStageSummary"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_spark_application_executor_stage_summary_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_executor_stage_summary(
+            batches.SearchSparkApplicationExecutorStageSummaryRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+def test_search_spark_application_executor_stage_summary_rest_pager(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                spark_application_stage_executors=[
+                    spark_common.ExecutorStageSummary(),
+                    spark_common.ExecutorStageSummary(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            batches.SearchSparkApplicationExecutorStageSummaryResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_spark_application_executor_stage_summary(
+            request=sample_request
+        )
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.ExecutorStageSummary) for i in results)
+
+        pages = list(
+            client.search_spark_application_executor_stage_summary(
+                request=sample_request
+            ).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_search_spark_application_sql_queries_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_sql_queries
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_sql_queries
+        ] = mock_rpc
+
+        request = {}
+        client.search_spark_application_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_sql_queries(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_spark_application_sql_queries_rest_required_fields(
+    request_type=batches.SearchSparkApplicationSqlQueriesRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSparkApplicationSqlQueries,
+        "_BaseSearchSparkApplicationSqlQueries__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "details",
+            "pageSize",
+            "pageToken",
+            "parent",
+            "planDescription",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.SearchSparkApplicationSqlQueriesResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.SearchSparkApplicationSqlQueriesResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_spark_application_sql_queries(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_spark_application_sql_queries_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationSqlQueriesResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationSqlQueriesResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_spark_application_sql_queries(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:searchSqlQueries"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_spark_application_sql_queries_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_sql_queries(
+            batches.SearchSparkApplicationSqlQueriesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_spark_application_sql_queries_rest_pager(transport: str = "rest"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                spark_application_sql_queries=[
+                    spark_common.SqlExecutionUiData(),
+                    spark_common.SqlExecutionUiData(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            batches.SearchSparkApplicationSqlQueriesResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_spark_application_sql_queries(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, spark_common.SqlExecutionUiData) for i in results)
+
+        pages = list(
+            client.search_spark_application_sql_queries(request=sample_request).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_access_spark_application_sql_query_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_sql_query
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_sql_query
+        ] = mock_rpc
+
+        request = {}
+        client.access_spark_application_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_sql_query(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_spark_application_sql_query_rest_required_fields(
+    request_type=batches.AccessSparkApplicationSqlQueryRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["execution_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "executionId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSparkApplicationSqlQuery,
+        "_BaseAccessSparkApplicationSqlQuery__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "executionId" in jsonified_request
+    assert jsonified_request["executionId"] == request_init["execution_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["executionId"] = 1280
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "details",
+            "executionId",
+            "parent",
+            "planDescription",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "executionId" in jsonified_request
+    assert jsonified_request["executionId"] == 1280
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.AccessSparkApplicationSqlQueryResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.AccessSparkApplicationSqlQueryResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_spark_application_sql_query(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "executionId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_spark_application_sql_query_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationSqlQueryResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationSqlQueryResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_spark_application_sql_query(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:accessSqlQuery"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_spark_application_sql_query_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_sql_query(
+            batches.AccessSparkApplicationSqlQueryRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+def test_access_spark_application_sql_spark_plan_graph_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_sql_spark_plan_graph
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_sql_spark_plan_graph
+        ] = mock_rpc
+
+        request = {}
+        client.access_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_sql_spark_plan_graph(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_spark_application_sql_spark_plan_graph_rest_required_fields(
+    request_type=batches.AccessSparkApplicationSqlSparkPlanGraphRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["execution_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "executionId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSparkApplicationSqlSparkPlanGraph,
+        "_BaseAccessSparkApplicationSqlSparkPlanGraph__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "executionId" in jsonified_request
+    assert jsonified_request["executionId"] == request_init["execution_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["executionId"] = 1280
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "executionId",
+            "parent",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "executionId" in jsonified_request
+    assert jsonified_request["executionId"] == 1280
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.AccessSparkApplicationSqlSparkPlanGraphResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.AccessSparkApplicationSqlSparkPlanGraphResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_spark_application_sql_spark_plan_graph(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "executionId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_spark_application_sql_spark_plan_graph_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationSqlSparkPlanGraphResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationSqlSparkPlanGraphResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_spark_application_sql_spark_plan_graph(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:accessSqlPlan"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_spark_application_sql_spark_plan_graph_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_sql_spark_plan_graph(
+            batches.AccessSparkApplicationSqlSparkPlanGraphRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+def test_access_spark_application_stage_rdd_operation_graph_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_stage_rdd_operation_graph
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_stage_rdd_operation_graph
+        ] = mock_rpc
+
+        request = {}
+        client.access_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_stage_rdd_operation_graph(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_spark_application_stage_rdd_operation_graph_rest_required_fields(
+    request_type=batches.AccessSparkApplicationStageRddOperationGraphRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["stage_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "stageId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSparkApplicationStageRddOperationGraph,
+        "_BaseAccessSparkApplicationStageRddOperationGraph__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == request_init["stage_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["stageId"] = 832
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "parent",
+            "stageId",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == 832
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.AccessSparkApplicationStageRddOperationGraphResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                batches.AccessSparkApplicationStageRddOperationGraphResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_spark_application_stage_rdd_operation_graph(
+                request
+            )
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "stageId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_spark_application_stage_rdd_operation_graph_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationStageRddOperationGraphResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationStageRddOperationGraphResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_spark_application_stage_rdd_operation_graph(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:accessStageRddGraph"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_spark_application_stage_rdd_operation_graph_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_stage_rdd_operation_graph(
+            batches.AccessSparkApplicationStageRddOperationGraphRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+        )
+
+
+def test_access_spark_application_environment_info_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_environment_info
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_environment_info
+        ] = mock_rpc
+
+        request = {}
+        client.access_spark_application_environment_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_environment_info(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_spark_application_environment_info_rest_required_fields(
+    request_type=batches.AccessSparkApplicationEnvironmentInfoRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSparkApplicationEnvironmentInfo,
+        "_BaseAccessSparkApplicationEnvironmentInfo__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("parent",))
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.AccessSparkApplicationEnvironmentInfoResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.AccessSparkApplicationEnvironmentInfoResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_spark_application_environment_info(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_spark_application_environment_info_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationEnvironmentInfoResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationEnvironmentInfoResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_spark_application_environment_info(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:accessEnvironmentInfo"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_spark_application_environment_info_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_environment_info(
+            batches.AccessSparkApplicationEnvironmentInfoRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_summarize_spark_application_jobs_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_spark_application_jobs
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_spark_application_jobs
+        ] = mock_rpc
+
+        request = {}
+        client.summarize_spark_application_jobs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_spark_application_jobs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_summarize_spark_application_jobs_rest_required_fields(
+    request_type=batches.SummarizeSparkApplicationJobsRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSummarizeSparkApplicationJobs,
+        "_BaseSummarizeSparkApplicationJobs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("parent",))
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.SummarizeSparkApplicationJobsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.SummarizeSparkApplicationJobsResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.summarize_spark_application_jobs(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_summarize_spark_application_jobs_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SummarizeSparkApplicationJobsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.SummarizeSparkApplicationJobsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.summarize_spark_application_jobs(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:summarizeJobs"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_summarize_spark_application_jobs_rest_flattened_error(transport: str = "rest"):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_spark_application_jobs(
+            batches.SummarizeSparkApplicationJobsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_summarize_spark_application_stages_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_spark_application_stages
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_spark_application_stages
+        ] = mock_rpc
+
+        request = {}
+        client.summarize_spark_application_stages(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_spark_application_stages(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_summarize_spark_application_stages_rest_required_fields(
+    request_type=batches.SummarizeSparkApplicationStagesRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSummarizeSparkApplicationStages,
+        "_BaseSummarizeSparkApplicationStages__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("parent",))
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.SummarizeSparkApplicationStagesResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.SummarizeSparkApplicationStagesResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.summarize_spark_application_stages(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_summarize_spark_application_stages_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SummarizeSparkApplicationStagesResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.SummarizeSparkApplicationStagesResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.summarize_spark_application_stages(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:summarizeStages"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_summarize_spark_application_stages_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_spark_application_stages(
+            batches.SummarizeSparkApplicationStagesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_summarize_spark_application_stage_attempt_tasks_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_spark_application_stage_attempt_tasks
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_spark_application_stage_attempt_tasks
+        ] = mock_rpc
+
+        request = {}
+        client.summarize_spark_application_stage_attempt_tasks(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_spark_application_stage_attempt_tasks(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_summarize_spark_application_stage_attempt_tasks_rest_required_fields(
+    request_type=batches.SummarizeSparkApplicationStageAttemptTasksRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["stage_id"] = 0
+    request_init["stage_attempt_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "stageId" not in jsonified_request
+    assert "stageAttemptId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSummarizeSparkApplicationStageAttemptTasks,
+        "_BaseSummarizeSparkApplicationStageAttemptTasks__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == request_init["stage_id"]
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == request_init["stage_attempt_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["stageId"] = 832
+    jsonified_request["stageAttemptId"] = 1694
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "parent",
+            "stageAttemptId",
+            "stageId",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "stageId" in jsonified_request
+    assert jsonified_request["stageId"] == 832
+    assert "stageAttemptId" in jsonified_request
+    assert jsonified_request["stageAttemptId"] == 1694
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.SummarizeSparkApplicationStageAttemptTasksResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = (
+                batches.SummarizeSparkApplicationStageAttemptTasksResponse.pb(
+                    return_value
+                )
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.summarize_spark_application_stage_attempt_tasks(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "stageId",
+                    str(0),
+                ),
+                (
+                    "stageAttemptId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_summarize_spark_application_stage_attempt_tasks_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SummarizeSparkApplicationStageAttemptTasksResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.SummarizeSparkApplicationStageAttemptTasksResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.summarize_spark_application_stage_attempt_tasks(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:summarizeStageAttemptTasks"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_summarize_spark_application_stage_attempt_tasks_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_spark_application_stage_attempt_tasks(
+            batches.SummarizeSparkApplicationStageAttemptTasksRequest(),
+            name="name_value",
+            parent="parent_value",
+            stage_id=832,
+            stage_attempt_id=1694,
+        )
+
+
+def test_summarize_spark_application_executors_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.summarize_spark_application_executors
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.summarize_spark_application_executors
+        ] = mock_rpc
+
+        request = {}
+        client.summarize_spark_application_executors(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.summarize_spark_application_executors(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_summarize_spark_application_executors_rest_required_fields(
+    request_type=batches.SummarizeSparkApplicationExecutorsRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSummarizeSparkApplicationExecutors,
+        "_BaseSummarizeSparkApplicationExecutors__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("parent",))
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.SummarizeSparkApplicationExecutorsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.SummarizeSparkApplicationExecutorsResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.summarize_spark_application_executors(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_summarize_spark_application_executors_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SummarizeSparkApplicationExecutorsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.SummarizeSparkApplicationExecutorsResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.summarize_spark_application_executors(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:summarizeExecutors"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_summarize_spark_application_executors_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.summarize_spark_application_executors(
+            batches.SummarizeSparkApplicationExecutorsRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_spark_application_native_sql_queries_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.search_spark_application_native_sql_queries
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.search_spark_application_native_sql_queries
+        ] = mock_rpc
+
+        request = {}
+        client.search_spark_application_native_sql_queries(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.search_spark_application_native_sql_queries(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_search_spark_application_native_sql_queries_rest_required_fields(
+    request_type=batches.SearchSparkApplicationNativeSqlQueriesRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseSearchSparkApplicationNativeSqlQueries,
+        "_BaseSearchSparkApplicationNativeSqlQueries__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+            "parent",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.SearchSparkApplicationNativeSqlQueriesResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.SearchSparkApplicationNativeSqlQueriesResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.search_spark_application_native_sql_queries(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_search_spark_application_native_sql_queries_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationNativeSqlQueriesResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationNativeSqlQueriesResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.search_spark_application_native_sql_queries(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:searchNativeSqlQueries"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_search_spark_application_native_sql_queries_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.search_spark_application_native_sql_queries(
+            batches.SearchSparkApplicationNativeSqlQueriesRequest(),
+            name="name_value",
+            parent="parent_value",
+        )
+
+
+def test_search_spark_application_native_sql_queries_rest_pager(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="abc",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[],
+                next_page_token="def",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+                next_page_token="ghi",
+            ),
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                spark_application_native_sql_queries=[
+                    spark_common.NativeSqlExecutionUiData(),
+                    spark_common.NativeSqlExecutionUiData(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            batches.SearchSparkApplicationNativeSqlQueriesResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        pager = client.search_spark_application_native_sql_queries(
+            request=sample_request
+        )
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(
+            isinstance(i, spark_common.NativeSqlExecutionUiData) for i in results
+        )
+
+        pages = list(
+            client.search_spark_application_native_sql_queries(
+                request=sample_request
+            ).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_access_spark_application_native_sql_query_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_native_sql_query
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_native_sql_query
+        ] = mock_rpc
+
+        request = {}
+        client.access_spark_application_native_sql_query(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_native_sql_query(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_spark_application_native_sql_query_rest_required_fields(
+    request_type=batches.AccessSparkApplicationNativeSqlQueryRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request_init["execution_id"] = 0
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+    assert "executionId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSparkApplicationNativeSqlQuery,
+        "_BaseAccessSparkApplicationNativeSqlQuery__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+    assert "executionId" in jsonified_request
+    assert jsonified_request["executionId"] == request_init["execution_id"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["executionId"] = 1280
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "executionId",
+            "parent",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "executionId" in jsonified_request
+    assert jsonified_request["executionId"] == 1280
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.AccessSparkApplicationNativeSqlQueryResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.AccessSparkApplicationNativeSqlQueryResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_spark_application_native_sql_query(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                (
+                    "executionId",
+                    str(0),
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_spark_application_native_sql_query_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationNativeSqlQueryResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationNativeSqlQueryResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_spark_application_native_sql_query(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:accessNativeSqlQuery"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_spark_application_native_sql_query_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_native_sql_query(
+            batches.AccessSparkApplicationNativeSqlQueryRequest(),
+            name="name_value",
+            parent="parent_value",
+            execution_id=1280,
+        )
+
+
+def test_access_spark_application_native_build_info_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = BatchControllerClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.access_spark_application_native_build_info
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.access_spark_application_native_build_info
+        ] = mock_rpc
+
+        request = {}
+        client.access_spark_application_native_build_info(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.access_spark_application_native_build_info(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_access_spark_application_native_build_info_rest_required_fields(
+    request_type=batches.AccessSparkApplicationNativeBuildInfoRequest,
+):
+    transport_class = transports.BatchControllerRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "parent" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseAccessSparkApplicationNativeBuildInfo,
+        "_BaseAccessSparkApplicationNativeBuildInfo__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == request_init["parent"]
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("parent",))
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = batches.AccessSparkApplicationNativeBuildInfoResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = batches.AccessSparkApplicationNativeBuildInfoResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.access_spark_application_native_build_info(request)
+
+            expected_params = [
+                (
+                    "parent",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_access_spark_application_native_build_info_rest_flattened():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationNativeBuildInfoResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationNativeBuildInfoResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.access_spark_application_native_build_info(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/batches/*/sparkApplications/*}:accessNativeBuildInfo"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_access_spark_application_native_build_info_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.access_spark_application_native_build_info(
+            batches.AccessSparkApplicationNativeBuildInfoRequest(),
+            name="name_value",
+            parent="parent_value",
         )
 
 
@@ -3791,7 +18659,6 @@ def test_create_batch_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batches.CreateBatchRequest()
-
         assert args[0] == request_msg
 
 
@@ -3812,7 +18679,6 @@ def test_get_batch_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batches.GetBatchRequest()
-
         assert args[0] == request_msg
 
 
@@ -3833,7 +18699,6 @@ def test_list_batches_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batches.ListBatchesRequest()
-
         assert args[0] == request_msg
 
 
@@ -3854,7 +18719,495 @@ def test_delete_batch_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batches.DeleteBatchRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_applications_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_applications), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationsResponse()
+        client.search_spark_applications(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationResponse()
+        client.access_spark_application(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_jobs_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationJobsResponse()
+        client.search_spark_application_jobs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationJobsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_job_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_job), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationJobResponse()
+        client.access_spark_application_job(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationJobRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_stages_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationStagesResponse()
+        client.search_spark_application_stages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationStagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_stage_attempts_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempts), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationStageAttemptsResponse()
+        client.search_spark_application_stage_attempts(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationStageAttemptsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_stage_attempt_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_attempt), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationStageAttemptResponse()
+        client.access_spark_application_stage_attempt(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationStageAttemptRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_stage_attempt_tasks_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempt_tasks), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationStageAttemptTasksResponse()
+        client.search_spark_application_stage_attempt_tasks(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_executors_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationExecutorsResponse()
+        client.search_spark_application_executors(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationExecutorsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_executor_stage_summary_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationExecutorStageSummaryResponse()
+        client.search_spark_application_executor_stage_summary(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationExecutorStageSummaryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_sql_queries_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_sql_queries), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationSqlQueriesResponse()
+        client.search_spark_application_sql_queries(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationSqlQueriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_sql_query_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_query), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationSqlQueryResponse()
+        client.access_spark_application_sql_query(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationSqlQueryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_sql_spark_plan_graph_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_spark_plan_graph), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationSqlSparkPlanGraphResponse()
+        client.access_spark_application_sql_spark_plan_graph(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationSqlSparkPlanGraphRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_stage_rdd_operation_graph_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_rdd_operation_graph),
+        "__call__",
+    ) as call:
+        call.return_value = (
+            batches.AccessSparkApplicationStageRddOperationGraphResponse()
+        )
+        client.access_spark_application_stage_rdd_operation_graph(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationStageRddOperationGraphRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_environment_info_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_environment_info), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationEnvironmentInfoResponse()
+        client.access_spark_application_environment_info(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationEnvironmentInfoRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_spark_application_jobs_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_jobs), "__call__"
+    ) as call:
+        call.return_value = batches.SummarizeSparkApplicationJobsResponse()
+        client.summarize_spark_application_jobs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationJobsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_spark_application_stages_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stages), "__call__"
+    ) as call:
+        call.return_value = batches.SummarizeSparkApplicationStagesResponse()
+        client.summarize_spark_application_stages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationStagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_spark_application_stage_attempt_tasks_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        call.return_value = batches.SummarizeSparkApplicationStageAttemptTasksResponse()
+        client.summarize_spark_application_stage_attempt_tasks(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_spark_application_executors_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_executors), "__call__"
+    ) as call:
+        call.return_value = batches.SummarizeSparkApplicationExecutorsResponse()
+        client.summarize_spark_application_executors(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationExecutorsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_native_sql_queries_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_native_sql_queries), "__call__"
+    ) as call:
+        call.return_value = batches.SearchSparkApplicationNativeSqlQueriesResponse()
+        client.search_spark_application_native_sql_queries(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationNativeSqlQueriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_native_sql_query_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_sql_query), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationNativeSqlQueryResponse()
+        client.access_spark_application_native_sql_query(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationNativeSqlQueryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_native_build_info_empty_call_grpc():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_build_info), "__call__"
+    ) as call:
+        call.return_value = batches.AccessSparkApplicationNativeBuildInfoResponse()
+        client.access_spark_application_native_build_info(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationNativeBuildInfoRequest()
         assert args[0] == request_msg
 
 
@@ -3893,7 +19246,6 @@ async def test_create_batch_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batches.CreateBatchRequest()
-
         assert args[0] == request_msg
 
 
@@ -3925,7 +19277,6 @@ async def test_get_batch_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batches.GetBatchRequest()
-
         assert args[0] == request_msg
 
 
@@ -3953,7 +19304,6 @@ async def test_list_batches_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batches.ListBatchesRequest()
-
         assert args[0] == request_msg
 
 
@@ -3976,7 +19326,601 @@ async def test_delete_batch_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batches.DeleteBatchRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_spark_applications_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_applications), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_spark_applications(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_spark_application_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationResponse()
+        )
+        await client.access_spark_application(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_spark_application_jobs_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationJobsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_spark_application_jobs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationJobsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_spark_application_job_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_job), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationJobResponse()
+        )
+        await client.access_spark_application_job(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationJobRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_spark_application_stages_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationStagesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_spark_application_stages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationStagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_spark_application_stage_attempts_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempts), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationStageAttemptsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_spark_application_stage_attempts(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationStageAttemptsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_spark_application_stage_attempt_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_attempt), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationStageAttemptResponse()
+        )
+        await client.access_spark_application_stage_attempt(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationStageAttemptRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_spark_application_stage_attempt_tasks_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempt_tasks), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationStageAttemptTasksResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_spark_application_stage_attempt_tasks(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_spark_application_executors_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationExecutorsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_spark_application_executors(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationExecutorsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_spark_application_executor_stage_summary_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_spark_application_executor_stage_summary(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationExecutorStageSummaryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_spark_application_sql_queries_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationSqlQueriesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_spark_application_sql_queries(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationSqlQueriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_spark_application_sql_query_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationSqlQueryResponse()
+        )
+        await client.access_spark_application_sql_query(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationSqlQueryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_spark_application_sql_spark_plan_graph_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_spark_plan_graph), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationSqlSparkPlanGraphResponse()
+        )
+        await client.access_spark_application_sql_spark_plan_graph(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationSqlSparkPlanGraphRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_spark_application_stage_rdd_operation_graph_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_rdd_operation_graph),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationStageRddOperationGraphResponse()
+        )
+        await client.access_spark_application_stage_rdd_operation_graph(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationStageRddOperationGraphRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_spark_application_environment_info_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_environment_info), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationEnvironmentInfoResponse()
+        )
+        await client.access_spark_application_environment_info(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationEnvironmentInfoRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_summarize_spark_application_jobs_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_jobs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationJobsResponse()
+        )
+        await client.summarize_spark_application_jobs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationJobsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_summarize_spark_application_stages_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stages), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationStagesResponse()
+        )
+        await client.summarize_spark_application_stages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationStagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_summarize_spark_application_stage_attempt_tasks_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationStageAttemptTasksResponse()
+        )
+        await client.summarize_spark_application_stage_attempt_tasks(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_summarize_spark_application_executors_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_executors), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SummarizeSparkApplicationExecutorsResponse(
+                application_id="application_id_value",
+            )
+        )
+        await client.summarize_spark_application_executors(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationExecutorsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_search_spark_application_native_sql_queries_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_native_sql_queries), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.search_spark_application_native_sql_queries(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationNativeSqlQueriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_spark_application_native_sql_query_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_sql_query), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationNativeSqlQueryResponse()
+        )
+        await client.access_spark_application_native_sql_query(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationNativeSqlQueryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_access_spark_application_native_build_info_empty_call_grpc_asyncio():
+    client = BatchControllerAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_build_info), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            batches.AccessSparkApplicationNativeBuildInfoResponse()
+        )
+        await client.access_spark_application_native_build_info(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationNativeBuildInfoRequest()
         assert args[0] == request_msg
 
 
@@ -4647,6 +20591,3140 @@ def test_delete_batch_rest_interceptors(null_interceptor):
         pre.assert_called_once()
 
 
+def test_search_spark_applications_rest_bad_request(
+    request_type=batches.SearchSparkApplicationsRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2/batches/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_spark_applications(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationsRequest,
+        dict,
+    ],
+)
+def test_search_spark_applications_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2/batches/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationsResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_spark_applications(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_spark_applications_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor, "post_search_spark_applications"
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_applications_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor, "pre_search_spark_applications"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.SearchSparkApplicationsRequest.pb(
+            batches.SearchSparkApplicationsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.SearchSparkApplicationsResponse.to_json(
+            batches.SearchSparkApplicationsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.SearchSparkApplicationsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.SearchSparkApplicationsResponse()
+        post_with_metadata.return_value = (
+            batches.SearchSparkApplicationsResponse(),
+            metadata,
+        )
+
+        client.search_spark_applications(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_spark_application_rest_bad_request(
+    request_type=batches.AccessSparkApplicationRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_spark_application(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationRequest,
+        dict,
+    ],
+)
+def test_access_spark_application_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_spark_application(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_spark_application_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor, "post_access_spark_application"
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor, "pre_access_spark_application"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.AccessSparkApplicationRequest.pb(
+            batches.AccessSparkApplicationRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.AccessSparkApplicationResponse.to_json(
+            batches.AccessSparkApplicationResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.AccessSparkApplicationRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.AccessSparkApplicationResponse()
+        post_with_metadata.return_value = (
+            batches.AccessSparkApplicationResponse(),
+            metadata,
+        )
+
+        client.access_spark_application(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_spark_application_jobs_rest_bad_request(
+    request_type=batches.SearchSparkApplicationJobsRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_spark_application_jobs(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationJobsRequest,
+        dict,
+    ],
+)
+def test_search_spark_application_jobs_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationJobsResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationJobsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_spark_application_jobs(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationJobsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_spark_application_jobs_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_jobs",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_jobs_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_search_spark_application_jobs",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.SearchSparkApplicationJobsRequest.pb(
+            batches.SearchSparkApplicationJobsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.SearchSparkApplicationJobsResponse.to_json(
+            batches.SearchSparkApplicationJobsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.SearchSparkApplicationJobsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.SearchSparkApplicationJobsResponse()
+        post_with_metadata.return_value = (
+            batches.SearchSparkApplicationJobsResponse(),
+            metadata,
+        )
+
+        client.search_spark_application_jobs(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_spark_application_job_rest_bad_request(
+    request_type=batches.AccessSparkApplicationJobRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_spark_application_job(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationJobRequest,
+        dict,
+    ],
+)
+def test_access_spark_application_job_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationJobResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationJobResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_spark_application_job(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationJobResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_spark_application_job_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_job",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_job_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_access_spark_application_job",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.AccessSparkApplicationJobRequest.pb(
+            batches.AccessSparkApplicationJobRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.AccessSparkApplicationJobResponse.to_json(
+            batches.AccessSparkApplicationJobResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.AccessSparkApplicationJobRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.AccessSparkApplicationJobResponse()
+        post_with_metadata.return_value = (
+            batches.AccessSparkApplicationJobResponse(),
+            metadata,
+        )
+
+        client.access_spark_application_job(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_spark_application_stages_rest_bad_request(
+    request_type=batches.SearchSparkApplicationStagesRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_spark_application_stages(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationStagesRequest,
+        dict,
+    ],
+)
+def test_search_spark_application_stages_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationStagesResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationStagesResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_spark_application_stages(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationStagesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_spark_application_stages_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_stages",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_stages_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_search_spark_application_stages",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.SearchSparkApplicationStagesRequest.pb(
+            batches.SearchSparkApplicationStagesRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.SearchSparkApplicationStagesResponse.to_json(
+            batches.SearchSparkApplicationStagesResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.SearchSparkApplicationStagesRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.SearchSparkApplicationStagesResponse()
+        post_with_metadata.return_value = (
+            batches.SearchSparkApplicationStagesResponse(),
+            metadata,
+        )
+
+        client.search_spark_application_stages(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_spark_application_stage_attempts_rest_bad_request(
+    request_type=batches.SearchSparkApplicationStageAttemptsRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_spark_application_stage_attempts(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationStageAttemptsRequest,
+        dict,
+    ],
+)
+def test_search_spark_application_stage_attempts_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationStageAttemptsResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationStageAttemptsResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_spark_application_stage_attempts(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationStageAttemptsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_spark_application_stage_attempts_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_stage_attempts",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_stage_attempts_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_search_spark_application_stage_attempts",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.SearchSparkApplicationStageAttemptsRequest.pb(
+            batches.SearchSparkApplicationStageAttemptsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.SearchSparkApplicationStageAttemptsResponse.to_json(
+            batches.SearchSparkApplicationStageAttemptsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.SearchSparkApplicationStageAttemptsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.SearchSparkApplicationStageAttemptsResponse()
+        post_with_metadata.return_value = (
+            batches.SearchSparkApplicationStageAttemptsResponse(),
+            metadata,
+        )
+
+        client.search_spark_application_stage_attempts(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_spark_application_stage_attempt_rest_bad_request(
+    request_type=batches.AccessSparkApplicationStageAttemptRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_spark_application_stage_attempt(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationStageAttemptRequest,
+        dict,
+    ],
+)
+def test_access_spark_application_stage_attempt_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationStageAttemptResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationStageAttemptResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_spark_application_stage_attempt(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationStageAttemptResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_spark_application_stage_attempt_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_stage_attempt",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_stage_attempt_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_access_spark_application_stage_attempt",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.AccessSparkApplicationStageAttemptRequest.pb(
+            batches.AccessSparkApplicationStageAttemptRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.AccessSparkApplicationStageAttemptResponse.to_json(
+            batches.AccessSparkApplicationStageAttemptResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.AccessSparkApplicationStageAttemptRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.AccessSparkApplicationStageAttemptResponse()
+        post_with_metadata.return_value = (
+            batches.AccessSparkApplicationStageAttemptResponse(),
+            metadata,
+        )
+
+        client.access_spark_application_stage_attempt(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_spark_application_stage_attempt_tasks_rest_bad_request(
+    request_type=batches.SearchSparkApplicationStageAttemptTasksRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_spark_application_stage_attempt_tasks(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationStageAttemptTasksRequest,
+        dict,
+    ],
+)
+def test_search_spark_application_stage_attempt_tasks_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationStageAttemptTasksResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationStageAttemptTasksResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_spark_application_stage_attempt_tasks(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationStageAttemptTasksPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_spark_application_stage_attempt_tasks_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_stage_attempt_tasks",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_stage_attempt_tasks_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_search_spark_application_stage_attempt_tasks",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.SearchSparkApplicationStageAttemptTasksRequest.pb(
+            batches.SearchSparkApplicationStageAttemptTasksRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.SearchSparkApplicationStageAttemptTasksResponse.to_json(
+            batches.SearchSparkApplicationStageAttemptTasksResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.SearchSparkApplicationStageAttemptTasksRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.SearchSparkApplicationStageAttemptTasksResponse()
+        post_with_metadata.return_value = (
+            batches.SearchSparkApplicationStageAttemptTasksResponse(),
+            metadata,
+        )
+
+        client.search_spark_application_stage_attempt_tasks(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_spark_application_executors_rest_bad_request(
+    request_type=batches.SearchSparkApplicationExecutorsRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_spark_application_executors(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationExecutorsRequest,
+        dict,
+    ],
+)
+def test_search_spark_application_executors_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationExecutorsResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationExecutorsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_spark_application_executors(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationExecutorsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_spark_application_executors_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_executors",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_executors_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_search_spark_application_executors",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.SearchSparkApplicationExecutorsRequest.pb(
+            batches.SearchSparkApplicationExecutorsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.SearchSparkApplicationExecutorsResponse.to_json(
+            batches.SearchSparkApplicationExecutorsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.SearchSparkApplicationExecutorsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.SearchSparkApplicationExecutorsResponse()
+        post_with_metadata.return_value = (
+            batches.SearchSparkApplicationExecutorsResponse(),
+            metadata,
+        )
+
+        client.search_spark_application_executors(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_spark_application_executor_stage_summary_rest_bad_request(
+    request_type=batches.SearchSparkApplicationExecutorStageSummaryRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_spark_application_executor_stage_summary(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationExecutorStageSummaryRequest,
+        dict,
+    ],
+)
+def test_search_spark_application_executor_stage_summary_rest_call_success(
+    request_type,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationExecutorStageSummaryResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationExecutorStageSummaryResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_spark_application_executor_stage_summary(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationExecutorStageSummaryPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_spark_application_executor_stage_summary_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_executor_stage_summary",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_executor_stage_summary_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_search_spark_application_executor_stage_summary",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.SearchSparkApplicationExecutorStageSummaryRequest.pb(
+            batches.SearchSparkApplicationExecutorStageSummaryRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            batches.SearchSparkApplicationExecutorStageSummaryResponse.to_json(
+                batches.SearchSparkApplicationExecutorStageSummaryResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = batches.SearchSparkApplicationExecutorStageSummaryRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.SearchSparkApplicationExecutorStageSummaryResponse()
+        post_with_metadata.return_value = (
+            batches.SearchSparkApplicationExecutorStageSummaryResponse(),
+            metadata,
+        )
+
+        client.search_spark_application_executor_stage_summary(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_spark_application_sql_queries_rest_bad_request(
+    request_type=batches.SearchSparkApplicationSqlQueriesRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_spark_application_sql_queries(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationSqlQueriesRequest,
+        dict,
+    ],
+)
+def test_search_spark_application_sql_queries_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationSqlQueriesResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationSqlQueriesResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_spark_application_sql_queries(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationSqlQueriesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_spark_application_sql_queries_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_sql_queries",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_sql_queries_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_search_spark_application_sql_queries",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.SearchSparkApplicationSqlQueriesRequest.pb(
+            batches.SearchSparkApplicationSqlQueriesRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.SearchSparkApplicationSqlQueriesResponse.to_json(
+            batches.SearchSparkApplicationSqlQueriesResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.SearchSparkApplicationSqlQueriesRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.SearchSparkApplicationSqlQueriesResponse()
+        post_with_metadata.return_value = (
+            batches.SearchSparkApplicationSqlQueriesResponse(),
+            metadata,
+        )
+
+        client.search_spark_application_sql_queries(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_spark_application_sql_query_rest_bad_request(
+    request_type=batches.AccessSparkApplicationSqlQueryRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_spark_application_sql_query(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationSqlQueryRequest,
+        dict,
+    ],
+)
+def test_access_spark_application_sql_query_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationSqlQueryResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationSqlQueryResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_spark_application_sql_query(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationSqlQueryResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_spark_application_sql_query_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_sql_query",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_sql_query_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_access_spark_application_sql_query",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.AccessSparkApplicationSqlQueryRequest.pb(
+            batches.AccessSparkApplicationSqlQueryRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.AccessSparkApplicationSqlQueryResponse.to_json(
+            batches.AccessSparkApplicationSqlQueryResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.AccessSparkApplicationSqlQueryRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.AccessSparkApplicationSqlQueryResponse()
+        post_with_metadata.return_value = (
+            batches.AccessSparkApplicationSqlQueryResponse(),
+            metadata,
+        )
+
+        client.access_spark_application_sql_query(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_spark_application_sql_spark_plan_graph_rest_bad_request(
+    request_type=batches.AccessSparkApplicationSqlSparkPlanGraphRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_spark_application_sql_spark_plan_graph(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationSqlSparkPlanGraphRequest,
+        dict,
+    ],
+)
+def test_access_spark_application_sql_spark_plan_graph_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationSqlSparkPlanGraphResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationSqlSparkPlanGraphResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_spark_application_sql_spark_plan_graph(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationSqlSparkPlanGraphResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_spark_application_sql_spark_plan_graph_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_sql_spark_plan_graph",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_sql_spark_plan_graph_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_access_spark_application_sql_spark_plan_graph",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.AccessSparkApplicationSqlSparkPlanGraphRequest.pb(
+            batches.AccessSparkApplicationSqlSparkPlanGraphRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.AccessSparkApplicationSqlSparkPlanGraphResponse.to_json(
+            batches.AccessSparkApplicationSqlSparkPlanGraphResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.AccessSparkApplicationSqlSparkPlanGraphRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.AccessSparkApplicationSqlSparkPlanGraphResponse()
+        post_with_metadata.return_value = (
+            batches.AccessSparkApplicationSqlSparkPlanGraphResponse(),
+            metadata,
+        )
+
+        client.access_spark_application_sql_spark_plan_graph(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_spark_application_stage_rdd_operation_graph_rest_bad_request(
+    request_type=batches.AccessSparkApplicationStageRddOperationGraphRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_spark_application_stage_rdd_operation_graph(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationStageRddOperationGraphRequest,
+        dict,
+    ],
+)
+def test_access_spark_application_stage_rdd_operation_graph_rest_call_success(
+    request_type,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationStageRddOperationGraphResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationStageRddOperationGraphResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_spark_application_stage_rdd_operation_graph(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, batches.AccessSparkApplicationStageRddOperationGraphResponse
+    )
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_spark_application_stage_rdd_operation_graph_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_stage_rdd_operation_graph",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_stage_rdd_operation_graph_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_access_spark_application_stage_rdd_operation_graph",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.AccessSparkApplicationStageRddOperationGraphRequest.pb(
+            batches.AccessSparkApplicationStageRddOperationGraphRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            batches.AccessSparkApplicationStageRddOperationGraphResponse.to_json(
+                batches.AccessSparkApplicationStageRddOperationGraphResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = batches.AccessSparkApplicationStageRddOperationGraphRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = (
+            batches.AccessSparkApplicationStageRddOperationGraphResponse()
+        )
+        post_with_metadata.return_value = (
+            batches.AccessSparkApplicationStageRddOperationGraphResponse(),
+            metadata,
+        )
+
+        client.access_spark_application_stage_rdd_operation_graph(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_spark_application_environment_info_rest_bad_request(
+    request_type=batches.AccessSparkApplicationEnvironmentInfoRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_spark_application_environment_info(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationEnvironmentInfoRequest,
+        dict,
+    ],
+)
+def test_access_spark_application_environment_info_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationEnvironmentInfoResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationEnvironmentInfoResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_spark_application_environment_info(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationEnvironmentInfoResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_spark_application_environment_info_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_environment_info",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_environment_info_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_access_spark_application_environment_info",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.AccessSparkApplicationEnvironmentInfoRequest.pb(
+            batches.AccessSparkApplicationEnvironmentInfoRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.AccessSparkApplicationEnvironmentInfoResponse.to_json(
+            batches.AccessSparkApplicationEnvironmentInfoResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.AccessSparkApplicationEnvironmentInfoRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.AccessSparkApplicationEnvironmentInfoResponse()
+        post_with_metadata.return_value = (
+            batches.AccessSparkApplicationEnvironmentInfoResponse(),
+            metadata,
+        )
+
+        client.access_spark_application_environment_info(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_summarize_spark_application_jobs_rest_bad_request(
+    request_type=batches.SummarizeSparkApplicationJobsRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.summarize_spark_application_jobs(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SummarizeSparkApplicationJobsRequest,
+        dict,
+    ],
+)
+def test_summarize_spark_application_jobs_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SummarizeSparkApplicationJobsResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.SummarizeSparkApplicationJobsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.summarize_spark_application_jobs(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.SummarizeSparkApplicationJobsResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_summarize_spark_application_jobs_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_summarize_spark_application_jobs",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_summarize_spark_application_jobs_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_summarize_spark_application_jobs",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.SummarizeSparkApplicationJobsRequest.pb(
+            batches.SummarizeSparkApplicationJobsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.SummarizeSparkApplicationJobsResponse.to_json(
+            batches.SummarizeSparkApplicationJobsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.SummarizeSparkApplicationJobsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.SummarizeSparkApplicationJobsResponse()
+        post_with_metadata.return_value = (
+            batches.SummarizeSparkApplicationJobsResponse(),
+            metadata,
+        )
+
+        client.summarize_spark_application_jobs(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_summarize_spark_application_stages_rest_bad_request(
+    request_type=batches.SummarizeSparkApplicationStagesRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.summarize_spark_application_stages(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SummarizeSparkApplicationStagesRequest,
+        dict,
+    ],
+)
+def test_summarize_spark_application_stages_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SummarizeSparkApplicationStagesResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.SummarizeSparkApplicationStagesResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.summarize_spark_application_stages(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.SummarizeSparkApplicationStagesResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_summarize_spark_application_stages_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_summarize_spark_application_stages",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_summarize_spark_application_stages_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_summarize_spark_application_stages",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.SummarizeSparkApplicationStagesRequest.pb(
+            batches.SummarizeSparkApplicationStagesRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.SummarizeSparkApplicationStagesResponse.to_json(
+            batches.SummarizeSparkApplicationStagesResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.SummarizeSparkApplicationStagesRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.SummarizeSparkApplicationStagesResponse()
+        post_with_metadata.return_value = (
+            batches.SummarizeSparkApplicationStagesResponse(),
+            metadata,
+        )
+
+        client.summarize_spark_application_stages(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_summarize_spark_application_stage_attempt_tasks_rest_bad_request(
+    request_type=batches.SummarizeSparkApplicationStageAttemptTasksRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.summarize_spark_application_stage_attempt_tasks(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SummarizeSparkApplicationStageAttemptTasksRequest,
+        dict,
+    ],
+)
+def test_summarize_spark_application_stage_attempt_tasks_rest_call_success(
+    request_type,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SummarizeSparkApplicationStageAttemptTasksResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.SummarizeSparkApplicationStageAttemptTasksResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.summarize_spark_application_stage_attempt_tasks(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(
+        response, batches.SummarizeSparkApplicationStageAttemptTasksResponse
+    )
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_summarize_spark_application_stage_attempt_tasks_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_summarize_spark_application_stage_attempt_tasks",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_summarize_spark_application_stage_attempt_tasks_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_summarize_spark_application_stage_attempt_tasks",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.SummarizeSparkApplicationStageAttemptTasksRequest.pb(
+            batches.SummarizeSparkApplicationStageAttemptTasksRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = (
+            batches.SummarizeSparkApplicationStageAttemptTasksResponse.to_json(
+                batches.SummarizeSparkApplicationStageAttemptTasksResponse()
+            )
+        )
+        req.return_value.content = return_value
+
+        request = batches.SummarizeSparkApplicationStageAttemptTasksRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.SummarizeSparkApplicationStageAttemptTasksResponse()
+        post_with_metadata.return_value = (
+            batches.SummarizeSparkApplicationStageAttemptTasksResponse(),
+            metadata,
+        )
+
+        client.summarize_spark_application_stage_attempt_tasks(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_summarize_spark_application_executors_rest_bad_request(
+    request_type=batches.SummarizeSparkApplicationExecutorsRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.summarize_spark_application_executors(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SummarizeSparkApplicationExecutorsRequest,
+        dict,
+    ],
+)
+def test_summarize_spark_application_executors_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SummarizeSparkApplicationExecutorsResponse(
+            application_id="application_id_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.SummarizeSparkApplicationExecutorsResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.summarize_spark_application_executors(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.SummarizeSparkApplicationExecutorsResponse)
+    assert response.application_id == "application_id_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_summarize_spark_application_executors_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_summarize_spark_application_executors",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_summarize_spark_application_executors_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_summarize_spark_application_executors",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.SummarizeSparkApplicationExecutorsRequest.pb(
+            batches.SummarizeSparkApplicationExecutorsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.SummarizeSparkApplicationExecutorsResponse.to_json(
+            batches.SummarizeSparkApplicationExecutorsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.SummarizeSparkApplicationExecutorsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.SummarizeSparkApplicationExecutorsResponse()
+        post_with_metadata.return_value = (
+            batches.SummarizeSparkApplicationExecutorsResponse(),
+            metadata,
+        )
+
+        client.summarize_spark_application_executors(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_search_spark_application_native_sql_queries_rest_bad_request(
+    request_type=batches.SearchSparkApplicationNativeSqlQueriesRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.search_spark_application_native_sql_queries(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.SearchSparkApplicationNativeSqlQueriesRequest,
+        dict,
+    ],
+)
+def test_search_spark_application_native_sql_queries_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.SearchSparkApplicationNativeSqlQueriesResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.SearchSparkApplicationNativeSqlQueriesResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.search_spark_application_native_sql_queries(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.SearchSparkApplicationNativeSqlQueriesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_search_spark_application_native_sql_queries_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_native_sql_queries",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_search_spark_application_native_sql_queries_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_search_spark_application_native_sql_queries",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.SearchSparkApplicationNativeSqlQueriesRequest.pb(
+            batches.SearchSparkApplicationNativeSqlQueriesRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.SearchSparkApplicationNativeSqlQueriesResponse.to_json(
+            batches.SearchSparkApplicationNativeSqlQueriesResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.SearchSparkApplicationNativeSqlQueriesRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.SearchSparkApplicationNativeSqlQueriesResponse()
+        post_with_metadata.return_value = (
+            batches.SearchSparkApplicationNativeSqlQueriesResponse(),
+            metadata,
+        )
+
+        client.search_spark_application_native_sql_queries(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_spark_application_native_sql_query_rest_bad_request(
+    request_type=batches.AccessSparkApplicationNativeSqlQueryRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_spark_application_native_sql_query(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationNativeSqlQueryRequest,
+        dict,
+    ],
+)
+def test_access_spark_application_native_sql_query_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationNativeSqlQueryResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationNativeSqlQueryResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_spark_application_native_sql_query(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationNativeSqlQueryResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_spark_application_native_sql_query_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_native_sql_query",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_native_sql_query_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_access_spark_application_native_sql_query",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.AccessSparkApplicationNativeSqlQueryRequest.pb(
+            batches.AccessSparkApplicationNativeSqlQueryRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.AccessSparkApplicationNativeSqlQueryResponse.to_json(
+            batches.AccessSparkApplicationNativeSqlQueryResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.AccessSparkApplicationNativeSqlQueryRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.AccessSparkApplicationNativeSqlQueryResponse()
+        post_with_metadata.return_value = (
+            batches.AccessSparkApplicationNativeSqlQueryResponse(),
+            metadata,
+        )
+
+        client.access_spark_application_native_sql_query(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_access_spark_application_native_build_info_rest_bad_request(
+    request_type=batches.AccessSparkApplicationNativeBuildInfoRequest,
+):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.access_spark_application_native_build_info(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        batches.AccessSparkApplicationNativeBuildInfoRequest,
+        dict,
+    ],
+)
+def test_access_spark_application_native_build_info_rest_call_success(request_type):
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/batches/sample3/sparkApplications/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = batches.AccessSparkApplicationNativeBuildInfoResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = batches.AccessSparkApplicationNativeBuildInfoResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.access_spark_application_native_build_info(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, batches.AccessSparkApplicationNativeBuildInfoResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_access_spark_application_native_build_info_rest_interceptors(null_interceptor):
+    transport = transports.BatchControllerRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.BatchControllerRestInterceptor(),
+    )
+    client = BatchControllerClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_native_build_info",
+        ) as post,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "post_access_spark_application_native_build_info_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.BatchControllerRestInterceptor,
+            "pre_access_spark_application_native_build_info",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = batches.AccessSparkApplicationNativeBuildInfoRequest.pb(
+            batches.AccessSparkApplicationNativeBuildInfoRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = batches.AccessSparkApplicationNativeBuildInfoResponse.to_json(
+            batches.AccessSparkApplicationNativeBuildInfoResponse()
+        )
+        req.return_value.content = return_value
+
+        request = batches.AccessSparkApplicationNativeBuildInfoRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = batches.AccessSparkApplicationNativeBuildInfoResponse()
+        post_with_metadata.return_value = (
+            batches.AccessSparkApplicationNativeBuildInfoResponse(),
+            metadata,
+        )
+
+        client.access_spark_application_native_build_info(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_get_iam_policy_rest_bad_request(
     request_type=iam_policy_pb2.GetIamPolicyRequest,
 ):
@@ -5111,7 +24189,6 @@ def test_create_batch_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batches.CreateBatchRequest()
-
         assert args[0] == request_msg
 
 
@@ -5131,7 +24208,6 @@ def test_get_batch_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batches.GetBatchRequest()
-
         assert args[0] == request_msg
 
 
@@ -5151,7 +24227,6 @@ def test_list_batches_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batches.ListBatchesRequest()
-
         assert args[0] == request_msg
 
 
@@ -5171,7 +24246,471 @@ def test_delete_batch_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = batches.DeleteBatchRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_applications_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_applications), "__call__"
+    ) as call:
+        client.search_spark_applications(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application), "__call__"
+    ) as call:
+        client.access_spark_application(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_jobs_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_jobs), "__call__"
+    ) as call:
+        client.search_spark_application_jobs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationJobsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_job_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_job), "__call__"
+    ) as call:
+        client.access_spark_application_job(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationJobRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_stages_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stages), "__call__"
+    ) as call:
+        client.search_spark_application_stages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationStagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_stage_attempts_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempts), "__call__"
+    ) as call:
+        client.search_spark_application_stage_attempts(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationStageAttemptsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_stage_attempt_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_attempt), "__call__"
+    ) as call:
+        client.access_spark_application_stage_attempt(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationStageAttemptRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_stage_attempt_tasks_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_stage_attempt_tasks), "__call__"
+    ) as call:
+        client.search_spark_application_stage_attempt_tasks(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_executors_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executors), "__call__"
+    ) as call:
+        client.search_spark_application_executors(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationExecutorsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_executor_stage_summary_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_executor_stage_summary),
+        "__call__",
+    ) as call:
+        client.search_spark_application_executor_stage_summary(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationExecutorStageSummaryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_sql_queries_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_sql_queries), "__call__"
+    ) as call:
+        client.search_spark_application_sql_queries(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationSqlQueriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_sql_query_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_query), "__call__"
+    ) as call:
+        client.access_spark_application_sql_query(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationSqlQueryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_sql_spark_plan_graph_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_sql_spark_plan_graph), "__call__"
+    ) as call:
+        client.access_spark_application_sql_spark_plan_graph(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationSqlSparkPlanGraphRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_stage_rdd_operation_graph_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_stage_rdd_operation_graph),
+        "__call__",
+    ) as call:
+        client.access_spark_application_stage_rdd_operation_graph(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationStageRddOperationGraphRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_environment_info_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_environment_info), "__call__"
+    ) as call:
+        client.access_spark_application_environment_info(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationEnvironmentInfoRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_spark_application_jobs_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_jobs), "__call__"
+    ) as call:
+        client.summarize_spark_application_jobs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationJobsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_spark_application_stages_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stages), "__call__"
+    ) as call:
+        client.summarize_spark_application_stages(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationStagesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_spark_application_stage_attempt_tasks_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_stage_attempt_tasks),
+        "__call__",
+    ) as call:
+        client.summarize_spark_application_stage_attempt_tasks(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationStageAttemptTasksRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_summarize_spark_application_executors_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.summarize_spark_application_executors), "__call__"
+    ) as call:
+        client.summarize_spark_application_executors(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SummarizeSparkApplicationExecutorsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_search_spark_application_native_sql_queries_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.search_spark_application_native_sql_queries), "__call__"
+    ) as call:
+        client.search_spark_application_native_sql_queries(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.SearchSparkApplicationNativeSqlQueriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_native_sql_query_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_sql_query), "__call__"
+    ) as call:
+        client.access_spark_application_native_sql_query(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationNativeSqlQueryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_access_spark_application_native_build_info_empty_call_rest():
+    client = BatchControllerClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.access_spark_application_native_build_info), "__call__"
+    ) as call:
+        client.access_spark_application_native_build_info(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = batches.AccessSparkApplicationNativeBuildInfoRequest()
         assert args[0] == request_msg
 
 
@@ -5229,6 +24768,28 @@ def test_batch_controller_base_transport():
         "get_batch",
         "list_batches",
         "delete_batch",
+        "search_spark_applications",
+        "access_spark_application",
+        "search_spark_application_jobs",
+        "access_spark_application_job",
+        "search_spark_application_stages",
+        "search_spark_application_stage_attempts",
+        "access_spark_application_stage_attempt",
+        "search_spark_application_stage_attempt_tasks",
+        "search_spark_application_executors",
+        "search_spark_application_executor_stage_summary",
+        "search_spark_application_sql_queries",
+        "access_spark_application_sql_query",
+        "access_spark_application_sql_spark_plan_graph",
+        "access_spark_application_stage_rdd_operation_graph",
+        "access_spark_application_environment_info",
+        "summarize_spark_application_jobs",
+        "summarize_spark_application_stages",
+        "summarize_spark_application_stage_attempt_tasks",
+        "summarize_spark_application_executors",
+        "search_spark_application_native_sql_queries",
+        "access_spark_application_native_sql_query",
+        "access_spark_application_native_build_info",
         "set_iam_policy",
         "get_iam_policy",
         "test_iam_permissions",
@@ -5534,6 +25095,84 @@ def test_batch_controller_client_transport_session_collision(transport_name):
     session1 = client1.transport.delete_batch._session
     session2 = client2.transport.delete_batch._session
     assert session1 != session2
+    session1 = client1.transport.search_spark_applications._session
+    session2 = client2.transport.search_spark_applications._session
+    assert session1 != session2
+    session1 = client1.transport.access_spark_application._session
+    session2 = client2.transport.access_spark_application._session
+    assert session1 != session2
+    session1 = client1.transport.search_spark_application_jobs._session
+    session2 = client2.transport.search_spark_application_jobs._session
+    assert session1 != session2
+    session1 = client1.transport.access_spark_application_job._session
+    session2 = client2.transport.access_spark_application_job._session
+    assert session1 != session2
+    session1 = client1.transport.search_spark_application_stages._session
+    session2 = client2.transport.search_spark_application_stages._session
+    assert session1 != session2
+    session1 = client1.transport.search_spark_application_stage_attempts._session
+    session2 = client2.transport.search_spark_application_stage_attempts._session
+    assert session1 != session2
+    session1 = client1.transport.access_spark_application_stage_attempt._session
+    session2 = client2.transport.access_spark_application_stage_attempt._session
+    assert session1 != session2
+    session1 = client1.transport.search_spark_application_stage_attempt_tasks._session
+    session2 = client2.transport.search_spark_application_stage_attempt_tasks._session
+    assert session1 != session2
+    session1 = client1.transport.search_spark_application_executors._session
+    session2 = client2.transport.search_spark_application_executors._session
+    assert session1 != session2
+    session1 = (
+        client1.transport.search_spark_application_executor_stage_summary._session
+    )
+    session2 = (
+        client2.transport.search_spark_application_executor_stage_summary._session
+    )
+    assert session1 != session2
+    session1 = client1.transport.search_spark_application_sql_queries._session
+    session2 = client2.transport.search_spark_application_sql_queries._session
+    assert session1 != session2
+    session1 = client1.transport.access_spark_application_sql_query._session
+    session2 = client2.transport.access_spark_application_sql_query._session
+    assert session1 != session2
+    session1 = client1.transport.access_spark_application_sql_spark_plan_graph._session
+    session2 = client2.transport.access_spark_application_sql_spark_plan_graph._session
+    assert session1 != session2
+    session1 = (
+        client1.transport.access_spark_application_stage_rdd_operation_graph._session
+    )
+    session2 = (
+        client2.transport.access_spark_application_stage_rdd_operation_graph._session
+    )
+    assert session1 != session2
+    session1 = client1.transport.access_spark_application_environment_info._session
+    session2 = client2.transport.access_spark_application_environment_info._session
+    assert session1 != session2
+    session1 = client1.transport.summarize_spark_application_jobs._session
+    session2 = client2.transport.summarize_spark_application_jobs._session
+    assert session1 != session2
+    session1 = client1.transport.summarize_spark_application_stages._session
+    session2 = client2.transport.summarize_spark_application_stages._session
+    assert session1 != session2
+    session1 = (
+        client1.transport.summarize_spark_application_stage_attempt_tasks._session
+    )
+    session2 = (
+        client2.transport.summarize_spark_application_stage_attempt_tasks._session
+    )
+    assert session1 != session2
+    session1 = client1.transport.summarize_spark_application_executors._session
+    session2 = client2.transport.summarize_spark_application_executors._session
+    assert session1 != session2
+    session1 = client1.transport.search_spark_application_native_sql_queries._session
+    session2 = client2.transport.search_spark_application_native_sql_queries._session
+    assert session1 != session2
+    session1 = client1.transport.access_spark_application_native_sql_query._session
+    session2 = client2.transport.access_spark_application_native_sql_query._session
+    assert session1 != session2
+    session1 = client1.transport.access_spark_application_native_build_info._session
+    session2 = client2.transport.access_spark_application_native_build_info._session
+    assert session1 != session2
 
 
 def test_batch_controller_grpc_transport_channel():
@@ -5780,8 +25419,39 @@ def test_parse_service_path():
     assert expected == actual
 
 
+def test_spark_application_path():
+    project = "winkle"
+    location = "nautilus"
+    batch = "scallop"
+    application = "abalone"
+    expected = "projects/{project}/locations/{location}/batches/{batch}/sparkApplications/{application}".format(
+        project=project,
+        location=location,
+        batch=batch,
+        application=application,
+    )
+    actual = BatchControllerClient.spark_application_path(
+        project, location, batch, application
+    )
+    assert expected == actual
+
+
+def test_parse_spark_application_path():
+    expected = {
+        "project": "squid",
+        "location": "clam",
+        "batch": "whelk",
+        "application": "octopus",
+    }
+    path = BatchControllerClient.spark_application_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = BatchControllerClient.parse_spark_application_path(path)
+    assert expected == actual
+
+
 def test_common_billing_account_path():
-    billing_account = "winkle"
+    billing_account = "oyster"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -5791,7 +25461,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "nautilus",
+        "billing_account": "nudibranch",
     }
     path = BatchControllerClient.common_billing_account_path(**expected)
 
@@ -5801,7 +25471,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "scallop"
+    folder = "cuttlefish"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -5811,7 +25481,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "abalone",
+        "folder": "mussel",
     }
     path = BatchControllerClient.common_folder_path(**expected)
 
@@ -5821,7 +25491,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "squid"
+    organization = "winkle"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -5831,7 +25501,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "clam",
+        "organization": "nautilus",
     }
     path = BatchControllerClient.common_organization_path(**expected)
 
@@ -5841,7 +25511,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "whelk"
+    project = "scallop"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -5851,7 +25521,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "octopus",
+        "project": "abalone",
     }
     path = BatchControllerClient.common_project_path(**expected)
 
@@ -5861,8 +25531,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "oyster"
-    location = "nudibranch"
+    project = "squid"
+    location = "clam"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -5873,8 +25543,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "cuttlefish",
-        "location": "mussel",
+        "project": "whelk",
+        "location": "octopus",
     }
     path = BatchControllerClient.common_location_path(**expected)
 

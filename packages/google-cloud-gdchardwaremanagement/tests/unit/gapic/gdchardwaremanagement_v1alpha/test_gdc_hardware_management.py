@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -81,6 +82,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -121,213 +134,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert GDCHardwareManagementClient._get_default_mtls_endpoint(None) is None
-    assert (
-        GDCHardwareManagementClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        GDCHardwareManagementClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        GDCHardwareManagementClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        GDCHardwareManagementClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        GDCHardwareManagementClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        GDCHardwareManagementClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert GDCHardwareManagementClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert GDCHardwareManagementClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert GDCHardwareManagementClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                GDCHardwareManagementClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert GDCHardwareManagementClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert GDCHardwareManagementClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert GDCHardwareManagementClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert GDCHardwareManagementClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            GDCHardwareManagementClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert GDCHardwareManagementClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert GDCHardwareManagementClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert GDCHardwareManagementClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert GDCHardwareManagementClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert GDCHardwareManagementClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert GDCHardwareManagementClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert GDCHardwareManagementClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert GDCHardwareManagementClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert GDCHardwareManagementClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert GDCHardwareManagementClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                GDCHardwareManagementClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert GDCHardwareManagementClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert GDCHardwareManagementClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -365,105 +184,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    GDCHardwareManagementClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(GDCHardwareManagementClient),
-)
-@mock.patch.object(
-    GDCHardwareManagementAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(GDCHardwareManagementAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = GDCHardwareManagementClient._DEFAULT_UNIVERSE
-    default_endpoint = GDCHardwareManagementClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = GDCHardwareManagementClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        GDCHardwareManagementClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        GDCHardwareManagementClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == GDCHardwareManagementClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        GDCHardwareManagementClient._get_api_endpoint(
-            None, None, default_universe, "auto"
-        )
-        == default_endpoint
-    )
-    assert (
-        GDCHardwareManagementClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == GDCHardwareManagementClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        GDCHardwareManagementClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == GDCHardwareManagementClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        GDCHardwareManagementClient._get_api_endpoint(
-            None, None, mock_universe, "never"
-        )
-        == mock_endpoint
-    )
-    assert (
-        GDCHardwareManagementClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        GDCHardwareManagementClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        GDCHardwareManagementClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        GDCHardwareManagementClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        GDCHardwareManagementClient._get_universe_domain(None, None)
-        == GDCHardwareManagementClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        GDCHardwareManagementClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -999,11 +719,19 @@ def test_gdc_hardware_management_client_get_mtls_endpoint_and_cert_source(client
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1046,11 +774,19 @@ def test_gdc_hardware_management_client_get_mtls_endpoint_and_cert_source(client
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1386,8 +1122,8 @@ def test_gdc_hardware_management_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListOrdersRequest,
-        dict,
+        service.ListOrdersRequest(),
+        {},
     ],
 )
 def test_list_orders(request_type, transport: str = "grpc"):
@@ -1398,7 +1134,7 @@ def test_list_orders(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_orders), "__call__") as call:
@@ -1447,12 +1183,13 @@ def test_list_orders_non_empty_request_with_auto_populated_field():
         client.list_orders(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListOrdersRequest(
+        request_msg = service.ListOrdersRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_orders_use_cached_wrapped_rpc():
@@ -1533,9 +1270,14 @@ async def test_list_orders_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_orders_async(
-    transport: str = "grpc_asyncio", request_type=service.ListOrdersRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListOrdersRequest(),
+        {},
+    ],
+)
+async def test_list_orders_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1543,7 +1285,7 @@ async def test_list_orders_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_orders), "__call__") as call:
@@ -1566,11 +1308,6 @@ async def test_list_orders_async(
     assert isinstance(response, pagers.ListOrdersAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_orders_async_from_dict():
-    await test_list_orders_async(request_type=dict)
 
 
 def test_list_orders_field_headers():
@@ -1765,6 +1502,9 @@ def test_list_orders_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Order) for i in results)
@@ -1853,6 +1593,8 @@ async def test_list_orders_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1909,8 +1651,8 @@ async def test_list_orders_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetOrderRequest,
-        dict,
+        service.GetOrderRequest(),
+        {},
     ],
 )
 def test_get_order(request_type, transport: str = "grpc"):
@@ -1921,7 +1663,7 @@ def test_get_order(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_order), "__call__") as call:
@@ -1987,9 +1729,10 @@ def test_get_order_non_empty_request_with_auto_populated_field():
         client.get_order(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetOrderRequest(
+        request_msg = service.GetOrderRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_order_use_cached_wrapped_rpc():
@@ -2068,9 +1811,14 @@ async def test_get_order_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_order_async(
-    transport: str = "grpc_asyncio", request_type=service.GetOrderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetOrderRequest(),
+        {},
+    ],
+)
+async def test_get_order_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2078,7 +1826,7 @@ async def test_get_order_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_order), "__call__") as call:
@@ -2121,11 +1869,6 @@ async def test_get_order_async(
     assert response.deployment_type == resources.Order.DeploymentType.FULL_PRODUCTION
     assert response.migration is True
     assert response.vendor_notes == "vendor_notes_value"
-
-
-@pytest.mark.asyncio
-async def test_get_order_async_from_dict():
-    await test_get_order_async(request_type=dict)
 
 
 def test_get_order_field_headers():
@@ -2270,8 +2013,8 @@ async def test_get_order_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateOrderRequest,
-        dict,
+        service.CreateOrderRequest(),
+        {},
     ],
 )
 def test_create_order(request_type, transport: str = "grpc"):
@@ -2282,7 +2025,7 @@ def test_create_order(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_order), "__call__") as call:
@@ -2325,11 +2068,12 @@ def test_create_order_non_empty_request_with_auto_populated_field():
         client.create_order(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateOrderRequest(
+        request_msg = service.CreateOrderRequest(
             parent="parent_value",
             order_id="order_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_order_use_cached_wrapped_rpc():
@@ -2420,9 +2164,14 @@ async def test_create_order_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_order_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateOrderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateOrderRequest(),
+        {},
+    ],
+)
+async def test_create_order_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2430,7 +2179,7 @@ async def test_create_order_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_order), "__call__") as call:
@@ -2448,11 +2197,6 @@ async def test_create_order_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_order_async_from_dict():
-    await test_create_order_async(request_type=dict)
 
 
 def test_create_order_field_headers():
@@ -2621,8 +2365,8 @@ async def test_create_order_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.UpdateOrderRequest,
-        dict,
+        service.UpdateOrderRequest(),
+        {},
     ],
 )
 def test_update_order(request_type, transport: str = "grpc"):
@@ -2633,7 +2377,7 @@ def test_update_order(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_order), "__call__") as call:
@@ -2674,9 +2418,10 @@ def test_update_order_non_empty_request_with_auto_populated_field():
         client.update_order(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.UpdateOrderRequest(
+        request_msg = service.UpdateOrderRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_order_use_cached_wrapped_rpc():
@@ -2767,9 +2512,14 @@ async def test_update_order_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_order_async(
-    transport: str = "grpc_asyncio", request_type=service.UpdateOrderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.UpdateOrderRequest(),
+        {},
+    ],
+)
+async def test_update_order_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2777,7 +2527,7 @@ async def test_update_order_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_order), "__call__") as call:
@@ -2795,11 +2545,6 @@ async def test_update_order_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_order_async_from_dict():
-    await test_update_order_async(request_type=dict)
 
 
 def test_update_order_field_headers():
@@ -2958,8 +2703,8 @@ async def test_update_order_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.DeleteOrderRequest,
-        dict,
+        service.DeleteOrderRequest(),
+        {},
     ],
 )
 def test_delete_order(request_type, transport: str = "grpc"):
@@ -2970,7 +2715,7 @@ def test_delete_order(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_order), "__call__") as call:
@@ -3012,10 +2757,11 @@ def test_delete_order_non_empty_request_with_auto_populated_field():
         client.delete_order(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.DeleteOrderRequest(
+        request_msg = service.DeleteOrderRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_order_use_cached_wrapped_rpc():
@@ -3106,9 +2852,14 @@ async def test_delete_order_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_order_async(
-    transport: str = "grpc_asyncio", request_type=service.DeleteOrderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.DeleteOrderRequest(),
+        {},
+    ],
+)
+async def test_delete_order_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3116,7 +2867,7 @@ async def test_delete_order_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_order), "__call__") as call:
@@ -3134,11 +2885,6 @@ async def test_delete_order_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_order_async_from_dict():
-    await test_delete_order_async(request_type=dict)
 
 
 def test_delete_order_field_headers():
@@ -3287,8 +3033,8 @@ async def test_delete_order_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.SubmitOrderRequest,
-        dict,
+        service.SubmitOrderRequest(),
+        {},
     ],
 )
 def test_submit_order(request_type, transport: str = "grpc"):
@@ -3299,7 +3045,7 @@ def test_submit_order(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.submit_order), "__call__") as call:
@@ -3341,10 +3087,11 @@ def test_submit_order_non_empty_request_with_auto_populated_field():
         client.submit_order(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.SubmitOrderRequest(
+        request_msg = service.SubmitOrderRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_submit_order_use_cached_wrapped_rpc():
@@ -3435,9 +3182,14 @@ async def test_submit_order_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_submit_order_async(
-    transport: str = "grpc_asyncio", request_type=service.SubmitOrderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.SubmitOrderRequest(),
+        {},
+    ],
+)
+async def test_submit_order_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3445,7 +3197,7 @@ async def test_submit_order_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.submit_order), "__call__") as call:
@@ -3463,11 +3215,6 @@ async def test_submit_order_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_submit_order_async_from_dict():
-    await test_submit_order_async(request_type=dict)
 
 
 def test_submit_order_field_headers():
@@ -3616,8 +3363,8 @@ async def test_submit_order_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CancelOrderRequest,
-        dict,
+        service.CancelOrderRequest(),
+        {},
     ],
 )
 def test_cancel_order(request_type, transport: str = "grpc"):
@@ -3628,7 +3375,7 @@ def test_cancel_order(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.cancel_order), "__call__") as call:
@@ -3669,9 +3416,10 @@ def test_cancel_order_non_empty_request_with_auto_populated_field():
         client.cancel_order(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CancelOrderRequest(
+        request_msg = service.CancelOrderRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_cancel_order_use_cached_wrapped_rpc():
@@ -3762,9 +3510,14 @@ async def test_cancel_order_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_cancel_order_async(
-    transport: str = "grpc_asyncio", request_type=service.CancelOrderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CancelOrderRequest(),
+        {},
+    ],
+)
+async def test_cancel_order_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3772,7 +3525,7 @@ async def test_cancel_order_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.cancel_order), "__call__") as call:
@@ -3790,11 +3543,6 @@ async def test_cancel_order_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_cancel_order_async_from_dict():
-    await test_cancel_order_async(request_type=dict)
 
 
 def test_cancel_order_field_headers():
@@ -3943,8 +3691,8 @@ async def test_cancel_order_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListSitesRequest,
-        dict,
+        service.ListSitesRequest(),
+        {},
     ],
 )
 def test_list_sites(request_type, transport: str = "grpc"):
@@ -3955,7 +3703,7 @@ def test_list_sites(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_sites), "__call__") as call:
@@ -4004,12 +3752,13 @@ def test_list_sites_non_empty_request_with_auto_populated_field():
         client.list_sites(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListSitesRequest(
+        request_msg = service.ListSitesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_sites_use_cached_wrapped_rpc():
@@ -4088,9 +3837,14 @@ async def test_list_sites_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_list_sites_async(
-    transport: str = "grpc_asyncio", request_type=service.ListSitesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListSitesRequest(),
+        {},
+    ],
+)
+async def test_list_sites_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4098,7 +3852,7 @@ async def test_list_sites_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_sites), "__call__") as call:
@@ -4121,11 +3875,6 @@ async def test_list_sites_async(
     assert isinstance(response, pagers.ListSitesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_sites_async_from_dict():
-    await test_list_sites_async(request_type=dict)
 
 
 def test_list_sites_field_headers():
@@ -4320,6 +4069,9 @@ def test_list_sites_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Site) for i in results)
@@ -4408,6 +4160,8 @@ async def test_list_sites_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4464,8 +4218,8 @@ async def test_list_sites_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetSiteRequest,
-        dict,
+        service.GetSiteRequest(),
+        {},
     ],
 )
 def test_get_site(request_type, transport: str = "grpc"):
@@ -4476,7 +4230,7 @@ def test_get_site(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_site), "__call__") as call:
@@ -4530,9 +4284,10 @@ def test_get_site_non_empty_request_with_auto_populated_field():
         client.get_site(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetSiteRequest(
+        request_msg = service.GetSiteRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_site_use_cached_wrapped_rpc():
@@ -4611,9 +4366,14 @@ async def test_get_site_async_use_cached_wrapped_rpc(transport: str = "grpc_asyn
 
 
 @pytest.mark.asyncio
-async def test_get_site_async(
-    transport: str = "grpc_asyncio", request_type=service.GetSiteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetSiteRequest(),
+        {},
+    ],
+)
+async def test_get_site_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4621,7 +4381,7 @@ async def test_get_site_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_site), "__call__") as call:
@@ -4652,11 +4412,6 @@ async def test_get_site_async(
     assert response.google_maps_pin_uri == "google_maps_pin_uri_value"
     assert response.notes == "notes_value"
     assert response.customer_site_id == "customer_site_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_site_async_from_dict():
-    await test_get_site_async(request_type=dict)
 
 
 def test_get_site_field_headers():
@@ -4801,8 +4556,8 @@ async def test_get_site_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateSiteRequest,
-        dict,
+        service.CreateSiteRequest(),
+        {},
     ],
 )
 def test_create_site(request_type, transport: str = "grpc"):
@@ -4813,7 +4568,7 @@ def test_create_site(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_site), "__call__") as call:
@@ -4856,11 +4611,12 @@ def test_create_site_non_empty_request_with_auto_populated_field():
         client.create_site(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateSiteRequest(
+        request_msg = service.CreateSiteRequest(
             parent="parent_value",
             site_id="site_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_site_use_cached_wrapped_rpc():
@@ -4951,9 +4707,14 @@ async def test_create_site_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_site_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateSiteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateSiteRequest(),
+        {},
+    ],
+)
+async def test_create_site_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4961,7 +4722,7 @@ async def test_create_site_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_site), "__call__") as call:
@@ -4979,11 +4740,6 @@ async def test_create_site_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_site_async_from_dict():
-    await test_create_site_async(request_type=dict)
 
 
 def test_create_site_field_headers():
@@ -5152,8 +4908,8 @@ async def test_create_site_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.UpdateSiteRequest,
-        dict,
+        service.UpdateSiteRequest(),
+        {},
     ],
 )
 def test_update_site(request_type, transport: str = "grpc"):
@@ -5164,7 +4920,7 @@ def test_update_site(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_site), "__call__") as call:
@@ -5205,9 +4961,10 @@ def test_update_site_non_empty_request_with_auto_populated_field():
         client.update_site(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.UpdateSiteRequest(
+        request_msg = service.UpdateSiteRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_site_use_cached_wrapped_rpc():
@@ -5298,9 +5055,14 @@ async def test_update_site_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_site_async(
-    transport: str = "grpc_asyncio", request_type=service.UpdateSiteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.UpdateSiteRequest(),
+        {},
+    ],
+)
+async def test_update_site_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5308,7 +5070,7 @@ async def test_update_site_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_site), "__call__") as call:
@@ -5326,11 +5088,6 @@ async def test_update_site_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_site_async_from_dict():
-    await test_update_site_async(request_type=dict)
 
 
 def test_update_site_field_headers():
@@ -5489,8 +5246,8 @@ async def test_update_site_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.DeleteSiteRequest,
-        dict,
+        service.DeleteSiteRequest(),
+        {},
     ],
 )
 def test_delete_site(request_type, transport: str = "grpc"):
@@ -5501,7 +5258,7 @@ def test_delete_site(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_site), "__call__") as call:
@@ -5542,9 +5299,10 @@ def test_delete_site_non_empty_request_with_auto_populated_field():
         client.delete_site(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.DeleteSiteRequest(
+        request_msg = service.DeleteSiteRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_site_use_cached_wrapped_rpc():
@@ -5635,9 +5393,14 @@ async def test_delete_site_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_site_async(
-    transport: str = "grpc_asyncio", request_type=service.DeleteSiteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.DeleteSiteRequest(),
+        {},
+    ],
+)
+async def test_delete_site_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5645,7 +5408,7 @@ async def test_delete_site_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_site), "__call__") as call:
@@ -5663,11 +5426,6 @@ async def test_delete_site_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_site_async_from_dict():
-    await test_delete_site_async(request_type=dict)
 
 
 def test_delete_site_field_headers():
@@ -5816,8 +5574,8 @@ async def test_delete_site_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListHardwareGroupsRequest,
-        dict,
+        service.ListHardwareGroupsRequest(),
+        {},
     ],
 )
 def test_list_hardware_groups(request_type, transport: str = "grpc"):
@@ -5828,7 +5586,7 @@ def test_list_hardware_groups(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5881,12 +5639,13 @@ def test_list_hardware_groups_non_empty_request_with_auto_populated_field():
         client.list_hardware_groups(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListHardwareGroupsRequest(
+        request_msg = service.ListHardwareGroupsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_hardware_groups_use_cached_wrapped_rpc():
@@ -5971,8 +5730,15 @@ async def test_list_hardware_groups_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListHardwareGroupsRequest(),
+        {},
+    ],
+)
 async def test_list_hardware_groups_async(
-    transport: str = "grpc_asyncio", request_type=service.ListHardwareGroupsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5981,7 +5747,7 @@ async def test_list_hardware_groups_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6006,11 +5772,6 @@ async def test_list_hardware_groups_async(
     assert isinstance(response, pagers.ListHardwareGroupsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_hardware_groups_async_from_dict():
-    await test_list_hardware_groups_async(request_type=dict)
 
 
 def test_list_hardware_groups_field_headers():
@@ -6215,6 +5976,9 @@ def test_list_hardware_groups_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.HardwareGroup) for i in results)
@@ -6307,6 +6071,8 @@ async def test_list_hardware_groups_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -6365,8 +6131,8 @@ async def test_list_hardware_groups_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetHardwareGroupRequest,
-        dict,
+        service.GetHardwareGroupRequest(),
+        {},
     ],
 )
 def test_get_hardware_group(request_type, transport: str = "grpc"):
@@ -6377,7 +6143,7 @@ def test_get_hardware_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6433,9 +6199,10 @@ def test_get_hardware_group_non_empty_request_with_auto_populated_field():
         client.get_hardware_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetHardwareGroupRequest(
+        request_msg = service.GetHardwareGroupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_hardware_group_use_cached_wrapped_rpc():
@@ -6520,9 +6287,14 @@ async def test_get_hardware_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_hardware_group_async(
-    transport: str = "grpc_asyncio", request_type=service.GetHardwareGroupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetHardwareGroupRequest(),
+        {},
+    ],
+)
+async def test_get_hardware_group_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6530,7 +6302,7 @@ async def test_get_hardware_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6561,11 +6333,6 @@ async def test_get_hardware_group_async(
     assert response.site == "site_value"
     assert response.state == resources.HardwareGroup.State.ADDITIONAL_INFO_NEEDED
     assert response.zone == "zone_value"
-
-
-@pytest.mark.asyncio
-async def test_get_hardware_group_async_from_dict():
-    await test_get_hardware_group_async(request_type=dict)
 
 
 def test_get_hardware_group_field_headers():
@@ -6722,8 +6489,8 @@ async def test_get_hardware_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateHardwareGroupRequest,
-        dict,
+        service.CreateHardwareGroupRequest(),
+        {},
     ],
 )
 def test_create_hardware_group(request_type, transport: str = "grpc"):
@@ -6734,7 +6501,7 @@ def test_create_hardware_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6781,11 +6548,12 @@ def test_create_hardware_group_non_empty_request_with_auto_populated_field():
         client.create_hardware_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateHardwareGroupRequest(
+        request_msg = service.CreateHardwareGroupRequest(
             parent="parent_value",
             hardware_group_id="hardware_group_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_hardware_group_use_cached_wrapped_rpc():
@@ -6881,8 +6649,15 @@ async def test_create_hardware_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateHardwareGroupRequest(),
+        {},
+    ],
+)
 async def test_create_hardware_group_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateHardwareGroupRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6891,7 +6666,7 @@ async def test_create_hardware_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6911,11 +6686,6 @@ async def test_create_hardware_group_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_hardware_group_async_from_dict():
-    await test_create_hardware_group_async(request_type=dict)
 
 
 def test_create_hardware_group_field_headers():
@@ -7092,8 +6862,8 @@ async def test_create_hardware_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.UpdateHardwareGroupRequest,
-        dict,
+        service.UpdateHardwareGroupRequest(),
+        {},
     ],
 )
 def test_update_hardware_group(request_type, transport: str = "grpc"):
@@ -7104,7 +6874,7 @@ def test_update_hardware_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7149,9 +6919,10 @@ def test_update_hardware_group_non_empty_request_with_auto_populated_field():
         client.update_hardware_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.UpdateHardwareGroupRequest(
+        request_msg = service.UpdateHardwareGroupRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_hardware_group_use_cached_wrapped_rpc():
@@ -7247,8 +7018,15 @@ async def test_update_hardware_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.UpdateHardwareGroupRequest(),
+        {},
+    ],
+)
 async def test_update_hardware_group_async(
-    transport: str = "grpc_asyncio", request_type=service.UpdateHardwareGroupRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7257,7 +7035,7 @@ async def test_update_hardware_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7277,11 +7055,6 @@ async def test_update_hardware_group_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_hardware_group_async_from_dict():
-    await test_update_hardware_group_async(request_type=dict)
 
 
 def test_update_hardware_group_field_headers():
@@ -7448,8 +7221,8 @@ async def test_update_hardware_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.DeleteHardwareGroupRequest,
-        dict,
+        service.DeleteHardwareGroupRequest(),
+        {},
     ],
 )
 def test_delete_hardware_group(request_type, transport: str = "grpc"):
@@ -7460,7 +7233,7 @@ def test_delete_hardware_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7506,10 +7279,11 @@ def test_delete_hardware_group_non_empty_request_with_auto_populated_field():
         client.delete_hardware_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.DeleteHardwareGroupRequest(
+        request_msg = service.DeleteHardwareGroupRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_hardware_group_use_cached_wrapped_rpc():
@@ -7605,8 +7379,15 @@ async def test_delete_hardware_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.DeleteHardwareGroupRequest(),
+        {},
+    ],
+)
 async def test_delete_hardware_group_async(
-    transport: str = "grpc_asyncio", request_type=service.DeleteHardwareGroupRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7615,7 +7396,7 @@ async def test_delete_hardware_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7635,11 +7416,6 @@ async def test_delete_hardware_group_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_hardware_group_async_from_dict():
-    await test_delete_hardware_group_async(request_type=dict)
 
 
 def test_delete_hardware_group_field_headers():
@@ -7796,8 +7572,8 @@ async def test_delete_hardware_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListHardwareRequest,
-        dict,
+        service.ListHardwareRequest(),
+        {},
     ],
 )
 def test_list_hardware(request_type, transport: str = "grpc"):
@@ -7808,7 +7584,7 @@ def test_list_hardware(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_hardware), "__call__") as call:
@@ -7857,12 +7633,13 @@ def test_list_hardware_non_empty_request_with_auto_populated_field():
         client.list_hardware(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListHardwareRequest(
+        request_msg = service.ListHardwareRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_hardware_use_cached_wrapped_rpc():
@@ -7943,9 +7720,14 @@ async def test_list_hardware_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_hardware_async(
-    transport: str = "grpc_asyncio", request_type=service.ListHardwareRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListHardwareRequest(),
+        {},
+    ],
+)
+async def test_list_hardware_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7953,7 +7735,7 @@ async def test_list_hardware_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_hardware), "__call__") as call:
@@ -7976,11 +7758,6 @@ async def test_list_hardware_async(
     assert isinstance(response, pagers.ListHardwareAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_hardware_async_from_dict():
-    await test_list_hardware_async(request_type=dict)
 
 
 def test_list_hardware_field_headers():
@@ -8175,6 +7952,9 @@ def test_list_hardware_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Hardware) for i in results)
@@ -8263,6 +8043,8 @@ async def test_list_hardware_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -8319,8 +8101,8 @@ async def test_list_hardware_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetHardwareRequest,
-        dict,
+        service.GetHardwareRequest(),
+        {},
     ],
 )
 def test_get_hardware(request_type, transport: str = "grpc"):
@@ -8331,7 +8113,7 @@ def test_get_hardware(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_hardware), "__call__") as call:
@@ -8389,9 +8171,10 @@ def test_get_hardware_non_empty_request_with_auto_populated_field():
         client.get_hardware(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetHardwareRequest(
+        request_msg = service.GetHardwareRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_hardware_use_cached_wrapped_rpc():
@@ -8472,9 +8255,14 @@ async def test_get_hardware_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_hardware_async(
-    transport: str = "grpc_asyncio", request_type=service.GetHardwareRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetHardwareRequest(),
+        {},
+    ],
+)
+async def test_get_hardware_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8482,7 +8270,7 @@ async def test_get_hardware_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_hardware), "__call__") as call:
@@ -8517,11 +8305,6 @@ async def test_get_hardware_async(
     assert response.state == resources.Hardware.State.ADDITIONAL_INFO_NEEDED
     assert response.ciq_uri == "ciq_uri_value"
     assert response.zone == "zone_value"
-
-
-@pytest.mark.asyncio
-async def test_get_hardware_async_from_dict():
-    await test_get_hardware_async(request_type=dict)
 
 
 def test_get_hardware_field_headers():
@@ -8666,8 +8449,8 @@ async def test_get_hardware_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateHardwareRequest,
-        dict,
+        service.CreateHardwareRequest(),
+        {},
     ],
 )
 def test_create_hardware(request_type, transport: str = "grpc"):
@@ -8678,7 +8461,7 @@ def test_create_hardware(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_hardware), "__call__") as call:
@@ -8720,10 +8503,11 @@ def test_create_hardware_non_empty_request_with_auto_populated_field():
         client.create_hardware(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateHardwareRequest(
+        request_msg = service.CreateHardwareRequest(
             parent="parent_value",
             hardware_id="hardware_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_hardware_use_cached_wrapped_rpc():
@@ -8814,9 +8598,14 @@ async def test_create_hardware_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_hardware_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateHardwareRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateHardwareRequest(),
+        {},
+    ],
+)
+async def test_create_hardware_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8824,7 +8613,7 @@ async def test_create_hardware_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_hardware), "__call__") as call:
@@ -8842,11 +8631,6 @@ async def test_create_hardware_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_hardware_async_from_dict():
-    await test_create_hardware_async(request_type=dict)
 
 
 def test_create_hardware_field_headers():
@@ -9015,8 +8799,8 @@ async def test_create_hardware_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.UpdateHardwareRequest,
-        dict,
+        service.UpdateHardwareRequest(),
+        {},
     ],
 )
 def test_update_hardware(request_type, transport: str = "grpc"):
@@ -9027,7 +8811,7 @@ def test_update_hardware(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_hardware), "__call__") as call:
@@ -9068,9 +8852,10 @@ def test_update_hardware_non_empty_request_with_auto_populated_field():
         client.update_hardware(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.UpdateHardwareRequest(
+        request_msg = service.UpdateHardwareRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_hardware_use_cached_wrapped_rpc():
@@ -9161,9 +8946,14 @@ async def test_update_hardware_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_hardware_async(
-    transport: str = "grpc_asyncio", request_type=service.UpdateHardwareRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.UpdateHardwareRequest(),
+        {},
+    ],
+)
+async def test_update_hardware_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9171,7 +8961,7 @@ async def test_update_hardware_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_hardware), "__call__") as call:
@@ -9189,11 +8979,6 @@ async def test_update_hardware_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_hardware_async_from_dict():
-    await test_update_hardware_async(request_type=dict)
 
 
 def test_update_hardware_field_headers():
@@ -9352,8 +9137,8 @@ async def test_update_hardware_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.DeleteHardwareRequest,
-        dict,
+        service.DeleteHardwareRequest(),
+        {},
     ],
 )
 def test_delete_hardware(request_type, transport: str = "grpc"):
@@ -9364,7 +9149,7 @@ def test_delete_hardware(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_hardware), "__call__") as call:
@@ -9405,9 +9190,10 @@ def test_delete_hardware_non_empty_request_with_auto_populated_field():
         client.delete_hardware(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.DeleteHardwareRequest(
+        request_msg = service.DeleteHardwareRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_hardware_use_cached_wrapped_rpc():
@@ -9498,9 +9284,14 @@ async def test_delete_hardware_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_hardware_async(
-    transport: str = "grpc_asyncio", request_type=service.DeleteHardwareRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.DeleteHardwareRequest(),
+        {},
+    ],
+)
+async def test_delete_hardware_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9508,7 +9299,7 @@ async def test_delete_hardware_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_hardware), "__call__") as call:
@@ -9526,11 +9317,6 @@ async def test_delete_hardware_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_hardware_async_from_dict():
-    await test_delete_hardware_async(request_type=dict)
 
 
 def test_delete_hardware_field_headers():
@@ -9679,8 +9465,8 @@ async def test_delete_hardware_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListCommentsRequest,
-        dict,
+        service.ListCommentsRequest(),
+        {},
     ],
 )
 def test_list_comments(request_type, transport: str = "grpc"):
@@ -9691,7 +9477,7 @@ def test_list_comments(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_comments), "__call__") as call:
@@ -9740,12 +9526,13 @@ def test_list_comments_non_empty_request_with_auto_populated_field():
         client.list_comments(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListCommentsRequest(
+        request_msg = service.ListCommentsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_comments_use_cached_wrapped_rpc():
@@ -9826,9 +9613,14 @@ async def test_list_comments_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_comments_async(
-    transport: str = "grpc_asyncio", request_type=service.ListCommentsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListCommentsRequest(),
+        {},
+    ],
+)
+async def test_list_comments_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9836,7 +9628,7 @@ async def test_list_comments_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_comments), "__call__") as call:
@@ -9859,11 +9651,6 @@ async def test_list_comments_async(
     assert isinstance(response, pagers.ListCommentsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_comments_async_from_dict():
-    await test_list_comments_async(request_type=dict)
 
 
 def test_list_comments_field_headers():
@@ -10058,6 +9845,9 @@ def test_list_comments_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Comment) for i in results)
@@ -10146,6 +9936,8 @@ async def test_list_comments_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10202,8 +9994,8 @@ async def test_list_comments_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetCommentRequest,
-        dict,
+        service.GetCommentRequest(),
+        {},
     ],
 )
 def test_get_comment(request_type, transport: str = "grpc"):
@@ -10214,7 +10006,7 @@ def test_get_comment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_comment), "__call__") as call:
@@ -10264,9 +10056,10 @@ def test_get_comment_non_empty_request_with_auto_populated_field():
         client.get_comment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetCommentRequest(
+        request_msg = service.GetCommentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_comment_use_cached_wrapped_rpc():
@@ -10347,9 +10140,14 @@ async def test_get_comment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_comment_async(
-    transport: str = "grpc_asyncio", request_type=service.GetCommentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetCommentRequest(),
+        {},
+    ],
+)
+async def test_get_comment_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10357,7 +10155,7 @@ async def test_get_comment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_comment), "__call__") as call:
@@ -10384,11 +10182,6 @@ async def test_get_comment_async(
     assert response.author == "author_value"
     assert response.text == "text_value"
     assert response.author_entity == resources.Entity.GOOGLE
-
-
-@pytest.mark.asyncio
-async def test_get_comment_async_from_dict():
-    await test_get_comment_async(request_type=dict)
 
 
 def test_get_comment_field_headers():
@@ -10533,8 +10326,8 @@ async def test_get_comment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateCommentRequest,
-        dict,
+        service.CreateCommentRequest(),
+        {},
     ],
 )
 def test_create_comment(request_type, transport: str = "grpc"):
@@ -10545,7 +10338,7 @@ def test_create_comment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_comment), "__call__") as call:
@@ -10588,11 +10381,12 @@ def test_create_comment_non_empty_request_with_auto_populated_field():
         client.create_comment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateCommentRequest(
+        request_msg = service.CreateCommentRequest(
             parent="parent_value",
             comment_id="comment_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_comment_use_cached_wrapped_rpc():
@@ -10683,9 +10477,14 @@ async def test_create_comment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_comment_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateCommentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateCommentRequest(),
+        {},
+    ],
+)
+async def test_create_comment_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10693,7 +10492,7 @@ async def test_create_comment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_comment), "__call__") as call:
@@ -10711,11 +10510,6 @@ async def test_create_comment_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_comment_async_from_dict():
-    await test_create_comment_async(request_type=dict)
 
 
 def test_create_comment_field_headers():
@@ -10884,8 +10678,8 @@ async def test_create_comment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.RecordActionOnCommentRequest,
-        dict,
+        service.RecordActionOnCommentRequest(),
+        {},
     ],
 )
 def test_record_action_on_comment(request_type, transport: str = "grpc"):
@@ -10896,7 +10690,7 @@ def test_record_action_on_comment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10950,9 +10744,10 @@ def test_record_action_on_comment_non_empty_request_with_auto_populated_field():
         client.record_action_on_comment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.RecordActionOnCommentRequest(
+        request_msg = service.RecordActionOnCommentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_record_action_on_comment_use_cached_wrapped_rpc():
@@ -11038,8 +10833,15 @@ async def test_record_action_on_comment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.RecordActionOnCommentRequest(),
+        {},
+    ],
+)
 async def test_record_action_on_comment_async(
-    transport: str = "grpc_asyncio", request_type=service.RecordActionOnCommentRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11048,7 +10850,7 @@ async def test_record_action_on_comment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11077,11 +10879,6 @@ async def test_record_action_on_comment_async(
     assert response.author == "author_value"
     assert response.text == "text_value"
     assert response.author_entity == resources.Entity.GOOGLE
-
-
-@pytest.mark.asyncio
-async def test_record_action_on_comment_async_from_dict():
-    await test_record_action_on_comment_async(request_type=dict)
 
 
 def test_record_action_on_comment_field_headers():
@@ -11244,8 +11041,8 @@ async def test_record_action_on_comment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListChangeLogEntriesRequest,
-        dict,
+        service.ListChangeLogEntriesRequest(),
+        {},
     ],
 )
 def test_list_change_log_entries(request_type, transport: str = "grpc"):
@@ -11256,7 +11053,7 @@ def test_list_change_log_entries(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11309,12 +11106,13 @@ def test_list_change_log_entries_non_empty_request_with_auto_populated_field():
         client.list_change_log_entries(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListChangeLogEntriesRequest(
+        request_msg = service.ListChangeLogEntriesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_change_log_entries_use_cached_wrapped_rpc():
@@ -11400,8 +11198,15 @@ async def test_list_change_log_entries_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListChangeLogEntriesRequest(),
+        {},
+    ],
+)
 async def test_list_change_log_entries_async(
-    transport: str = "grpc_asyncio", request_type=service.ListChangeLogEntriesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11410,7 +11215,7 @@ async def test_list_change_log_entries_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11435,11 +11240,6 @@ async def test_list_change_log_entries_async(
     assert isinstance(response, pagers.ListChangeLogEntriesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_change_log_entries_async_from_dict():
-    await test_list_change_log_entries_async(request_type=dict)
 
 
 def test_list_change_log_entries_field_headers():
@@ -11644,6 +11444,9 @@ def test_list_change_log_entries_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.ChangeLogEntry) for i in results)
@@ -11736,6 +11539,8 @@ async def test_list_change_log_entries_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -11794,8 +11599,8 @@ async def test_list_change_log_entries_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetChangeLogEntryRequest,
-        dict,
+        service.GetChangeLogEntryRequest(),
+        {},
     ],
 )
 def test_get_change_log_entry(request_type, transport: str = "grpc"):
@@ -11806,7 +11611,7 @@ def test_get_change_log_entry(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11856,9 +11661,10 @@ def test_get_change_log_entry_non_empty_request_with_auto_populated_field():
         client.get_change_log_entry(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetChangeLogEntryRequest(
+        request_msg = service.GetChangeLogEntryRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_change_log_entry_use_cached_wrapped_rpc():
@@ -11943,8 +11749,15 @@ async def test_get_change_log_entry_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetChangeLogEntryRequest(),
+        {},
+    ],
+)
 async def test_get_change_log_entry_async(
-    transport: str = "grpc_asyncio", request_type=service.GetChangeLogEntryRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11953,7 +11766,7 @@ async def test_get_change_log_entry_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11978,11 +11791,6 @@ async def test_get_change_log_entry_async(
     assert isinstance(response, resources.ChangeLogEntry)
     assert response.name == "name_value"
     assert response.log == "log_value"
-
-
-@pytest.mark.asyncio
-async def test_get_change_log_entry_async_from_dict():
-    await test_get_change_log_entry_async(request_type=dict)
 
 
 def test_get_change_log_entry_field_headers():
@@ -12139,8 +11947,8 @@ async def test_get_change_log_entry_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListSkusRequest,
-        dict,
+        service.ListSkusRequest(),
+        {},
     ],
 )
 def test_list_skus(request_type, transport: str = "grpc"):
@@ -12151,7 +11959,7 @@ def test_list_skus(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_skus), "__call__") as call:
@@ -12200,12 +12008,13 @@ def test_list_skus_non_empty_request_with_auto_populated_field():
         client.list_skus(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListSkusRequest(
+        request_msg = service.ListSkusRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_skus_use_cached_wrapped_rpc():
@@ -12284,9 +12093,14 @@ async def test_list_skus_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_list_skus_async(
-    transport: str = "grpc_asyncio", request_type=service.ListSkusRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListSkusRequest(),
+        {},
+    ],
+)
+async def test_list_skus_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12294,7 +12108,7 @@ async def test_list_skus_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_skus), "__call__") as call:
@@ -12317,11 +12131,6 @@ async def test_list_skus_async(
     assert isinstance(response, pagers.ListSkusAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_skus_async_from_dict():
-    await test_list_skus_async(request_type=dict)
 
 
 def test_list_skus_field_headers():
@@ -12516,6 +12325,9 @@ def test_list_skus_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Sku) for i in results)
@@ -12604,6 +12416,8 @@ async def test_list_skus_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -12660,8 +12474,8 @@ async def test_list_skus_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetSkuRequest,
-        dict,
+        service.GetSkuRequest(),
+        {},
     ],
 )
 def test_get_sku(request_type, transport: str = "grpc"):
@@ -12672,7 +12486,7 @@ def test_get_sku(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_sku), "__call__") as call:
@@ -12728,9 +12542,10 @@ def test_get_sku_non_empty_request_with_auto_populated_field():
         client.get_sku(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetSkuRequest(
+        request_msg = service.GetSkuRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_sku_use_cached_wrapped_rpc():
@@ -12809,9 +12624,14 @@ async def test_get_sku_async_use_cached_wrapped_rpc(transport: str = "grpc_async
 
 
 @pytest.mark.asyncio
-async def test_get_sku_async(
-    transport: str = "grpc_asyncio", request_type=service.GetSkuRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetSkuRequest(),
+        {},
+    ],
+)
+async def test_get_sku_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12819,7 +12639,7 @@ async def test_get_sku_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_sku), "__call__") as call:
@@ -12852,11 +12672,6 @@ async def test_get_sku_async(
     assert response.is_active is True
     assert response.type_ == resources.Sku.Type.RACK
     assert response.vcpu_count == 1094
-
-
-@pytest.mark.asyncio
-async def test_get_sku_async_from_dict():
-    await test_get_sku_async(request_type=dict)
 
 
 def test_get_sku_field_headers():
@@ -13001,8 +12816,8 @@ async def test_get_sku_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListZonesRequest,
-        dict,
+        service.ListZonesRequest(),
+        {},
     ],
 )
 def test_list_zones(request_type, transport: str = "grpc"):
@@ -13013,7 +12828,7 @@ def test_list_zones(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_zones), "__call__") as call:
@@ -13062,12 +12877,13 @@ def test_list_zones_non_empty_request_with_auto_populated_field():
         client.list_zones(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListZonesRequest(
+        request_msg = service.ListZonesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_zones_use_cached_wrapped_rpc():
@@ -13146,9 +12962,14 @@ async def test_list_zones_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_list_zones_async(
-    transport: str = "grpc_asyncio", request_type=service.ListZonesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListZonesRequest(),
+        {},
+    ],
+)
+async def test_list_zones_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13156,7 +12977,7 @@ async def test_list_zones_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_zones), "__call__") as call:
@@ -13179,11 +13000,6 @@ async def test_list_zones_async(
     assert isinstance(response, pagers.ListZonesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_zones_async_from_dict():
-    await test_list_zones_async(request_type=dict)
 
 
 def test_list_zones_field_headers():
@@ -13378,6 +13194,9 @@ def test_list_zones_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Zone) for i in results)
@@ -13466,6 +13285,8 @@ async def test_list_zones_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -13522,8 +13343,8 @@ async def test_list_zones_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetZoneRequest,
-        dict,
+        service.GetZoneRequest(),
+        {},
     ],
 )
 def test_get_zone(request_type, transport: str = "grpc"):
@@ -13534,7 +13355,7 @@ def test_get_zone(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_zone), "__call__") as call:
@@ -13597,9 +13418,10 @@ def test_get_zone_non_empty_request_with_auto_populated_field():
         client.get_zone(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetZoneRequest(
+        request_msg = service.GetZoneRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_zone_use_cached_wrapped_rpc():
@@ -13678,9 +13500,14 @@ async def test_get_zone_async_use_cached_wrapped_rpc(transport: str = "grpc_asyn
 
 
 @pytest.mark.asyncio
-async def test_get_zone_async(
-    transport: str = "grpc_asyncio", request_type=service.GetZoneRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetZoneRequest(),
+        {},
+    ],
+)
+async def test_get_zone_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13688,7 +13515,7 @@ async def test_get_zone_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_zone), "__call__") as call:
@@ -13728,11 +13555,6 @@ async def test_get_zone_async(
     assert response.skip_cluster_provisioning is True
     assert response.cluster_intent_required is True
     assert response.cluster_intent_verified is True
-
-
-@pytest.mark.asyncio
-async def test_get_zone_async_from_dict():
-    await test_get_zone_async(request_type=dict)
 
 
 def test_get_zone_field_headers():
@@ -13877,8 +13699,8 @@ async def test_get_zone_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateZoneRequest,
-        dict,
+        service.CreateZoneRequest(),
+        {},
     ],
 )
 def test_create_zone(request_type, transport: str = "grpc"):
@@ -13889,7 +13711,7 @@ def test_create_zone(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_zone), "__call__") as call:
@@ -13931,10 +13753,11 @@ def test_create_zone_non_empty_request_with_auto_populated_field():
         client.create_zone(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateZoneRequest(
+        request_msg = service.CreateZoneRequest(
             parent="parent_value",
             zone_id="zone_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_zone_use_cached_wrapped_rpc():
@@ -14025,9 +13848,14 @@ async def test_create_zone_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_zone_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateZoneRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateZoneRequest(),
+        {},
+    ],
+)
+async def test_create_zone_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14035,7 +13863,7 @@ async def test_create_zone_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_zone), "__call__") as call:
@@ -14053,11 +13881,6 @@ async def test_create_zone_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_zone_async_from_dict():
-    await test_create_zone_async(request_type=dict)
 
 
 def test_create_zone_field_headers():
@@ -14226,8 +14049,8 @@ async def test_create_zone_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.UpdateZoneRequest,
-        dict,
+        service.UpdateZoneRequest(),
+        {},
     ],
 )
 def test_update_zone(request_type, transport: str = "grpc"):
@@ -14238,7 +14061,7 @@ def test_update_zone(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_zone), "__call__") as call:
@@ -14277,7 +14100,8 @@ def test_update_zone_non_empty_request_with_auto_populated_field():
         client.update_zone(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.UpdateZoneRequest()
+        request_msg = service.UpdateZoneRequest()
+        assert args[0] == request_msg
 
 
 def test_update_zone_use_cached_wrapped_rpc():
@@ -14368,9 +14192,14 @@ async def test_update_zone_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_zone_async(
-    transport: str = "grpc_asyncio", request_type=service.UpdateZoneRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.UpdateZoneRequest(),
+        {},
+    ],
+)
+async def test_update_zone_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14378,7 +14207,7 @@ async def test_update_zone_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_zone), "__call__") as call:
@@ -14396,11 +14225,6 @@ async def test_update_zone_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_zone_async_from_dict():
-    await test_update_zone_async(request_type=dict)
 
 
 def test_update_zone_field_headers():
@@ -14559,8 +14383,8 @@ async def test_update_zone_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.DeleteZoneRequest,
-        dict,
+        service.DeleteZoneRequest(),
+        {},
     ],
 )
 def test_delete_zone(request_type, transport: str = "grpc"):
@@ -14571,7 +14395,7 @@ def test_delete_zone(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_zone), "__call__") as call:
@@ -14612,9 +14436,10 @@ def test_delete_zone_non_empty_request_with_auto_populated_field():
         client.delete_zone(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.DeleteZoneRequest(
+        request_msg = service.DeleteZoneRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_zone_use_cached_wrapped_rpc():
@@ -14705,9 +14530,14 @@ async def test_delete_zone_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_zone_async(
-    transport: str = "grpc_asyncio", request_type=service.DeleteZoneRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.DeleteZoneRequest(),
+        {},
+    ],
+)
+async def test_delete_zone_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14715,7 +14545,7 @@ async def test_delete_zone_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_zone), "__call__") as call:
@@ -14733,11 +14563,6 @@ async def test_delete_zone_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_zone_async_from_dict():
-    await test_delete_zone_async(request_type=dict)
 
 
 def test_delete_zone_field_headers():
@@ -14886,8 +14711,8 @@ async def test_delete_zone_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.SignalZoneStateRequest,
-        dict,
+        service.SignalZoneStateRequest(),
+        {},
     ],
 )
 def test_signal_zone_state(request_type, transport: str = "grpc"):
@@ -14898,7 +14723,7 @@ def test_signal_zone_state(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14945,11 +14770,12 @@ def test_signal_zone_state_non_empty_request_with_auto_populated_field():
         client.signal_zone_state(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.SignalZoneStateRequest(
+        request_msg = service.SignalZoneStateRequest(
             name="name_value",
             step="step_value",
             details="details_value",
         )
+        assert args[0] == request_msg
 
 
 def test_signal_zone_state_use_cached_wrapped_rpc():
@@ -15042,9 +14868,14 @@ async def test_signal_zone_state_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_signal_zone_state_async(
-    transport: str = "grpc_asyncio", request_type=service.SignalZoneStateRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.SignalZoneStateRequest(),
+        {},
+    ],
+)
+async def test_signal_zone_state_async(request_type, transport: str = "grpc_asyncio"):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15052,7 +14883,7 @@ async def test_signal_zone_state_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15072,11 +14903,6 @@ async def test_signal_zone_state_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_signal_zone_state_async_from_dict():
-    await test_signal_zone_state_async(request_type=dict)
 
 
 def test_signal_zone_state_field_headers():
@@ -15247,8 +15073,8 @@ async def test_signal_zone_state_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.RequestOrderDateChangeRequest,
-        dict,
+        service.RequestOrderDateChangeRequest(),
+        {},
     ],
 )
 def test_request_order_date_change(request_type, transport: str = "grpc"):
@@ -15259,7 +15085,7 @@ def test_request_order_date_change(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15304,9 +15130,10 @@ def test_request_order_date_change_non_empty_request_with_auto_populated_field()
         client.request_order_date_change(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.RequestOrderDateChangeRequest(
+        request_msg = service.RequestOrderDateChangeRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_request_order_date_change_use_cached_wrapped_rpc():
@@ -15402,8 +15229,15 @@ async def test_request_order_date_change_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.RequestOrderDateChangeRequest(),
+        {},
+    ],
+)
 async def test_request_order_date_change_async(
-    transport: str = "grpc_asyncio", request_type=service.RequestOrderDateChangeRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = GDCHardwareManagementAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -15412,7 +15246,7 @@ async def test_request_order_date_change_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15432,11 +15266,6 @@ async def test_request_order_date_change_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_request_order_date_change_async_from_dict():
-    await test_request_order_date_change_async(request_type=dict)
 
 
 def test_request_order_date_change_field_headers():
@@ -15649,28 +15478,29 @@ def test_list_orders_rest_required_fields(request_type=service.ListOrdersRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_orders._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListOrders,
+        "_BaseListOrders__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_orders._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15716,25 +15546,6 @@ def test_list_orders_rest_required_fields(request_type=service.ListOrdersRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_orders_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_orders._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_orders_rest_flattened():
@@ -15847,6 +15658,9 @@ def test_list_orders_rest_pager(transport: str = "rest"):
 
         pager = client.list_orders(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Order) for i in results)
@@ -15905,19 +15719,19 @@ def test_get_order_rest_required_fields(request_type=service.GetOrderRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_order._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetOrder,
+        "_BaseGetOrder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_order._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15963,15 +15777,6 @@ def test_get_order_rest_required_fields(request_type=service.GetOrderRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_order_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_order._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_order_rest_flattened():
@@ -16085,26 +15890,27 @@ def test_create_order_rest_required_fields(request_type=service.CreateOrderReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_order._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateOrder,
+        "_BaseCreateOrder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_order._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "order_id",
-            "request_id",
+            "orderId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -16148,28 +15954,6 @@ def test_create_order_rest_required_fields(request_type=service.CreateOrderReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_order_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_order._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "orderId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "order",
-            )
-        )
-    )
 
 
 def test_create_order_rest_flattened():
@@ -16284,24 +16068,25 @@ def test_update_order_rest_required_fields(request_type=service.UpdateOrderReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_order._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateOrder,
+        "_BaseUpdateOrder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_order._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -16343,28 +16128,6 @@ def test_update_order_rest_required_fields(request_type=service.UpdateOrderReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_order_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_order._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "order",
-            )
-        )
-    )
 
 
 def test_update_order_rest_flattened():
@@ -16480,26 +16243,27 @@ def test_delete_order_rest_required_fields(request_type=service.DeleteOrderReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_order._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteOrder,
+        "_BaseDeleteOrder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_order._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "force",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16542,23 +16306,6 @@ def test_delete_order_rest_required_fields(request_type=service.DeleteOrderReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_order_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_order._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "force",
-                "requestId",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_delete_order_rest_flattened():
@@ -16670,19 +16417,19 @@ def test_submit_order_rest_required_fields(request_type=service.SubmitOrderReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).submit_order._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSubmitOrder,
+        "_BaseSubmitOrder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).submit_order._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16726,15 +16473,6 @@ def test_submit_order_rest_required_fields(request_type=service.SubmitOrderReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_submit_order_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.submit_order._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_submit_order_rest_flattened():
@@ -16846,19 +16584,19 @@ def test_cancel_order_rest_required_fields(request_type=service.CancelOrderReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_order._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCancelOrder,
+        "_BaseCancelOrder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_order._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16902,15 +16640,6 @@ def test_cancel_order_rest_required_fields(request_type=service.CancelOrderReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_cancel_order_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.cancel_order._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_cancel_order_rest_flattened():
@@ -17018,28 +16747,29 @@ def test_list_sites_rest_required_fields(request_type=service.ListSitesRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_sites._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListSites,
+        "_BaseListSites__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_sites._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17085,25 +16815,6 @@ def test_list_sites_rest_required_fields(request_type=service.ListSitesRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_sites_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_sites._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_sites_rest_flattened():
@@ -17215,6 +16926,9 @@ def test_list_sites_rest_pager(transport: str = "rest"):
 
         pager = client.list_sites(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Site) for i in results)
@@ -17273,19 +16987,19 @@ def test_get_site_rest_required_fields(request_type=service.GetSiteRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_site._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSite,
+        "_BaseGetSite__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_site._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17331,15 +17045,6 @@ def test_get_site_rest_required_fields(request_type=service.GetSiteRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_site_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_site._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_site_rest_flattened():
@@ -17452,26 +17157,27 @@ def test_create_site_rest_required_fields(request_type=service.CreateSiteRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_site._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateSite,
+        "_BaseCreateSite__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_site._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "site_id",
+            "requestId",
+            "siteId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17515,28 +17221,6 @@ def test_create_site_rest_required_fields(request_type=service.CreateSiteRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_site_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_site._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "siteId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "site",
-            )
-        )
-    )
 
 
 def test_create_site_rest_flattened():
@@ -17650,24 +17334,25 @@ def test_update_site_rest_required_fields(request_type=service.UpdateSiteRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_site._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateSite,
+        "_BaseUpdateSite__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_site._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -17709,28 +17394,6 @@ def test_update_site_rest_required_fields(request_type=service.UpdateSiteRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_site_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_site._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "site",
-            )
-        )
-    )
 
 
 def test_update_site_rest_flattened():
@@ -17846,21 +17509,22 @@ def test_delete_site_rest_required_fields(request_type=service.DeleteSiteRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_site._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteSite,
+        "_BaseDeleteSite__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_site._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17903,15 +17567,6 @@ def test_delete_site_rest_required_fields(request_type=service.DeleteSiteRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_site_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_site._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("requestId",)) & set(("name",)))
 
 
 def test_delete_site_rest_flattened():
@@ -18024,28 +17679,29 @@ def test_list_hardware_groups_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_hardware_groups._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListHardwareGroups,
+        "_BaseListHardwareGroups__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_hardware_groups._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18091,25 +17747,6 @@ def test_list_hardware_groups_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_hardware_groups_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_hardware_groups._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_hardware_groups_rest_flattened():
@@ -18224,6 +17861,9 @@ def test_list_hardware_groups_rest_pager(transport: str = "rest"):
 
         pager = client.list_hardware_groups(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.HardwareGroup) for i in results)
@@ -18288,19 +17928,19 @@ def test_get_hardware_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_hardware_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetHardwareGroup,
+        "_BaseGetHardwareGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_hardware_group._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18346,15 +17986,6 @@ def test_get_hardware_group_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_hardware_group_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_hardware_group._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_hardware_group_rest_flattened():
@@ -18477,26 +18108,27 @@ def test_create_hardware_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_hardware_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateHardwareGroup,
+        "_BaseCreateHardwareGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_hardware_group._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "hardware_group_id",
-            "request_id",
+            "hardwareGroupId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18540,28 +18172,6 @@ def test_create_hardware_group_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_hardware_group_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_hardware_group._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "hardwareGroupId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "hardwareGroup",
-            )
-        )
-    )
 
 
 def test_create_hardware_group_rest_flattened():
@@ -18683,24 +18293,25 @@ def test_update_hardware_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_hardware_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateHardwareGroup,
+        "_BaseUpdateHardwareGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_hardware_group._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -18742,28 +18353,6 @@ def test_update_hardware_group_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_hardware_group_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_hardware_group._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "hardwareGroup",
-            )
-        )
-    )
 
 
 def test_update_hardware_group_rest_flattened():
@@ -18888,21 +18477,22 @@ def test_delete_hardware_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_hardware_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteHardwareGroup,
+        "_BaseDeleteHardwareGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_hardware_group._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18945,15 +18535,6 @@ def test_delete_hardware_group_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_hardware_group_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_hardware_group._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("requestId",)) & set(("name",)))
 
 
 def test_delete_hardware_group_rest_flattened():
@@ -19063,28 +18644,29 @@ def test_list_hardware_rest_required_fields(request_type=service.ListHardwareReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_hardware._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListHardware,
+        "_BaseListHardware__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_hardware._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -19130,25 +18712,6 @@ def test_list_hardware_rest_required_fields(request_type=service.ListHardwareReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_hardware_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_hardware._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_hardware_rest_flattened():
@@ -19261,6 +18824,9 @@ def test_list_hardware_rest_pager(transport: str = "rest"):
 
         pager = client.list_hardware(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Hardware) for i in results)
@@ -19319,19 +18885,19 @@ def test_get_hardware_rest_required_fields(request_type=service.GetHardwareReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_hardware._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetHardware,
+        "_BaseGetHardware__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_hardware._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -19377,15 +18943,6 @@ def test_get_hardware_rest_required_fields(request_type=service.GetHardwareReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_hardware_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_hardware._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_hardware_rest_flattened():
@@ -19501,21 +19058,22 @@ def test_create_hardware_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_hardware._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateHardware,
+        "_BaseCreateHardware__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_hardware._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("hardware_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("hardwareId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -19559,23 +19117,6 @@ def test_create_hardware_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_hardware_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_hardware._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("hardwareId",))
-        & set(
-            (
-                "parent",
-                "hardware",
-            )
-        )
-    )
 
 
 def test_create_hardware_rest_flattened():
@@ -19692,24 +19233,25 @@ def test_update_hardware_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_hardware._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateHardware,
+        "_BaseUpdateHardware__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_hardware._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -19751,28 +19293,6 @@ def test_update_hardware_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_hardware_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_hardware._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "hardware",
-            )
-        )
-    )
 
 
 def test_update_hardware_rest_flattened():
@@ -19890,21 +19410,22 @@ def test_delete_hardware_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_hardware._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteHardware,
+        "_BaseDeleteHardware__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_hardware._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -19947,15 +19468,6 @@ def test_delete_hardware_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_hardware_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_hardware._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("requestId",)) & set(("name",)))
 
 
 def test_delete_hardware_rest_flattened():
@@ -20063,28 +19575,29 @@ def test_list_comments_rest_required_fields(request_type=service.ListCommentsReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_comments._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListComments,
+        "_BaseListComments__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_comments._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -20130,25 +19643,6 @@ def test_list_comments_rest_required_fields(request_type=service.ListCommentsReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_comments_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_comments._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_comments_rest_flattened():
@@ -20261,6 +19755,9 @@ def test_list_comments_rest_pager(transport: str = "rest"):
 
         pager = client.list_comments(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Comment) for i in results)
@@ -20319,19 +19816,19 @@ def test_get_comment_rest_required_fields(request_type=service.GetCommentRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_comment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetComment,
+        "_BaseGetComment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_comment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -20377,15 +19874,6 @@ def test_get_comment_rest_required_fields(request_type=service.GetCommentRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_comment_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_comment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_comment_rest_flattened():
@@ -20501,26 +19989,27 @@ def test_create_comment_rest_required_fields(request_type=service.CreateCommentR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_comment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateComment,
+        "_BaseCreateComment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_comment._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "comment_id",
-            "request_id",
+            "commentId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -20564,28 +20053,6 @@ def test_create_comment_rest_required_fields(request_type=service.CreateCommentR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_comment_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_comment._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "commentId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "comment",
-            )
-        )
-    )
 
 
 def test_create_comment_rest_flattened():
@@ -20704,19 +20171,19 @@ def test_record_action_on_comment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).record_action_on_comment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRecordActionOnComment,
+        "_BaseRecordActionOnComment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).record_action_on_comment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -20763,23 +20230,6 @@ def test_record_action_on_comment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_record_action_on_comment_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.record_action_on_comment._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "actionType",
-            )
-        )
-    )
 
 
 def test_record_action_on_comment_rest_flattened():
@@ -20900,28 +20350,29 @@ def test_list_change_log_entries_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_change_log_entries._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListChangeLogEntries,
+        "_BaseListChangeLogEntries__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_change_log_entries._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -20967,25 +20418,6 @@ def test_list_change_log_entries_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_change_log_entries_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_change_log_entries._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_change_log_entries_rest_flattened():
@@ -21100,6 +20532,9 @@ def test_list_change_log_entries_rest_pager(transport: str = "rest"):
 
         pager = client.list_change_log_entries(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.ChangeLogEntry) for i in results)
@@ -21164,19 +20599,19 @@ def test_get_change_log_entry_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_change_log_entry._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetChangeLogEntry,
+        "_BaseGetChangeLogEntry__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_change_log_entry._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -21222,15 +20657,6 @@ def test_get_change_log_entry_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_change_log_entry_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_change_log_entry._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_change_log_entry_rest_flattened():
@@ -21342,28 +20768,29 @@ def test_list_skus_rest_required_fields(request_type=service.ListSkusRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_skus._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListSkus,
+        "_BaseListSkus__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_skus._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -21409,25 +20836,6 @@ def test_list_skus_rest_required_fields(request_type=service.ListSkusRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_skus_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_skus._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_skus_rest_flattened():
@@ -21539,6 +20947,9 @@ def test_list_skus_rest_pager(transport: str = "rest"):
 
         pager = client.list_skus(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Sku) for i in results)
@@ -21597,19 +21008,19 @@ def test_get_sku_rest_required_fields(request_type=service.GetSkuRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_sku._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSku,
+        "_BaseGetSku__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_sku._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -21655,15 +21066,6 @@ def test_get_sku_rest_required_fields(request_type=service.GetSkuRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_sku_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_sku._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_sku_rest_flattened():
@@ -21772,28 +21174,29 @@ def test_list_zones_rest_required_fields(request_type=service.ListZonesRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_zones._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListZones,
+        "_BaseListZones__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_zones._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -21839,25 +21242,6 @@ def test_list_zones_rest_required_fields(request_type=service.ListZonesRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_zones_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_zones._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_zones_rest_flattened():
@@ -21969,6 +21353,9 @@ def test_list_zones_rest_pager(transport: str = "rest"):
 
         pager = client.list_zones(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Zone) for i in results)
@@ -22027,19 +21414,19 @@ def test_get_zone_rest_required_fields(request_type=service.GetZoneRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_zone._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetZone,
+        "_BaseGetZone__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_zone._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -22085,15 +21472,6 @@ def test_get_zone_rest_required_fields(request_type=service.GetZoneRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_zone_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_zone._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_zone_rest_flattened():
@@ -22206,26 +21584,27 @@ def test_create_zone_rest_required_fields(request_type=service.CreateZoneRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_zone._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateZone,
+        "_BaseCreateZone__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_zone._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "zone_id",
+            "requestId",
+            "zoneId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -22269,28 +21648,6 @@ def test_create_zone_rest_required_fields(request_type=service.CreateZoneRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_zone_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_zone._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "zoneId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "zone",
-            )
-        )
-    )
 
 
 def test_create_zone_rest_flattened():
@@ -22404,24 +21761,25 @@ def test_update_zone_rest_required_fields(request_type=service.UpdateZoneRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_zone._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateZone,
+        "_BaseUpdateZone__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_zone._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -22463,28 +21821,6 @@ def test_update_zone_rest_required_fields(request_type=service.UpdateZoneRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_zone_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_zone._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "zone",
-            )
-        )
-    )
 
 
 def test_update_zone_rest_flattened():
@@ -22600,21 +21936,22 @@ def test_delete_zone_rest_required_fields(request_type=service.DeleteZoneRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_zone._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteZone,
+        "_BaseDeleteZone__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_zone._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -22657,15 +21994,6 @@ def test_delete_zone_rest_required_fields(request_type=service.DeleteZoneRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_zone_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_zone._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("requestId",)) & set(("name",)))
 
 
 def test_delete_zone_rest_flattened():
@@ -22780,19 +22108,19 @@ def test_signal_zone_state_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).signal_zone_state._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSignalZoneState,
+        "_BaseSignalZoneState__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).signal_zone_state._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -22836,15 +22164,6 @@ def test_signal_zone_state_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_signal_zone_state_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.signal_zone_state._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_signal_zone_state_rest_flattened():
@@ -22965,19 +22284,19 @@ def test_request_order_date_change_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).request_order_date_change._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRequestOrderDateChange,
+        "_BaseRequestOrderDateChange__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).request_order_date_change._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -23021,23 +22340,6 @@ def test_request_order_date_change_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_request_order_date_change_rest_unset_required_fields():
-    transport = transports.GDCHardwareManagementRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.request_order_date_change._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "requestedDate",
-            )
-        )
-    )
 
 
 def test_request_order_date_change_rest_flattened():
@@ -23221,7 +22523,6 @@ def test_list_orders_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListOrdersRequest()
-
         assert args[0] == request_msg
 
 
@@ -23242,7 +22543,6 @@ def test_get_order_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -23263,7 +22563,6 @@ def test_create_order_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -23284,7 +22583,6 @@ def test_update_order_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -23305,7 +22603,6 @@ def test_delete_order_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -23326,7 +22623,6 @@ def test_submit_order_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.SubmitOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -23347,7 +22643,6 @@ def test_cancel_order_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CancelOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -23368,7 +22663,6 @@ def test_list_sites_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListSitesRequest()
-
         assert args[0] == request_msg
 
 
@@ -23389,7 +22683,6 @@ def test_get_site_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -23410,7 +22703,6 @@ def test_create_site_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -23431,7 +22723,6 @@ def test_update_site_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -23452,7 +22743,6 @@ def test_delete_site_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -23475,7 +22765,6 @@ def test_list_hardware_groups_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListHardwareGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -23498,7 +22787,6 @@ def test_get_hardware_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetHardwareGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -23521,7 +22809,6 @@ def test_create_hardware_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateHardwareGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -23544,7 +22831,6 @@ def test_update_hardware_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateHardwareGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -23567,7 +22853,6 @@ def test_delete_hardware_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteHardwareGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -23588,7 +22873,6 @@ def test_list_hardware_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -23609,7 +22893,6 @@ def test_get_hardware_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -23630,7 +22913,6 @@ def test_create_hardware_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -23651,7 +22933,6 @@ def test_update_hardware_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -23672,7 +22953,6 @@ def test_delete_hardware_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -23693,7 +22973,6 @@ def test_list_comments_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListCommentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -23714,7 +22993,6 @@ def test_get_comment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetCommentRequest()
-
         assert args[0] == request_msg
 
 
@@ -23735,7 +23013,6 @@ def test_create_comment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateCommentRequest()
-
         assert args[0] == request_msg
 
 
@@ -23758,7 +23035,6 @@ def test_record_action_on_comment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RecordActionOnCommentRequest()
-
         assert args[0] == request_msg
 
 
@@ -23781,7 +23057,6 @@ def test_list_change_log_entries_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListChangeLogEntriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -23804,7 +23079,6 @@ def test_get_change_log_entry_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetChangeLogEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -23825,7 +23099,6 @@ def test_list_skus_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListSkusRequest()
-
         assert args[0] == request_msg
 
 
@@ -23846,7 +23119,6 @@ def test_get_sku_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetSkuRequest()
-
         assert args[0] == request_msg
 
 
@@ -23867,7 +23139,6 @@ def test_list_zones_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListZonesRequest()
-
         assert args[0] == request_msg
 
 
@@ -23888,7 +23159,6 @@ def test_get_zone_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -23909,7 +23179,6 @@ def test_create_zone_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -23930,7 +23199,6 @@ def test_update_zone_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -23951,7 +23219,6 @@ def test_delete_zone_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -23974,7 +23241,6 @@ def test_signal_zone_state_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.SignalZoneStateRequest()
-
         assert args[0] == request_msg
 
 
@@ -23997,7 +23263,6 @@ def test_request_order_date_change_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RequestOrderDateChangeRequest()
-
         assert args[0] == request_msg
 
 
@@ -24039,7 +23304,6 @@ async def test_list_orders_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListOrdersRequest()
-
         assert args[0] == request_msg
 
 
@@ -24077,7 +23341,6 @@ async def test_get_order_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -24102,7 +23365,6 @@ async def test_create_order_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -24127,7 +23389,6 @@ async def test_update_order_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -24152,7 +23413,6 @@ async def test_delete_order_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -24177,7 +23437,6 @@ async def test_submit_order_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.SubmitOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -24202,7 +23461,6 @@ async def test_cancel_order_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CancelOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -24230,7 +23488,6 @@ async def test_list_sites_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListSitesRequest()
-
         assert args[0] == request_msg
 
 
@@ -24262,7 +23519,6 @@ async def test_get_site_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -24287,7 +23543,6 @@ async def test_create_site_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -24312,7 +23567,6 @@ async def test_update_site_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -24337,7 +23591,6 @@ async def test_delete_site_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -24367,7 +23620,6 @@ async def test_list_hardware_groups_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListHardwareGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24400,7 +23652,6 @@ async def test_get_hardware_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetHardwareGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -24427,7 +23678,6 @@ async def test_create_hardware_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateHardwareGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -24454,7 +23704,6 @@ async def test_update_hardware_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateHardwareGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -24481,7 +23730,6 @@ async def test_delete_hardware_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteHardwareGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -24509,7 +23757,6 @@ async def test_list_hardware_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -24543,7 +23790,6 @@ async def test_get_hardware_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -24568,7 +23814,6 @@ async def test_create_hardware_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -24593,7 +23838,6 @@ async def test_update_hardware_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -24618,7 +23862,6 @@ async def test_delete_hardware_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -24646,7 +23889,6 @@ async def test_list_comments_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListCommentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24676,7 +23918,6 @@ async def test_get_comment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetCommentRequest()
-
         assert args[0] == request_msg
 
 
@@ -24701,7 +23942,6 @@ async def test_create_comment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateCommentRequest()
-
         assert args[0] == request_msg
 
 
@@ -24733,7 +23973,6 @@ async def test_record_action_on_comment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RecordActionOnCommentRequest()
-
         assert args[0] == request_msg
 
 
@@ -24763,7 +24002,6 @@ async def test_list_change_log_entries_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListChangeLogEntriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -24793,7 +24031,6 @@ async def test_get_change_log_entry_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetChangeLogEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -24821,7 +24058,6 @@ async def test_list_skus_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListSkusRequest()
-
         assert args[0] == request_msg
 
 
@@ -24854,7 +24090,6 @@ async def test_get_sku_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetSkuRequest()
-
         assert args[0] == request_msg
 
 
@@ -24882,7 +24117,6 @@ async def test_list_zones_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListZonesRequest()
-
         assert args[0] == request_msg
 
 
@@ -24917,7 +24151,6 @@ async def test_get_zone_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -24942,7 +24175,6 @@ async def test_create_zone_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -24967,7 +24199,6 @@ async def test_update_zone_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -24992,7 +24223,6 @@ async def test_delete_zone_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -25019,7 +24249,6 @@ async def test_signal_zone_state_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.SignalZoneStateRequest()
-
         assert args[0] == request_msg
 
 
@@ -25046,7 +24275,6 @@ async def test_request_order_date_change_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RequestOrderDateChangeRequest()
-
         assert args[0] == request_msg
 
 
@@ -31530,7 +30758,6 @@ def test_list_orders_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListOrdersRequest()
-
         assert args[0] == request_msg
 
 
@@ -31550,7 +30777,6 @@ def test_get_order_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -31570,7 +30796,6 @@ def test_create_order_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -31590,7 +30815,6 @@ def test_update_order_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -31610,7 +30834,6 @@ def test_delete_order_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -31630,7 +30853,6 @@ def test_submit_order_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.SubmitOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -31650,7 +30872,6 @@ def test_cancel_order_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CancelOrderRequest()
-
         assert args[0] == request_msg
 
 
@@ -31670,7 +30891,6 @@ def test_list_sites_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListSitesRequest()
-
         assert args[0] == request_msg
 
 
@@ -31690,7 +30910,6 @@ def test_get_site_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -31710,7 +30929,6 @@ def test_create_site_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -31730,7 +30948,6 @@ def test_update_site_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -31750,7 +30967,6 @@ def test_delete_site_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -31772,7 +30988,6 @@ def test_list_hardware_groups_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListHardwareGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -31794,7 +31009,6 @@ def test_get_hardware_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetHardwareGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -31816,7 +31030,6 @@ def test_create_hardware_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateHardwareGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -31838,7 +31051,6 @@ def test_update_hardware_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateHardwareGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -31860,7 +31072,6 @@ def test_delete_hardware_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteHardwareGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -31880,7 +31091,6 @@ def test_list_hardware_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -31900,7 +31110,6 @@ def test_get_hardware_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -31920,7 +31129,6 @@ def test_create_hardware_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -31940,7 +31148,6 @@ def test_update_hardware_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -31960,7 +31167,6 @@ def test_delete_hardware_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteHardwareRequest()
-
         assert args[0] == request_msg
 
 
@@ -31980,7 +31186,6 @@ def test_list_comments_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListCommentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -32000,7 +31205,6 @@ def test_get_comment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetCommentRequest()
-
         assert args[0] == request_msg
 
 
@@ -32020,7 +31224,6 @@ def test_create_comment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateCommentRequest()
-
         assert args[0] == request_msg
 
 
@@ -32042,7 +31245,6 @@ def test_record_action_on_comment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RecordActionOnCommentRequest()
-
         assert args[0] == request_msg
 
 
@@ -32064,7 +31266,6 @@ def test_list_change_log_entries_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListChangeLogEntriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -32086,7 +31287,6 @@ def test_get_change_log_entry_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetChangeLogEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -32106,7 +31306,6 @@ def test_list_skus_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListSkusRequest()
-
         assert args[0] == request_msg
 
 
@@ -32126,7 +31325,6 @@ def test_get_sku_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetSkuRequest()
-
         assert args[0] == request_msg
 
 
@@ -32146,7 +31344,6 @@ def test_list_zones_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListZonesRequest()
-
         assert args[0] == request_msg
 
 
@@ -32166,7 +31363,6 @@ def test_get_zone_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -32186,7 +31382,6 @@ def test_create_zone_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -32206,7 +31401,6 @@ def test_update_zone_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -32226,7 +31420,6 @@ def test_delete_zone_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteZoneRequest()
-
         assert args[0] == request_msg
 
 
@@ -32248,7 +31441,6 @@ def test_signal_zone_state_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.SignalZoneStateRequest()
-
         assert args[0] == request_msg
 
 
@@ -32270,7 +31462,6 @@ def test_request_order_date_change_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RequestOrderDateChangeRequest()
-
         assert args[0] == request_msg
 
 

@@ -4,6 +4,69 @@
 
 [1]: https://pypi.org/project/google-cloud-memorystore/#history
 
+## [0.5.9](https://github.com/googleapis/google-cloud-python/compare/google-cloud-memorystore-v0.5.8...google-cloud-memorystore-v0.5.9) (2026-11-12)
+
+
+### Features
+
+* update API sources and regenerate ([#19036](https://github.com/googleapis/google-cloud-python/issues/19036)) ([b64a9e5](https://github.com/googleapis/google-cloud-python/commit/b64a9e51a22810d4e3b4c44b13847eb96c604628))
+
+## [0.5.8](https://github.com/googleapis/google-cloud-python/compare/google-cloud-memorystore-v0.5.7...google-cloud-memorystore-v0.5.8) (2026-11-05)
+
+
+### Features
+
+* update API sources and regenerate ([#18986](https://github.com/googleapis/google-cloud-python/issues/18986)) ([8c0f333](https://github.com/googleapis/google-cloud-python/commit/8c0f3331260667eb64c70db80a7ab5c52b8ccf36))
+
+## [0.5.7](https://github.com/googleapis/google-cloud-python/compare/google-cloud-memorystore-v0.5.6...google-cloud-memorystore-v0.5.7) (2026-10-29)
+
+
+### Features
+
+* update API sources and regenerate ([#18889](https://github.com/googleapis/google-cloud-python/issues/18889)) ([8705243](https://github.com/googleapis/google-cloud-python/commit/870524380c52ea234235e0c449f5c9aee2945283))
+
+## [0.5.6](https://github.com/googleapis/google-cloud-python/compare/google-cloud-memorystore-v0.5.5...google-cloud-memorystore-v0.5.6) (2026-10-15)
+
+
+### Features
+
+* update API sources and regenerate ([#18699](https://github.com/googleapis/google-cloud-python/issues/18699)) ([1aa57db](https://github.com/googleapis/google-cloud-python/commit/1aa57db6309e47e1a0505be80ed0443d2ca5a4d0))
+
+## [0.5.5](https://github.com/googleapis/google-cloud-python/compare/google-cloud-memorystore-v0.5.4...google-cloud-memorystore-v0.5.5) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [0.5.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-memorystore-v0.5.3...google-cloud-memorystore-v0.5.4) (2026-08-06)
+
+
+### Features
+
+* update googleapis and regenerate ([#17893](https://github.com/googleapis/google-cloud-python/issues/17893)) ([e70ab6f](https://github.com/googleapis/google-cloud-python/commit/e70ab6fd45edfec5ca0c865e01876f0ea4f09cae))
+
+## [0.5.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-memorystore-v0.5.2...google-cloud-memorystore-v0.5.3) (2026-07-16)
+
+
+### Features
+
+* update googleapis and regenerate ([#17725](https://github.com/googleapis/google-cloud-python/issues/17725)) ([35e16da](https://github.com/googleapis/google-cloud-python/commit/35e16daf25480d66e9fc3443fe485ae2b0241ae3))
+
+## [0.5.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-memorystore-v0.5.1...google-cloud-memorystore-v0.5.2) (2026-07-13)
+
+
+### Features
+
+* update googleapis and regenerate ([#17678](https://github.com/googleapis/google-cloud-python/issues/17678)) ([670917c](https://github.com/googleapis/google-cloud-python/commit/670917c9cff5b93983bb75790170716e917b72bb))
+
+## [0.5.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-memorystore-v0.5.0...google-cloud-memorystore-v0.5.1) (2026-06-22)
+
+
+### Features
+
+* regenerate google-cloud-[k-n] packages ([#17074](https://github.com/googleapis/google-cloud-python/issues/17074)) ([ec54f78](https://github.com/googleapis/google-cloud-python/commit/ec54f78e37bb3b48e0794d544784b99fa13d6f85))
+
 ## [0.5.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-memorystore-v0.4.0...google-cloud-memorystore-v0.5.0) (2026-05-06)
 
 

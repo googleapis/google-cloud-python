@@ -3,18 +3,40 @@
 {% block content %}
 
 import abc
+{% if service.any_extended_operations_methods %}
+from collections.abc import Mapping
+import copy
+import os
+{% endif %}
 from typing import {% if service.any_extended_operations_methods %}Any, {% endif %}Awaitable, Callable, Dict, Optional, Sequence, Union
 
 {% set package_path = api.naming.module_namespace|join('.') + "." + api.naming.versioned_module_name %}
 from {{package_path}} import gapic_version as package_version
+from {{package_path}}._compat import (
+    ASYNC_WRAP_METHOD_SUPPORTS_KIND as _ASYNC_WRAP_METHOD_SUPPORTS_KIND,
+    {% if service.any_extended_operations_methods %}
+    DEFAULT_UNIVERSE as _DEFAULT_UNIVERSE,
+    {% endif %}
+    SUPPORTS_DEFAULT_HOST as _SUPPORTS_DEFAULT_HOST,
+    WRAP_METHOD_SUPPORTS_TRACING as _WRAP_METHOD_SUPPORTS_TRACING,
+    {% if service.any_extended_operations_methods %}
+    get_universe_domain as _get_universe_domain,
+    {% endif %}
+)
+_ASYNC_WRAP_METHOD_SUPPORTS_TRACING = _WRAP_METHOD_SUPPORTS_TRACING
+_WRAP_METHOD_SUPPORTS_KIND = _WRAP_METHOD_SUPPORTS_TRACING
 
 import google.auth  # type: ignore
 import google.api_core
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as core_exceptions
 from google.api_core import gapic_v1
 from google.api_core import retry as retries
 {% if service.has_lro %}
 from google.api_core import operations_v1
+{% endif %}
+{% if service.has_resumable_upload_methods %}
+from google.api_core import resumable_transfer
 {% endif %}
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.oauth2 import service_account # type: ignore
@@ -51,9 +73,81 @@ from {{ (api.naming.module_namespace + (api.naming.versioned_module_name,) + ser
 {% endfilter %}
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(gapic_version=package_version.__version__)
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+{% if service.any_extended_operations_methods %}
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+
+def _inherit_universe_in_client_options(
+    parent_universe: str,
+    client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None = None,
+    *,
+    parent_api_endpoint: str | None = None,
+    clear_credentials: bool = False,
+) -> client_options_lib.ClientOptions | None:
+    """Inherit ``parent_universe`` onto child ``client_options`` when unset.
+
+    Args:
+        parent_universe (str): Resolved universe domain of the parent client.
+        client_options:
+            Optional child ``ClientOptions`` instance or mapping. If ``None``,
+            a new ``ClientOptions`` is created only when propagation is required.
+        parent_api_endpoint (str | None): Optional parent ``api_endpoint``
+            override inherited when both ``api_endpoint`` and ``universe_domain``
+            are unset on ``client_options``. If ``None``, no endpoint is inherited.
+        clear_credentials (bool): Whether to clear ``credentials_file`` and
+            ``api_key`` on the returned copy to avoid duplicate-credential errors.
+
+    Returns:
+        google.api_core.client_options.ClientOptions | None: Updated
+        ``ClientOptions`` copy (never mutating caller inputs), or ``None``
+        when ``client_options`` is ``None`` and default resolution already
+        matches the parent.
+
+    Raises:
+        TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
+            ``Mapping``, or ``None``.
+    """
+    env_universe = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
+    should_propagate = parent_universe != _DEFAULT_UNIVERSE or (
+        env_universe is not None and env_universe.strip() != parent_universe
+    )
+    has_parent_endpoint = bool(parent_api_endpoint)
+    if client_options is None:
+        if should_propagate or has_parent_endpoint:
+            return client_options_lib.ClientOptions(
+                api_endpoint=parent_api_endpoint if has_parent_endpoint else None,
+                universe_domain=parent_universe if should_propagate else None,
+            )
+        return None
+    if isinstance(client_options, Mapping):
+        opts = client_options_lib.from_dict(client_options)
+    elif isinstance(client_options, client_options_lib.ClientOptions):
+        opts = copy.copy(client_options)
+    else:
+        raise TypeError(
+            "client_options must be a ClientOptions instance, Mapping, or None; "
+            f"got {type(client_options).__name__}"
+        )
+    opts_universe = getattr(opts, "universe_domain", None)
+    needs_universe = opts_universe is None and should_propagate
+    needs_endpoint = (
+        has_parent_endpoint
+        and not opts.api_endpoint
+        and opts_universe is None
+    )
+    needs_cred_clear = clear_credentials and bool(
+        getattr(opts, "credentials_file", None)
+        or getattr(opts, "api_key", None)
+    )
+    if needs_universe:
+        opts.universe_domain = parent_universe
+    if needs_endpoint:
+        opts.api_endpoint = parent_api_endpoint
+    if needs_cred_clear:
+        opts.credentials_file = None
+        opts.api_key = None
+    return opts
+{% endif %}
 
 
 class {{ service.name }}Transport(abc.ABC):
@@ -66,6 +160,9 @@ class {{ service.name }}Transport(abc.ABC):
     )
 
     DEFAULT_HOST: str = '{% if service.host %}{{ service.host }}{% endif %}'
+    {% if service.any_extended_operations_methods %}
+    _extended_operations_client_options: client_options_lib.ClientOptions | None = None
+    {% endif %}
 
     def __init__(
             self, *,
@@ -77,6 +174,7 @@ class {{ service.name }}Transport(abc.ABC):
             client_info: gapic_v1.client_info.ClientInfo = DEFAULT_CLIENT_INFO,
             always_use_jwt_access: Optional[bool] = False,
             api_audience: Optional[str] = None,
+            client_options: Optional[Union[client_options_lib.ClientOptions, dict]] = None,
             **kwargs,
             ) -> None:
         """Instantiate the transport.
@@ -107,6 +205,9 @@ class {{ service.name }}Transport(abc.ABC):
                 to the service that will be set when using certain 3rd party
                 authentication flows. Audience is typically a resource identifier.
                 If not set, the host value will be used as a default.
+            client_options (Optional[Union[google.api_core.client_options.ClientOptions, dict]]):
+                Custom options for the client, containing options such as
+                custom OpenTelemetry tracer providers.
         """
         {% if service.any_extended_operations_methods %}
         self._extended_operations_services: Dict[str, Any] = {}
@@ -116,6 +217,8 @@ class {{ service.name }}Transport(abc.ABC):
         self._scopes = scopes
         if not hasattr(self, "_ignore_credentials"):
             self._ignore_credentials: bool = False
+        if not hasattr(self, "_user_provided_channel"):
+            self._user_provided_channel: bool = False
 
         # If no credentials are provided, then determine the appropriate
         # defaults.
@@ -141,23 +244,143 @@ class {{ service.name }}Transport(abc.ABC):
 
         # Save the credentials.
         self._credentials = credentials
+        {% if service.has_resumable_upload_methods %}
+        self._client_info = client_info
+        {% endif %}
 
         # Save the hostname. Default to port 443 (HTTPS) if none is specified.
         if ':' not in host:
             host += ':443'
         self._host = host
 
+        self._client_options = client_options
+        # If a pre-constructed gRPC channel was provided to the subclass before
+        # super().__init__, self._host is not used to create the channel and
+        # cannot be trusted as the default span endpoint.
+        self._default_host: Optional[str] = (
+            None if self._user_provided_channel else self._host
+        )
+        {% if service.any_extended_operations_methods %}
+        self._extended_operations_client_options = None
+        env_universe = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
+        if isinstance(client_options, Mapping):
+            client_universe = client_options.get("universe_domain")
+        else:
+            client_universe = getattr(client_options, "universe_domain", None)
+        if client_universe is not None or env_universe is None or env_universe.strip():
+            extended_ops_universe = _get_universe_domain(
+                client_universe,
+                env_universe,
+                default_universe=_DEFAULT_UNIVERSE,
+            )
+            default_hosts = (
+                self.DEFAULT_HOST,
+                f"{self.DEFAULT_HOST}:443",
+                f"https://{self.DEFAULT_HOST}",
+                f"https://{self.DEFAULT_HOST}:443",
+            )
+            fallback_endpoint = None
+            if self._default_host and self._default_host not in default_hosts:
+                fallback_endpoint = self._default_host
+            self._configure_extended_operations_client_options(
+                extended_ops_universe,
+                client_options,
+                fallback_endpoint=fallback_endpoint,
+            )
+        {% endif %}
         self._wrapped_methods: Dict[Callable, Callable] = {}
 
     @property
     def host(self):
         return self._host
 
+    def _wrap_method(self, func, *args, **kwargs):
+        """Wrap an RPC method with common client-level features.
+
+        Applies retry, timeout, metadata, and tracing wrappers to the
+        underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method.wrap_method(func, *args, **kwargs)
+
+    def _wrap_async_method(self, func, *args, **kwargs):
+        """Wrap an async RPC method with common client-level features.
+
+        Applies asynchronous retry, timeout, metadata, and tracing wrappers
+        to the underlying RPC method callable. If the runtime `google-api-core`
+        version supports tracing, transport attributes (`client_options` and
+        `kind`) are injected. Otherwise, tracing-specific arguments are
+        stripped for backward compatibility with older `google-api-core`
+        versions.
+        """
+        if _ASYNC_WRAP_METHOD_SUPPORTS_TRACING:
+            kwargs["client_options"] = self._client_options
+            if _SUPPORTS_DEFAULT_HOST:
+                kwargs["default_host"] = self._default_host
+            try:
+                kind = self.kind
+            except NotImplementedError:
+                kind = None
+            if kind:
+                kwargs["kind"] = kind
+            return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+        # Fallback for older runtime versions of google-api-core:
+        # - Era 1 (< 2.29.0): Neither tracing args nor `kind` are supported.
+        # - Era 2 (>= 2.29.0, < 2.36.0): `kind` is supported (prevents REST from
+        #   falling back to gRPC wrapping), but tracing args are not.
+        # (These fallbacks can be removed once google-api-core < 2.36.0 is no longer supported.)
+        for k in ["client_options", "method_name", "is_streaming", "default_host"]:
+            kwargs.pop(k, None)
+
+        try:
+            kind = self.kind
+        except NotImplementedError:
+            kind = None
+
+        if _ASYNC_WRAP_METHOD_SUPPORTS_KIND and kind:
+            kwargs["kind"] = kind
+        else:
+            kwargs.pop("kind", None)
+
+        return gapic_v1.method_async.wrap_method(func, *args, **kwargs)
+
     def _prep_wrapped_messages(self, client_info):
-        # Precompute the wrapped methods.
+        """Precompute and cache wrapped methods for RPC dispatch."""
         self._wrapped_methods = {
             {% for method in service.methods.values() %}
-            self.{{ method.transport_safe_name|snake_case }}: gapic_v1.method.wrap_method(
+            self.{{ method.transport_safe_name|snake_case }}: self._wrap_method(
                 self.{{ method.transport_safe_name|snake_case }},
                 {% if method.retry %}
                 default_retry=retries.Retry(
@@ -180,13 +403,18 @@ class {{ service.name }}Transport(abc.ABC):
                 {% endif %}
                 default_timeout={{ method.timeout }},
                 client_info=client_info,
+                method_name="{{ '.'.join(method.meta.address.package) }}.{{ service.name }}/{{ method.name }}",
+                {% if method.client_streaming or method.server_streaming %}
+                is_streaming=True,
+                {% endif %}
             ),
             {% endfor %}{# method in service.methods.values() #}
             {% for method_name in api.mixin_api_methods.keys() %}
-            self.{{ method_name|snake_case }}: gapic_v1.method.wrap_method(
+            self.{{ method_name|snake_case }}: self._wrap_method(
                 self.{{ method_name|snake_case }},
                 default_timeout=None,
                 client_info=client_info,
+                method_name="{{ api.mixin_api_signatures[method_name].rpc_name }}",
             ),
             {% endfor %} {# method_name in api.mixin_api_methods.keys() #}
         }
@@ -212,10 +440,18 @@ class {{ service.name }}Transport(abc.ABC):
     @property
     def {{ method.transport_safe_name|snake_case }}(self) -> Callable[
             [{{ method.input.ident }}],
+            {% if method.is_resumable_upload %}
+            Union[
+                {{ method.client_output.ident }},
+                {{ method.client_output_async.ident }},
+                Awaitable[{{ method.client_output_async.ident }}]
+            ]]:
+            {% else %}
             Union[
                 {{ method.output.ident }},
                 Awaitable[{{ method.output.ident }}]
             ]]:
+            {% endif %}
         raise NotImplementedError()
     {% endfor %}
 
@@ -374,6 +610,37 @@ class {{ service.name }}Transport(abc.ABC):
     def kind(self) -> str:
         raise NotImplementedError()
 
+    {% if service.any_extended_operations_methods %}
+    def _configure_extended_operations_client_options(
+        self,
+        universe_domain: str,
+        client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None = None,
+        *,
+        fallback_endpoint: str | None = None,
+    ) -> None:
+        """Configure ``ClientOptions`` forwarded to extended operations sub-clients.
+
+        Preserves ``fallback_endpoint`` (such as a custom transport ``host``) when
+        ``client_options`` does not set ``api_endpoint``, without mutating caller inputs.
+        """
+        opts = _inherit_universe_in_client_options(
+            universe_domain,
+            client_options,
+            clear_credentials=self._credentials is not None,
+        )
+        if fallback_endpoint:
+            if opts is None:
+                opts = client_options_lib.ClientOptions(
+                    api_endpoint=fallback_endpoint
+                )
+            elif not opts.api_endpoint:
+                if opts is client_options:
+                    opts = copy.copy(opts)
+                opts.api_endpoint = fallback_endpoint
+        self._extended_operations_client_options = opts
+        self._extended_operations_services.clear()
+    {% endif %}
+
     {% for operations_service in api.get_extended_operations_services(service)|sort(attribute="name") %}
     @property
     def {{ operations_service.client_name|snake_case|make_private }}(self) -> {{ operations_service.name|snake_case }}.{{ operations_service.client_name }}:
@@ -382,6 +649,7 @@ class {{ service.name }}Transport(abc.ABC):
             ex_op_service = {{ operations_service.name|snake_case }}.{{ operations_service.client_name }}(
                 credentials=self._credentials,
                 transport=self.kind,
+                client_options=self._extended_operations_client_options,
             )
             self._extended_operations_services["{{ operations_service.name|snake_case }}"] = ex_op_service
 

@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -67,6 +68,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -107,208 +120,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert PrivateCatalogClient._get_default_mtls_endpoint(None) is None
-    assert (
-        PrivateCatalogClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        PrivateCatalogClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        PrivateCatalogClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        PrivateCatalogClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        PrivateCatalogClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    )
-    assert (
-        PrivateCatalogClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert PrivateCatalogClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert PrivateCatalogClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert PrivateCatalogClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                PrivateCatalogClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert PrivateCatalogClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert PrivateCatalogClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert PrivateCatalogClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert PrivateCatalogClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            PrivateCatalogClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert PrivateCatalogClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert PrivateCatalogClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert PrivateCatalogClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert PrivateCatalogClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert PrivateCatalogClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert PrivateCatalogClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert PrivateCatalogClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert PrivateCatalogClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert PrivateCatalogClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert PrivateCatalogClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                PrivateCatalogClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert PrivateCatalogClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert PrivateCatalogClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -342,97 +166,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    PrivateCatalogClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(PrivateCatalogClient),
-)
-@mock.patch.object(
-    PrivateCatalogAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(PrivateCatalogAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = PrivateCatalogClient._DEFAULT_UNIVERSE
-    default_endpoint = PrivateCatalogClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = PrivateCatalogClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        PrivateCatalogClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        PrivateCatalogClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == PrivateCatalogClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        PrivateCatalogClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        PrivateCatalogClient._get_api_endpoint(None, None, default_universe, "always")
-        == PrivateCatalogClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        PrivateCatalogClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == PrivateCatalogClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        PrivateCatalogClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        PrivateCatalogClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        PrivateCatalogClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        PrivateCatalogClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        PrivateCatalogClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        PrivateCatalogClient._get_universe_domain(None, None)
-        == PrivateCatalogClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        PrivateCatalogClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -936,11 +669,19 @@ def test_private_catalog_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -983,11 +724,19 @@ def test_private_catalog_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1310,8 +1059,8 @@ def test_private_catalog_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        private_catalog.SearchCatalogsRequest,
-        dict,
+        private_catalog.SearchCatalogsRequest(),
+        {},
     ],
 )
 def test_search_catalogs(request_type, transport: str = "grpc"):
@@ -1322,7 +1071,7 @@ def test_search_catalogs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_catalogs), "__call__") as call:
@@ -1368,11 +1117,12 @@ def test_search_catalogs_non_empty_request_with_auto_populated_field():
         client.search_catalogs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == private_catalog.SearchCatalogsRequest(
+        request_msg = private_catalog.SearchCatalogsRequest(
             resource="resource_value",
             query="query_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_catalogs_use_cached_wrapped_rpc():
@@ -1453,9 +1203,14 @@ async def test_search_catalogs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_search_catalogs_async(
-    transport: str = "grpc_asyncio", request_type=private_catalog.SearchCatalogsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        private_catalog.SearchCatalogsRequest(),
+        {},
+    ],
+)
+async def test_search_catalogs_async(request_type, transport: str = "grpc_asyncio"):
     client = PrivateCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1463,7 +1218,7 @@ async def test_search_catalogs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_catalogs), "__call__") as call:
@@ -1484,11 +1239,6 @@ async def test_search_catalogs_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchCatalogsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_search_catalogs_async_from_dict():
-    await test_search_catalogs_async(request_type=dict)
 
 
 def test_search_catalogs_field_headers():
@@ -1601,6 +1351,9 @@ def test_search_catalogs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, private_catalog.Catalog) for i in results)
@@ -1689,6 +1442,8 @@ async def test_search_catalogs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1745,8 +1500,8 @@ async def test_search_catalogs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        private_catalog.SearchProductsRequest,
-        dict,
+        private_catalog.SearchProductsRequest(),
+        {},
     ],
 )
 def test_search_products(request_type, transport: str = "grpc"):
@@ -1757,7 +1512,7 @@ def test_search_products(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_products), "__call__") as call:
@@ -1803,11 +1558,12 @@ def test_search_products_non_empty_request_with_auto_populated_field():
         client.search_products(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == private_catalog.SearchProductsRequest(
+        request_msg = private_catalog.SearchProductsRequest(
             resource="resource_value",
             query="query_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_products_use_cached_wrapped_rpc():
@@ -1888,9 +1644,14 @@ async def test_search_products_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_search_products_async(
-    transport: str = "grpc_asyncio", request_type=private_catalog.SearchProductsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        private_catalog.SearchProductsRequest(),
+        {},
+    ],
+)
+async def test_search_products_async(request_type, transport: str = "grpc_asyncio"):
     client = PrivateCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1898,7 +1659,7 @@ async def test_search_products_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_products), "__call__") as call:
@@ -1919,11 +1680,6 @@ async def test_search_products_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchProductsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_search_products_async_from_dict():
-    await test_search_products_async(request_type=dict)
 
 
 def test_search_products_field_headers():
@@ -2036,6 +1792,9 @@ def test_search_products_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, private_catalog.Product) for i in results)
@@ -2124,6 +1883,8 @@ async def test_search_products_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2180,8 +1941,8 @@ async def test_search_products_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        private_catalog.SearchVersionsRequest,
-        dict,
+        private_catalog.SearchVersionsRequest(),
+        {},
     ],
 )
 def test_search_versions(request_type, transport: str = "grpc"):
@@ -2192,7 +1953,7 @@ def test_search_versions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_versions), "__call__") as call:
@@ -2238,11 +1999,12 @@ def test_search_versions_non_empty_request_with_auto_populated_field():
         client.search_versions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == private_catalog.SearchVersionsRequest(
+        request_msg = private_catalog.SearchVersionsRequest(
             resource="resource_value",
             query="query_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_versions_use_cached_wrapped_rpc():
@@ -2323,9 +2085,14 @@ async def test_search_versions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_search_versions_async(
-    transport: str = "grpc_asyncio", request_type=private_catalog.SearchVersionsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        private_catalog.SearchVersionsRequest(),
+        {},
+    ],
+)
+async def test_search_versions_async(request_type, transport: str = "grpc_asyncio"):
     client = PrivateCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2333,7 +2100,7 @@ async def test_search_versions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_versions), "__call__") as call:
@@ -2354,11 +2121,6 @@ async def test_search_versions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchVersionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_search_versions_async_from_dict():
-    await test_search_versions_async(request_type=dict)
 
 
 def test_search_versions_field_headers():
@@ -2471,6 +2233,9 @@ def test_search_versions_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, private_catalog.Version) for i in results)
@@ -2559,6 +2324,8 @@ async def test_search_versions_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2663,27 +2430,28 @@ def test_search_catalogs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_catalogs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSearchCatalogs,
+        "_BaseSearchCatalogs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_catalogs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
             "query",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -2729,24 +2497,6 @@ def test_search_catalogs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_search_catalogs_rest_unset_required_fields():
-    transport = transports.PrivateCatalogRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.search_catalogs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "query",
-            )
-        )
-        & set(("resource",))
-    )
 
 
 def test_search_catalogs_rest_pager(transport: str = "rest"):
@@ -2802,6 +2552,9 @@ def test_search_catalogs_rest_pager(transport: str = "rest"):
         sample_request = {"resource": "projects/sample1"}
 
         pager = client.search_catalogs(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -2863,27 +2616,28 @@ def test_search_products_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_products._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSearchProducts,
+        "_BaseSearchProducts__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_products._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
             "query",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -2929,24 +2683,6 @@ def test_search_products_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_search_products_rest_unset_required_fields():
-    transport = transports.PrivateCatalogRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.search_products._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "query",
-            )
-        )
-        & set(("resource",))
-    )
 
 
 def test_search_products_rest_pager(transport: str = "rest"):
@@ -3002,6 +2738,9 @@ def test_search_products_rest_pager(transport: str = "rest"):
         sample_request = {"resource": "projects/sample1"}
 
         pager = client.search_products(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -3065,9 +2804,14 @@ def test_search_versions_rest_required_fields(
     # verify fields with default values are dropped
     assert "query" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_versions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSearchVersions,
+        "_BaseSearchVersions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -3077,18 +2821,14 @@ def test_search_versions_rest_required_fields(
     jsonified_request["resource"] = "resource_value"
     jsonified_request["query"] = "query_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_versions._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
             "query",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -3144,29 +2884,6 @@ def test_search_versions_rest_required_fields(
             assert sorted(expected_params) == sorted(actual_params)
 
 
-def test_search_versions_rest_unset_required_fields():
-    transport = transports.PrivateCatalogRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.search_versions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "query",
-            )
-        )
-        & set(
-            (
-                "resource",
-                "query",
-            )
-        )
-    )
-
-
 def test_search_versions_rest_pager(transport: str = "rest"):
     client = PrivateCatalogClient(
         credentials=ga_credentials.AnonymousCredentials(),
@@ -3220,6 +2937,9 @@ def test_search_versions_rest_pager(transport: str = "rest"):
         sample_request = {"resource": "projects/sample1"}
 
         pager = client.search_versions(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -3353,7 +3073,6 @@ def test_search_catalogs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = private_catalog.SearchCatalogsRequest()
-
         assert args[0] == request_msg
 
 
@@ -3374,7 +3093,6 @@ def test_search_products_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = private_catalog.SearchProductsRequest()
-
         assert args[0] == request_msg
 
 
@@ -3395,7 +3113,6 @@ def test_search_versions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = private_catalog.SearchVersionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -3436,7 +3153,6 @@ async def test_search_catalogs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = private_catalog.SearchCatalogsRequest()
-
         assert args[0] == request_msg
 
 
@@ -3463,7 +3179,6 @@ async def test_search_products_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = private_catalog.SearchProductsRequest()
-
         assert args[0] == request_msg
 
 
@@ -3490,7 +3205,6 @@ async def test_search_versions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = private_catalog.SearchVersionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -3932,7 +3646,6 @@ def test_search_catalogs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = private_catalog.SearchCatalogsRequest()
-
         assert args[0] == request_msg
 
 
@@ -3952,7 +3665,6 @@ def test_search_products_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = private_catalog.SearchProductsRequest()
-
         assert args[0] == request_msg
 
 
@@ -3972,7 +3684,6 @@ def test_search_versions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = private_catalog.SearchVersionsRequest()
-
         assert args[0] == request_msg
 
 

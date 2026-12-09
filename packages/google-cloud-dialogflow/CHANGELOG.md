@@ -4,6 +4,56 @@
 
 [1]: https://pypi.org/project/google-cloud-dialogflow/#history
 
+## [2.54.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dialogflow-v2.53.0...google-cloud-dialogflow-v2.54.0) (2026-10-22)
+
+
+### Features
+
+* update API sources and regenerate ([#18797](https://github.com/googleapis/google-cloud-python/issues/18797)) ([be4d954](https://github.com/googleapis/google-cloud-python/commit/be4d954baf9a27cad04637183047b156afa4784a))
+
+## [2.53.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dialogflow-v2.52.0...google-cloud-dialogflow-v2.53.0) (2026-10-08)
+
+
+### Features
+
+* update API sources and regenerate ([#18593](https://github.com/googleapis/google-cloud-python/issues/18593)) ([d0505e8](https://github.com/googleapis/google-cloud-python/commit/d0505e8bc7615f2c649d3e25ebc7e3ccca45f22b))
+
+## [2.52.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dialogflow-v2.51.0...google-cloud-dialogflow-v2.52.0) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+* update API sources and regenerate ([#18513](https://github.com/googleapis/google-cloud-python/issues/18513)) ([7d7adca](https://github.com/googleapis/google-cloud-python/commit/7d7adcaee688603077ea53abec678130045c20ed))
+
+## [2.51.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dialogflow-v2.50.0...google-cloud-dialogflow-v2.51.0) (2026-07-16)
+
+
+### Features
+
+* update googleapis and regenerate ([#17725](https://github.com/googleapis/google-cloud-python/issues/17725)) ([35e16da](https://github.com/googleapis/google-cloud-python/commit/35e16daf25480d66e9fc3443fe485ae2b0241ae3))
+
+## [2.50.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dialogflow-v2.49.0...google-cloud-dialogflow-v2.50.0) (2026-07-07)
+
+
+### Features
+
+* update googleapis and regenerate ([#17635](https://github.com/googleapis/google-cloud-python/issues/17635)) ([9638879](https://github.com/googleapis/google-cloud-python/commit/96388796440b226440f885c04ce565782b1d9190))
+
+## [2.49.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dialogflow-v2.48.0...google-cloud-dialogflow-v2.49.0) (2026-06-25)
+
+
+### Features
+
+* update googleapis and regenerate ([#17554](https://github.com/googleapis/google-cloud-python/issues/17554)) ([03d0574](https://github.com/googleapis/google-cloud-python/commit/03d0574da8485e918f16e90666928f5c7b7f1c92))
+
+## [2.48.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dialogflow-v2.47.0...google-cloud-dialogflow-v2.48.0) (2026-06-02)
+
+
+### Features
+
+* regenerate google-cloud-dialogflow (#17129) ([b6bb63ea353c3828548ab89d742d4b991b98ca9b](https://github.com/googleapis/google-cloud-python/commit/b6bb63ea353c3828548ab89d742d4b991b98ca9b))
+
 ## [2.47.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-dialogflow-v2.46.0...google-cloud-dialogflow-v2.47.0) (2026-03-26)
 
 

@@ -17,16 +17,17 @@
 
 """Context manager for Cloud Spanner batched writes."""
 
-import functools
 import time
 from typing import List, Optional
 
 from google.api_core.exceptions import InternalServerError
+from google.cloud._helpers import _datetime_to_pb_timestamp
 
 from google.cloud.spanner_v1._helpers import (
-    AtomicCounter,
-    _check_rst_stream_error,
+    _is_retryable_internal_error,
+    _make_list_value_pb,
     _make_list_value_pbs,
+    _make_value_pb,
     _merge_client_context,
     _merge_request_options,
     _merge_Transaction_Options,
@@ -55,8 +56,7 @@ class _BatchBase(_SessionWrapper):
     """Accumulate mutations for transmission during :meth:`commit`.
 
     :type session: :class:`~google.cloud.spanner_v1.session.Session`
-    :param session: the session used to perform the commit
-    """
+    :param session: the session used to perform the commit"""
 
     def __init__(self, session, client_context=None):
         super(_BatchBase, self).__init__(session)
@@ -66,16 +66,6 @@ class _BatchBase(_SessionWrapper):
         "Timestamp at which the batch was successfully committed."
         self.commit_stats: Optional[CommitResponse.CommitStats] = None
         self._client_context = _validate_client_context(client_context)
-
-    @property
-    def _resource_info(self):
-        """Resource information for metrics labels."""
-        database = self._session._database
-        return {
-            "project": database._instance._client.project,
-            "instance": database._instance.instance_id,
-            "database": database.database_id,
-        }
 
     def insert(self, table, columns, values):
         """Insert one or more new table rows.
@@ -141,6 +131,45 @@ class _BatchBase(_SessionWrapper):
         :param keyset: Keys/ranges identifying rows to delete."""
         delete = Mutation.Delete(table=table, key_set=keyset._to_pb())
         self._mutations.append(Mutation(delete=delete))
+
+    def send(self, queue, key, payload=None, deliver_time=None):
+        """Send a message to a Cloud Spanner queue.
+
+        :type queue: str
+        :param queue: Name of the queue to which the message will be sent.
+
+        :type key: list
+        :param key: The primary key of the message to be sent.
+
+        :type payload: object
+        :param payload: (Optional) The payload of the message.
+
+        :type deliver_time: :class:`datetime.datetime`
+        :param deliver_time: (Optional) The time at which Spanner will begin attempting to deliver the message."""
+        send_kwargs = {"queue": queue, "key": _make_list_value_pb(key)}
+        if payload is not None:
+            send_kwargs["payload"] = _make_value_pb(payload)
+        if deliver_time is not None:
+            send_kwargs["deliver_time"] = _datetime_to_pb_timestamp(deliver_time)
+        send = Mutation.Send(**send_kwargs)
+        self._mutations.append(Mutation(send=send))
+
+    def ack(self, queue, key, ignore_not_found=None):
+        """Acknowledge a message in a Cloud Spanner queue.
+
+        :type queue: str
+        :param queue: Name of the queue where the message to be acked is stored.
+
+        :type key: list
+        :param key: The primary key of the message to be acked.
+
+        :type ignore_not_found: bool
+        :param ignore_not_found: (Optional) Whether to ignore if the message does not exist."""
+        ack_kwargs = {"queue": queue, "key": _make_list_value_pb(key)}
+        if ignore_not_found is not None:
+            ack_kwargs["ignore_not_found"] = ignore_not_found
+        ack = Mutation.Ack(**ack_kwargs)
+        self._mutations.append(Mutation(ack=ack))
 
 
 class Batch(_BatchBase):
@@ -253,11 +282,8 @@ class Batch(_BatchBase):
                 call_metadata, error_augmenter = database.with_error_augmentation(
                     getattr(database, "_next_nth_request", 0), 1, metadata, span
                 )
-                commit_method = functools.partial(
-                    api.commit, request=commit_request, metadata=call_metadata
-                )
                 with error_augmenter:
-                    return commit_method()
+                    return api.commit(request=commit_request, metadata=call_metadata)
 
             response = _retry_on_aborted_exception(
                 wrapped_method,
@@ -311,16 +337,6 @@ class MutationGroups(_SessionWrapper):
         self.committed: bool = False
         self._client_context = _validate_client_context(client_context)
 
-    @property
-    def _resource_info(self):
-        """Resource information for metrics labels."""
-        database = self._session._database
-        return {
-            "project": database._instance._client.project,
-            "instance": database._instance.instance_id,
-            "database": database.database_id,
-        }
-
     def group(self):
         """Returns a new `MutationGroup` to which mutations can be added."""
         mutation_group = BatchWriteRequest.MutationGroup()
@@ -373,28 +389,28 @@ class MutationGroups(_SessionWrapper):
             ) as span,
             MetricsCapture(self._resource_info),
         ):
-            attempt = AtomicCounter(0)
+            attempt = 0
             nth_request = getattr(database, "_next_nth_request", 0)
 
             def wrapped_method():
+                nonlocal attempt
+                attempt += 1
                 batch_write_request = BatchWriteRequest(
                     session=session.name,
                     mutation_groups=mutation_groups,
                     request_options=request_options,
                     exclude_txn_from_change_streams=exclude_txn_from_change_streams,
                 )
-                batch_write_method = functools.partial(
-                    api.batch_write,
+                return api.batch_write(
                     request=batch_write_request,
                     metadata=database.metadata_with_request_id(
-                        nth_request, attempt.increment(), metadata, span
+                        nth_request, attempt, metadata, span
                     ),
                 )
-                return batch_write_method()
 
             response = _retry(
                 wrapped_method,
-                allowed_exceptions={InternalServerError: _check_rst_stream_error},
+                allowed_exceptions={InternalServerError: _is_retryable_internal_error},
             )
         self.committed = True
         return response

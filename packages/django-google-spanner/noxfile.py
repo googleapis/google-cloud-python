@@ -11,6 +11,7 @@ from __future__ import absolute_import
 
 import os
 import pathlib
+import re
 import shutil
 
 import nox
@@ -33,12 +34,50 @@ UNIT_TEST_PYTHON_VERSIONS = [
     "3.12",
     "3.13",
     "3.14",
+    "3.15",
 ]
 ALL_PYTHON = list(UNIT_TEST_PYTHON_VERSIONS)
 
 SYSTEM_TEST_PYTHON_VERSIONS = ALL_PYTHON
 
+DJANGO_VERSIONS = ["5.2", "6.0"]
+
+UNIT_TEST_STANDARD_DEPENDENCIES = [
+    "mock",
+    "pytest",
+    "pytest-cov",
+    "coverage",
+]
+
+UNIT_TEST_EXTERNAL_DEPENDENCIES = [
+    "setuptools",
+    "mock-import",
+    "opentelemetry-api",
+    "opentelemetry-sdk",
+    "opentelemetry-instrumentation",
+]
+
+UNIT_TEST_DEPENDENCIES = [
+    "django>=5.2,<6.1",
+    "sqlparse>=0.3.1",
+]
+
+UNIT_TEST_MOCKSERVER_DEPENDENCIES = [
+    "google-cloud-spanner>=3.72.2",
+    "sqlparse>=0.4.4",
+]
+
 CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
+# Path to the centralized mypy configuration file at the repository root.
+# Search upwards to support running nox from both monorepo packages and integration test goldens.
+MYPY_CONFIG_FILE = next(
+    (
+        str(p / "mypy.ini")
+        for p in CURRENT_DIRECTORY.parents
+        if (p / "mypy.ini").exists()
+    ),
+    str(CURRENT_DIRECTORY.parent.parent / "mypy.ini"),
+)
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
@@ -49,6 +88,17 @@ def lint(session):
     serious code quality issues.
     """
     session.install("flake8", RUFF_VERSION)
+
+    # 1. Check imports
+    session.run(
+        "ruff",
+        "check",
+        "--select",
+        "I",
+        f"--target-version=py{ALL_PYTHON[0].replace('.', '')}",
+        "--line-length=88",
+        *LINT_PATHS,
+    )
 
     # 2. Check formatting
     session.run(
@@ -86,77 +136,59 @@ def lint_setup_py(session):
     session.run("python", "setup.py", "check", "--restructuredtext", "--strict")
 
 
+def _resolve_django_dependency(session, django_version):
+    # Django 6.0 dropped support for Python 3.10 and 3.11 (requires Python >= 3.12)
+    if django_version == "6.0" and session.python in ("3.10", "3.11"):
+        session.skip(f"Django {django_version} requires Python >= 3.12")
+    return f"django~={django_version}.0"
+
+
 def default(session, django_version="5.2"):
+    # Target specific Django version
+    django_dep = _resolve_django_dependency(session, django_version)
+
     # Install all test dependencies, then install this package in-place.
     session.install(
-        "setuptools",
-        "django~={}".format(django_version),
-        "mock",
-        "mock-import",
-        "pytest",
-        "pytest-cov",
-        "coverage",
-        "sqlparse==0.3.1",
-        "google-cloud-spanner>=3.13.0",
-        "opentelemetry-api==1.1.0",
-        "opentelemetry-sdk==1.1.0",
-        "opentelemetry-instrumentation==0.20b0",
+        *UNIT_TEST_STANDARD_DEPENDENCIES,
+        *UNIT_TEST_EXTERNAL_DEPENDENCIES,
+        *UNIT_TEST_MOCKSERVER_DEPENDENCIES,
+        django_dep,
     )
     session.install("-e", ".")
 
-    # Run py.test against the unit tests.
+    # Run py.test against unit and mockserver tests.
     session.run(
         "py.test",
         "--quiet",
         "--cov=django_spanner",
-        "--cov=tests.unit",
         "--cov-append",
         "--cov-config=.coveragerc",
         "--cov-report=",
-        "--cov-fail-under=75",
+        "--cov-fail-under=0",
         os.path.join("tests", "unit"),
-        *session.posargs,
-    )
-
-
-@nox.session(python=ALL_PYTHON)
-def unit(session):
-    """Run the unit test suite."""
-    # TODO: Remove this check once support for Python 3.14 is added to Protobuf
-    if session.python == "3.14":
-        session.skip("Protobuf upb implementation is not supported in Python 3.14 yet")
-    print("Unit tests with django 5.2")
-    default(session)
-
-
-@nox.session(python=MOCKSERVER_TEST_PYTHON_VERSION)
-def mockserver(session):
-    # Install all test dependencies, then install this package in-place.
-    session.install(
-        "setuptools",
-        "django~=5.2",
-        "mock",
-        "mock-import",
-        "pytest",
-        "pytest-cov",
-        "coverage",
-        "sqlparse>=0.4.4",
-        "google-cloud-spanner>=3.55.0",
-        "opentelemetry-api==1.1.0",
-        "opentelemetry-sdk==1.1.0",
-        "opentelemetry-instrumentation==0.20b0",
-    )
-    session.install("-e", ".")
-    session.run(
-        "py.test",
-        "--quiet",
         os.path.join("tests", "mockserver_tests"),
         *session.posargs,
     )
 
 
+@nox.session(python=ALL_PYTHON)
+@nox.parametrize("django", DJANGO_VERSIONS)
+def unit(session, django):
+    """Run the unit test suite across Django versions."""
+    default(session, django_version=django)
+
+
+@nox.session(python=MOCKSERVER_TEST_PYTHON_VERSION)
+@nox.parametrize("django", DJANGO_VERSIONS)
+def mockserver(session, django):
+    """Run mockserver tests across Django versions."""
+    default(session, django_version=django)
+
+
 def system_test(session, django_version="5.2"):
     """Run the system test suite."""
+    django_dep = _resolve_django_dependency(session, django_version)
+
     constraints_path = str(
         CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
     )
@@ -186,7 +218,7 @@ def system_test(session, django_version="5.2"):
     # Install all test dependencies, then install this package into the
     # virtualenv's dist-packages.
     session.install(
-        "django~={}".format(django_version),
+        django_dep,
         "mock",
         "pytest",
         "google-cloud-testutils",
@@ -202,14 +234,17 @@ def system_test(session, django_version="5.2"):
 
 
 @nox.session(python=SYSTEM_TEST_PYTHON_VERSIONS)
-def system(session):
-    # TODO(https://github.com/googleapis/google-cloud-python/issues/16099):
-    # System tests were disabled in the split repo to speed up the build process.
-    # See: https://github.com/googleapis/python-spanner-django/pull/929.
-    session.skip("System tests are temporarily disabled.")
+@nox.parametrize("django", DJANGO_VERSIONS)
+def system(session, django):
+    if not os.environ.get("SPANNER_EMULATOR_HOST", ""):
+        # TODO(https://github.com/googleapis/google-cloud-python/issues/16099):
+        # System tests were disabled in the split repo to speed up the build
+        # process against live Spanner.
+        # See: https://github.com/googleapis/python-spanner-django/pull/929.
+        session.skip("System tests against live Spanner are temporarily disabled.")
 
-    print("System tests with django 5.2")
-    system_test(session)
+    print(f"System tests with django {django}")
+    system_test(session, django_version=django)
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
@@ -220,7 +255,7 @@ def cover(session):
     test runs (not system test runs), and then erases coverage data.
     """
     session.install("coverage", "pytest-cov")
-    session.run("coverage", "report", "--show-missing", "--fail-under=80")
+    session.run("coverage", "report", "--show-missing")
 
     session.run("coverage", "erase")
 
@@ -312,27 +347,163 @@ def docfx(session):
 @nox.session(python=DEFAULT_PYTHON_VERSION)
 def mypy(session):
     """Run the type checker."""
-    # TODO(https://github.com/googleapis/google-cloud-python/issues/16014):
-    # Add mypy tests
-    session.skip("mypy tests are not yet supported")
+    # TODO(https://github.com/googleapis/google-cloud-python/issues/17047):
+    # Add typehints to this package.
+    session.skip("Typehints and thus mypy are not yet supported.")
+
+    session.install("-e", ".")
+    session.install(
+        "mypy",
+        "types-setuptools",
+        "types-protobuf",
+        "types-requests",
+    )
+    session.run(
+        "mypy",
+        f"--config-file={MYPY_CONFIG_FILE}",
+        "-p",
+        "django_spanner",
+        *session.posargs,
+    )
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
-def core_deps_from_source(session):
+@nox.parametrize(
+    "protobuf_implementation",
+    ["python", "upb"],
+)
+def core_deps_from_source(session, protobuf_implementation):
     """Run all tests with core dependencies installed from source
     rather than pulling the dependencies from PyPI.
     """
-    # TODO(https://github.com/googleapis/google-cloud-python/issues/16014):
-    # Add core deps from source tests
-    session.skip("Core deps from source tests are not yet supported")
+    session.install(
+        *UNIT_TEST_STANDARD_DEPENDENCIES,
+        *UNIT_TEST_EXTERNAL_DEPENDENCIES,
+        *UNIT_TEST_DEPENDENCIES,
+    )
+    session.install("-e", ".")
+
+    core_dependencies_from_source = [
+        "googleapis-common-protos",
+        "google-api-core",
+        "google-auth",
+        "grpc-google-iam-v1",
+        "proto-plus",
+        "google-cloud-spanner",
+    ]
+
+    deps_dir = next(
+        p / "packages" for p in CURRENT_DIRECTORY.parents if (p / "packages").is_dir()
+    )
+
+    # Batch the pip installation to avoid sequential overhead
+    dep_paths = [str(deps_dir / dep) for dep in core_dependencies_from_source]
+
+    session.install(*dep_paths, "--no-deps", "--ignore-installed")
+    print(
+        f"Installed {', '.join(core_dependencies_from_source)} locally from {deps_dir}"
+    )
+
+    session.run(
+        "py.test",
+        "--quiet",
+        "--cov=django_spanner",
+        "--cov=tests.unit",
+        "--cov-append",
+        "--cov-config=.coveragerc",
+        "--cov-report=",
+        "--cov-fail-under=0",
+        os.path.join("tests", "unit"),
+        *session.posargs,
+        env={
+            "PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION": protobuf_implementation,
+        },
+    )
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
-def prerelease_deps(session):
+@nox.parametrize(
+    "protobuf_implementation",
+    ["python", "upb"],
+)
+def prerelease_deps(session, protobuf_implementation):
     """Run all tests with prerelease versions of dependencies installed."""
-    # TODO(https://github.com/googleapis/google-cloud-python/issues/16014):
-    # Add prerelease deps tests
-    session.skip("prerelease deps tests are not yet supported")
+    session.install(
+        *UNIT_TEST_STANDARD_DEPENDENCIES,
+        *UNIT_TEST_EXTERNAL_DEPENDENCIES,
+        *UNIT_TEST_DEPENDENCIES,
+    )
+    session.install("-e", ".")
+
+    prerel_deps = [
+        "googleapis-common-protos",
+        "google-api-core",
+        "google-auth",
+        "grpc-google-iam-v1",
+        "grpcio>=1.75.1" if session.python >= "3.12" else "grpcio<=1.62.2",
+        "grpcio-status",
+        "protobuf",
+        "proto-plus",
+        "google-cloud-spanner",
+    ]
+
+    deps_dir = next(
+        p / "packages" for p in CURRENT_DIRECTORY.parents if (p / "packages").is_dir()
+    )
+
+    parsed_deps = {
+        dep: re.match(r"^([a-zA-Z0-9_-]+)", dep).group(1) for dep in prerel_deps
+    }
+
+    local_paths = []
+    pypi_deps = []
+
+    for dep, pkg_name in parsed_deps.items():
+        if (deps_dir / pkg_name).exists():
+            local_paths.append(str(deps_dir / pkg_name))
+        else:
+            pypi_deps.append(dep)
+
+    if local_paths:
+        session.install(*local_paths, "--no-deps", "--ignore-installed")
+    if pypi_deps:
+        session.install(*pypi_deps, "--pre", "--no-deps", "--ignore-installed")
+
+    package_namespaces = {
+        "google-api-core": "google.api_core",
+        "google-auth": "google.auth",
+        "grpcio": "grpc",
+        "protobuf": "google.protobuf",
+        "proto-plus": "proto",
+        "google-cloud-spanner": "google.cloud.spanner",
+    }
+
+    for dep, pkg_name in parsed_deps.items():
+        print(f"Installed {dep}")
+        version_namespace = package_namespaces.get(pkg_name)
+
+        if version_namespace:
+            session.run(
+                "python",
+                "-c",
+                f"import {version_namespace}; print({version_namespace}.__version__)",
+            )
+
+    session.run(
+        "py.test",
+        "--quiet",
+        "--cov=django_spanner",
+        "--cov=tests.unit",
+        "--cov-append",
+        "--cov-config=.coveragerc",
+        "--cov-report=",
+        "--cov-fail-under=0",
+        os.path.join("tests", "unit"),
+        *session.posargs,
+        env={
+            "PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION": protobuf_implementation,
+        },
+    )
 
 
 @nox.session

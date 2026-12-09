@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -77,6 +78,7 @@ from google.maps.places_v1.types import (
     route_modifiers,
     routing_preference,
     routing_summary,
+    transit,
     travel_mode,
 )
 
@@ -86,6 +88,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -128,175 +142,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert PlacesClient._get_default_mtls_endpoint(None) is None
-    assert PlacesClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    assert (
-        PlacesClient._get_default_mtls_endpoint(api_mtls_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        PlacesClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        PlacesClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert PlacesClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert PlacesClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-
-
-def test__read_environment_variables():
-    assert PlacesClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert PlacesClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert PlacesClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                PlacesClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert PlacesClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert PlacesClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert PlacesClient._read_environment_variables() == (False, "always", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert PlacesClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            PlacesClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert PlacesClient._read_environment_variables() == (False, "auto", "foo.com")
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert PlacesClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert PlacesClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert PlacesClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert PlacesClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert PlacesClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert PlacesClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert PlacesClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert PlacesClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert PlacesClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                PlacesClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert PlacesClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert PlacesClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -327,94 +185,6 @@ def test__get_client_cert_source():
                 PlacesClient._get_client_cert_source(mock_provided_cert_source, "true")
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    PlacesClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(PlacesClient),
-)
-@mock.patch.object(
-    PlacesAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(PlacesAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = PlacesClient._DEFAULT_UNIVERSE
-    default_endpoint = PlacesClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = PlacesClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        PlacesClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        PlacesClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == PlacesClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        PlacesClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        PlacesClient._get_api_endpoint(None, None, default_universe, "always")
-        == PlacesClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        PlacesClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == PlacesClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        PlacesClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        PlacesClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        PlacesClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        PlacesClient._get_universe_domain(client_universe_domain, universe_domain_env)
-        == client_universe_domain
-    )
-    assert (
-        PlacesClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        PlacesClient._get_universe_domain(None, None) == PlacesClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        PlacesClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -904,11 +674,19 @@ def test_places_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -951,11 +729,19 @@ def test_places_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1260,8 +1046,8 @@ def test_places_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        places_service.SearchNearbyRequest,
-        dict,
+        places_service.SearchNearbyRequest(),
+        {},
     ],
 )
 def test_search_nearby(request_type, transport: str = "grpc"):
@@ -1272,7 +1058,7 @@ def test_search_nearby(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_nearby), "__call__") as call:
@@ -1314,10 +1100,11 @@ def test_search_nearby_non_empty_request_with_auto_populated_field():
         client.search_nearby(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == places_service.SearchNearbyRequest(
+        request_msg = places_service.SearchNearbyRequest(
             language_code="language_code_value",
             region_code="region_code_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_nearby_use_cached_wrapped_rpc():
@@ -1398,9 +1185,14 @@ async def test_search_nearby_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_search_nearby_async(
-    transport: str = "grpc_asyncio", request_type=places_service.SearchNearbyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        places_service.SearchNearbyRequest(),
+        {},
+    ],
+)
+async def test_search_nearby_async(request_type, transport: str = "grpc_asyncio"):
     client = PlacesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1408,7 +1200,7 @@ async def test_search_nearby_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_nearby), "__call__") as call:
@@ -1428,16 +1220,11 @@ async def test_search_nearby_async(
     assert isinstance(response, places_service.SearchNearbyResponse)
 
 
-@pytest.mark.asyncio
-async def test_search_nearby_async_from_dict():
-    await test_search_nearby_async(request_type=dict)
-
-
 @pytest.mark.parametrize(
     "request_type",
     [
-        places_service.SearchTextRequest,
-        dict,
+        places_service.SearchTextRequest(),
+        {},
     ],
 )
 def test_search_text(request_type, transport: str = "grpc"):
@@ -1448,7 +1235,7 @@ def test_search_text(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_text), "__call__") as call:
@@ -1492,12 +1279,13 @@ def test_search_text_non_empty_request_with_auto_populated_field():
         client.search_text(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == places_service.SearchTextRequest(
+        request_msg = places_service.SearchTextRequest(
             text_query="text_query_value",
             language_code="language_code_value",
             region_code="region_code_value",
             included_type="included_type_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_text_use_cached_wrapped_rpc():
@@ -1578,9 +1366,14 @@ async def test_search_text_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_search_text_async(
-    transport: str = "grpc_asyncio", request_type=places_service.SearchTextRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        places_service.SearchTextRequest(),
+        {},
+    ],
+)
+async def test_search_text_async(request_type, transport: str = "grpc_asyncio"):
     client = PlacesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1588,7 +1381,7 @@ async def test_search_text_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_text), "__call__") as call:
@@ -1608,16 +1401,11 @@ async def test_search_text_async(
     assert isinstance(response, places_service.SearchTextResponse)
 
 
-@pytest.mark.asyncio
-async def test_search_text_async_from_dict():
-    await test_search_text_async(request_type=dict)
-
-
 @pytest.mark.parametrize(
     "request_type",
     [
-        places_service.GetPhotoMediaRequest,
-        dict,
+        places_service.GetPhotoMediaRequest(),
+        {},
     ],
 )
 def test_get_photo_media(request_type, transport: str = "grpc"):
@@ -1628,7 +1416,7 @@ def test_get_photo_media(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_photo_media), "__call__") as call:
@@ -1674,9 +1462,10 @@ def test_get_photo_media_non_empty_request_with_auto_populated_field():
         client.get_photo_media(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == places_service.GetPhotoMediaRequest(
+        request_msg = places_service.GetPhotoMediaRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_photo_media_use_cached_wrapped_rpc():
@@ -1757,9 +1546,14 @@ async def test_get_photo_media_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_photo_media_async(
-    transport: str = "grpc_asyncio", request_type=places_service.GetPhotoMediaRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        places_service.GetPhotoMediaRequest(),
+        {},
+    ],
+)
+async def test_get_photo_media_async(request_type, transport: str = "grpc_asyncio"):
     client = PlacesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1767,7 +1561,7 @@ async def test_get_photo_media_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_photo_media), "__call__") as call:
@@ -1790,11 +1584,6 @@ async def test_get_photo_media_async(
     assert isinstance(response, places_service.PhotoMedia)
     assert response.name == "name_value"
     assert response.photo_uri == "photo_uri_value"
-
-
-@pytest.mark.asyncio
-async def test_get_photo_media_async_from_dict():
-    await test_get_photo_media_async(request_type=dict)
 
 
 def test_get_photo_media_field_headers():
@@ -1943,8 +1732,8 @@ async def test_get_photo_media_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        places_service.GetPlaceRequest,
-        dict,
+        places_service.GetPlaceRequest(),
+        {},
     ],
 )
 def test_get_place(request_type, transport: str = "grpc"):
@@ -1955,7 +1744,7 @@ def test_get_place(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_place), "__call__") as call:
@@ -2088,12 +1877,13 @@ def test_get_place_non_empty_request_with_auto_populated_field():
         client.get_place(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == places_service.GetPlaceRequest(
+        request_msg = places_service.GetPlaceRequest(
             name="name_value",
             language_code="language_code_value",
             region_code="region_code_value",
             session_token="session_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_place_use_cached_wrapped_rpc():
@@ -2172,9 +1962,14 @@ async def test_get_place_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_place_async(
-    transport: str = "grpc_asyncio", request_type=places_service.GetPlaceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        places_service.GetPlaceRequest(),
+        {},
+    ],
+)
+async def test_get_place_async(request_type, transport: str = "grpc_asyncio"):
     client = PlacesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2182,7 +1977,7 @@ async def test_get_place_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_place), "__call__") as call:
@@ -2289,11 +2084,6 @@ async def test_get_place_async(
     assert response.pure_service_area_business is True
     assert response.moved_place == "moved_place_value"
     assert response.moved_place_id == "moved_place_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_place_async_from_dict():
-    await test_get_place_async(request_type=dict)
 
 
 def test_get_place_field_headers():
@@ -2438,8 +2228,8 @@ async def test_get_place_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        places_service.AutocompletePlacesRequest,
-        dict,
+        places_service.AutocompletePlacesRequest(),
+        {},
     ],
 )
 def test_autocomplete_places(request_type, transport: str = "grpc"):
@@ -2450,7 +2240,7 @@ def test_autocomplete_places(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2498,12 +2288,13 @@ def test_autocomplete_places_non_empty_request_with_auto_populated_field():
         client.autocomplete_places(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == places_service.AutocompletePlacesRequest(
+        request_msg = places_service.AutocompletePlacesRequest(
             input="input_value",
             language_code="language_code_value",
             region_code="region_code_value",
             session_token="session_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_autocomplete_places_use_cached_wrapped_rpc():
@@ -2588,10 +2379,14 @@ async def test_autocomplete_places_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_autocomplete_places_async(
-    transport: str = "grpc_asyncio",
-    request_type=places_service.AutocompletePlacesRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        places_service.AutocompletePlacesRequest(),
+        {},
+    ],
+)
+async def test_autocomplete_places_async(request_type, transport: str = "grpc_asyncio"):
     client = PlacesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2599,7 +2394,7 @@ async def test_autocomplete_places_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2619,11 +2414,6 @@ async def test_autocomplete_places_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, places_service.AutocompletePlacesResponse)
-
-
-@pytest.mark.asyncio
-async def test_autocomplete_places_async_from_dict():
-    await test_autocomplete_places_async(request_type=dict)
 
 
 def test_search_nearby_rest_use_cached_wrapped_rpc():
@@ -2676,17 +2466,17 @@ def test_search_nearby_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_nearby._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSearchNearby,
+        "_BaseSearchNearby__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_nearby._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -2731,15 +2521,6 @@ def test_search_nearby_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_search_nearby_rest_unset_required_fields():
-    transport = transports.PlacesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.search_nearby._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("locationRestriction",)))
 
 
 def test_search_text_rest_use_cached_wrapped_rpc():
@@ -2793,19 +2574,19 @@ def test_search_text_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_text._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSearchText,
+        "_BaseSearchText__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["textQuery"] = "text_query_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_text._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "textQuery" in jsonified_request
@@ -2852,15 +2633,6 @@ def test_search_text_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_search_text_rest_unset_required_fields():
-    transport = transports.PlacesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.search_text._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("textQuery",)))
 
 
 def test_get_photo_media_rest_use_cached_wrapped_rpc():
@@ -2914,27 +2686,28 @@ def test_get_photo_media_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_photo_media._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetPhotoMedia,
+        "_BaseGetPhotoMedia__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_photo_media._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "max_height_px",
-            "max_width_px",
-            "skip_http_redirect",
+            "maxHeightPx",
+            "maxWidthPx",
+            "skipHttpRedirect",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -2980,24 +2753,6 @@ def test_get_photo_media_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_photo_media_rest_unset_required_fields():
-    transport = transports.PlacesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_photo_media._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "maxHeightPx",
-                "maxWidthPx",
-                "skipHttpRedirect",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_get_photo_media_rest_flattened():
@@ -3105,27 +2860,28 @@ def test_get_place_rest_required_fields(request_type=places_service.GetPlaceRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_place._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetPlace,
+        "_BaseGetPlace__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_place._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "language_code",
-            "region_code",
-            "session_token",
+            "languageCode",
+            "regionCode",
+            "sessionToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -3171,24 +2927,6 @@ def test_get_place_rest_required_fields(request_type=places_service.GetPlaceRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_place_rest_unset_required_fields():
-    transport = transports.PlacesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_place._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "languageCode",
-                "regionCode",
-                "sessionToken",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_get_place_rest_flattened():
@@ -3302,19 +3040,19 @@ def test_autocomplete_places_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).autocomplete_places._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAutocompletePlaces,
+        "_BaseAutocompletePlaces__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["input"] = "input_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).autocomplete_places._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "input" in jsonified_request
@@ -3361,15 +3099,6 @@ def test_autocomplete_places_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_autocomplete_places_rest_unset_required_fields():
-    transport = transports.PlacesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.autocomplete_places._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("input",)))
 
 
 def test_credentials_transport_error():
@@ -3495,7 +3224,6 @@ def test_search_nearby_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.SearchNearbyRequest()
-
         assert args[0] == request_msg
 
 
@@ -3516,7 +3244,6 @@ def test_search_text_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.SearchTextRequest()
-
         assert args[0] == request_msg
 
 
@@ -3537,7 +3264,6 @@ def test_get_photo_media_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.GetPhotoMediaRequest()
-
         assert args[0] == request_msg
 
 
@@ -3558,7 +3284,6 @@ def test_get_place_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.GetPlaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -3581,7 +3306,6 @@ def test_autocomplete_places_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.AutocompletePlacesRequest()
-
         assert args[0] == request_msg
 
 
@@ -3620,7 +3344,6 @@ async def test_search_nearby_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.SearchNearbyRequest()
-
         assert args[0] == request_msg
 
 
@@ -3645,7 +3368,6 @@ async def test_search_text_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.SearchTextRequest()
-
         assert args[0] == request_msg
 
 
@@ -3673,7 +3395,6 @@ async def test_get_photo_media_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.GetPhotoMediaRequest()
-
         assert args[0] == request_msg
 
 
@@ -3743,7 +3464,6 @@ async def test_get_place_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.GetPlaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -3770,7 +3490,6 @@ async def test_autocomplete_places_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.AutocompletePlacesRequest()
-
         assert args[0] == request_msg
 
 
@@ -4519,7 +4238,6 @@ def test_search_nearby_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.SearchNearbyRequest()
-
         assert args[0] == request_msg
 
 
@@ -4539,7 +4257,6 @@ def test_search_text_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.SearchTextRequest()
-
         assert args[0] == request_msg
 
 
@@ -4559,7 +4276,6 @@ def test_get_photo_media_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.GetPhotoMediaRequest()
-
         assert args[0] == request_msg
 
 
@@ -4579,7 +4295,6 @@ def test_get_place_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.GetPlaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -4601,7 +4316,6 @@ def test_autocomplete_places_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = places_service.AutocompletePlacesRequest()
-
         assert args[0] == request_msg
 
 

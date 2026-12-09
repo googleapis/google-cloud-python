@@ -46,6 +46,13 @@ from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
 from google.cloud.dataplex_v1 import gapic_version as package_version
+from google.cloud.dataplex_v1._compat import (
+    get_api_endpoint,
+    get_default_mtls_endpoint,
+    get_universe_domain,
+    read_environment_variables,
+    should_use_client_cert,
+)
 
 try:
     OptionalRetry = Union[retries.Retry, gapic_v1.method._MethodDefault, None]
@@ -74,7 +81,7 @@ from google.iam.v1 import (
 from google.longrunning import operations_pb2  # type: ignore
 
 from google.cloud.dataplex_v1.services.data_product_service import pagers
-from google.cloud.dataplex_v1.types import data_products, service
+from google.cloud.dataplex_v1.types import approval_workflow, data_products, service
 
 from .transports.base import DEFAULT_CLIENT_INFO, DataProductServiceTransport
 from .transports.grpc import DataProductServiceGrpcTransport
@@ -122,76 +129,12 @@ class DataProductServiceClient(metaclass=DataProductServiceClientMeta):
     the underlying data assets.
     """
 
-    @staticmethod
-    def _get_default_mtls_endpoint(api_endpoint) -> Optional[str]:
-        """Converts api endpoint to mTLS endpoint.
-
-        Convert "*.sandbox.googleapis.com" and "*.googleapis.com" to
-        "*.mtls.sandbox.googleapis.com" and "*.mtls.googleapis.com" respectively.
-        Args:
-            api_endpoint (Optional[str]): the api endpoint to convert.
-        Returns:
-            Optional[str]: converted mTLS api endpoint.
-        """
-        if not api_endpoint:
-            return api_endpoint
-
-        mtls_endpoint_re = re.compile(
-            r"(?P<name>[^.]+)(?P<mtls>\.mtls)?(?P<sandbox>\.sandbox)?(?P<googledomain>\.googleapis\.com)?"
-        )
-
-        m = mtls_endpoint_re.match(api_endpoint)
-        if m is None:
-            # Could not parse api_endpoint; return as-is.
-            return api_endpoint
-
-        name, mtls, sandbox, googledomain = m.groups()
-        if mtls or not googledomain:
-            return api_endpoint
-
-        if sandbox:
-            return api_endpoint.replace(
-                "sandbox.googleapis.com", "mtls.sandbox.googleapis.com"
-            )
-
-        return api_endpoint.replace(".googleapis.com", ".mtls.googleapis.com")
-
     # Note: DEFAULT_ENDPOINT is deprecated. Use _DEFAULT_ENDPOINT_TEMPLATE instead.
     DEFAULT_ENDPOINT = "dataplex.googleapis.com"
-    DEFAULT_MTLS_ENDPOINT = _get_default_mtls_endpoint.__func__(  # type: ignore
-        DEFAULT_ENDPOINT
-    )
+    DEFAULT_MTLS_ENDPOINT = get_default_mtls_endpoint(DEFAULT_ENDPOINT)
 
     _DEFAULT_ENDPOINT_TEMPLATE = "dataplex.{UNIVERSE_DOMAIN}"
     _DEFAULT_UNIVERSE = "googleapis.com"
-
-    @staticmethod
-    def _use_client_cert_effective():
-        """Returns whether client certificate should be used for mTLS if the
-        google-auth version supports should_use_client_cert automatic mTLS enablement.
-
-        Alternatively, read from the GOOGLE_API_USE_CLIENT_CERTIFICATE env var.
-
-        Returns:
-            bool: whether client certificate should be used for mTLS
-        Raises:
-            ValueError: (If using a version of google-auth without should_use_client_cert and
-            GOOGLE_API_USE_CLIENT_CERTIFICATE is set to an unexpected value.)
-        """
-        # check if google-auth version supports should_use_client_cert for automatic mTLS enablement
-        if hasattr(mtls, "should_use_client_cert"):  # pragma: NO COVER
-            return mtls.should_use_client_cert()
-        else:  # pragma: NO COVER
-            # if unsupported, fallback to reading from env var
-            use_client_cert_str = os.getenv(
-                "GOOGLE_API_USE_CLIENT_CERTIFICATE", "false"
-            ).lower()
-            if use_client_cert_str not in ("true", "false"):
-                raise ValueError(
-                    "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be"
-                    " either `true` or `false`"
-                )
-            return use_client_cert_str == "true"
 
     @classmethod
     def from_service_account_info(cls, info: dict, *args, **kwargs):
@@ -241,6 +184,28 @@ class DataProductServiceClient(metaclass=DataProductServiceClientMeta):
         return self._transport
 
     @staticmethod
+    def change_request_path(
+        project: str,
+        location: str,
+        change_request: str,
+    ) -> str:
+        """Returns a fully-qualified change_request string."""
+        return "projects/{project}/locations/{location}/changeRequests/{change_request}".format(
+            project=project,
+            location=location,
+            change_request=change_request,
+        )
+
+    @staticmethod
+    def parse_change_request_path(path: str) -> Dict[str, str]:
+        """Parses a change_request path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/changeRequests/(?P<change_request>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def data_asset_path(
         project: str,
         location: str,
@@ -282,6 +247,148 @@ class DataProductServiceClient(metaclass=DataProductServiceClientMeta):
         """Parses a data_product path into its component segments."""
         m = re.match(
             r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/dataProducts/(?P<data_product>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def entry_path(
+        project: str,
+        location: str,
+        entry_group: str,
+        entry: str,
+    ) -> str:
+        """Returns a fully-qualified entry string."""
+        return "projects/{project}/locations/{location}/entryGroups/{entry_group}/entries/{entry}".format(
+            project=project,
+            location=location,
+            entry_group=entry_group,
+            entry=entry,
+        )
+
+    @staticmethod
+    def parse_entry_path(path: str) -> Dict[str, str]:
+        """Parses a entry path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/entryGroups/(?P<entry_group>.+?)/entries/(?P<entry>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def entry_group_path(
+        project: str,
+        location: str,
+        entry_group: str,
+    ) -> str:
+        """Returns a fully-qualified entry_group string."""
+        return (
+            "projects/{project}/locations/{location}/entryGroups/{entry_group}".format(
+                project=project,
+                location=location,
+                entry_group=entry_group,
+            )
+        )
+
+    @staticmethod
+    def parse_entry_group_path(path: str) -> Dict[str, str]:
+        """Parses a entry_group path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/entryGroups/(?P<entry_group>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def entry_link_path(
+        project: str,
+        location: str,
+        entry_group: str,
+        entry_link: str,
+    ) -> str:
+        """Returns a fully-qualified entry_link string."""
+        return "projects/{project}/locations/{location}/entryGroups/{entry_group}/entryLinks/{entry_link}".format(
+            project=project,
+            location=location,
+            entry_group=entry_group,
+            entry_link=entry_link,
+        )
+
+    @staticmethod
+    def parse_entry_link_path(path: str) -> Dict[str, str]:
+        """Parses a entry_link path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/entryGroups/(?P<entry_group>.+?)/entryLinks/(?P<entry_link>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def glossary_path(
+        project: str,
+        location: str,
+        glossary: str,
+    ) -> str:
+        """Returns a fully-qualified glossary string."""
+        return "projects/{project}/locations/{location}/glossaries/{glossary}".format(
+            project=project,
+            location=location,
+            glossary=glossary,
+        )
+
+    @staticmethod
+    def parse_glossary_path(path: str) -> Dict[str, str]:
+        """Parses a glossary path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/glossaries/(?P<glossary>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def glossary_category_path(
+        project: str,
+        location: str,
+        glossary: str,
+        glossary_category: str,
+    ) -> str:
+        """Returns a fully-qualified glossary_category string."""
+        return "projects/{project}/locations/{location}/glossaries/{glossary}/categories/{glossary_category}".format(
+            project=project,
+            location=location,
+            glossary=glossary,
+            glossary_category=glossary_category,
+        )
+
+    @staticmethod
+    def parse_glossary_category_path(path: str) -> Dict[str, str]:
+        """Parses a glossary_category path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/glossaries/(?P<glossary>.+?)/categories/(?P<glossary_category>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def glossary_term_path(
+        project: str,
+        location: str,
+        glossary: str,
+        glossary_term: str,
+    ) -> str:
+        """Returns a fully-qualified glossary_term string."""
+        return "projects/{project}/locations/{location}/glossaries/{glossary}/terms/{glossary_term}".format(
+            project=project,
+            location=location,
+            glossary=glossary,
+            glossary_term=glossary_term,
+        )
+
+    @staticmethod
+    def parse_glossary_term_path(path: str) -> Dict[str, str]:
+        """Parses a glossary_term path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/glossaries/(?P<glossary>.+?)/terms/(?P<glossary_term>.+?)$",
             path,
         )
         return m.groupdict() if m else {}
@@ -404,7 +511,7 @@ class DataProductServiceClient(metaclass=DataProductServiceClientMeta):
         )
         if client_options is None:
             client_options = client_options_lib.ClientOptions()
-        use_client_cert = DataProductServiceClient._use_client_cert_effective()
+        use_client_cert = should_use_client_cert()
         use_mtls_endpoint = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto")
         if use_mtls_endpoint not in ("auto", "never", "always"):
             raise MutualTLSChannelError(
@@ -425,34 +532,11 @@ class DataProductServiceClient(metaclass=DataProductServiceClientMeta):
         elif use_mtls_endpoint == "always" or (
             use_mtls_endpoint == "auto" and client_cert_source
         ):
-            api_endpoint = cls.DEFAULT_MTLS_ENDPOINT
+            api_endpoint = cls.DEFAULT_MTLS_ENDPOINT  # type: ignore
         else:
             api_endpoint = cls.DEFAULT_ENDPOINT
 
         return api_endpoint, client_cert_source
-
-    @staticmethod
-    def _read_environment_variables():
-        """Returns the environment variables used by the client.
-
-        Returns:
-            Tuple[bool, str, str]: returns the GOOGLE_API_USE_CLIENT_CERTIFICATE,
-            GOOGLE_API_USE_MTLS_ENDPOINT, and GOOGLE_CLOUD_UNIVERSE_DOMAIN environment variables.
-
-        Raises:
-            ValueError: If GOOGLE_API_USE_CLIENT_CERTIFICATE is not
-                any of ["true", "false"].
-            google.auth.exceptions.MutualTLSChannelError: If GOOGLE_API_USE_MTLS_ENDPOINT
-                is not any of ["auto", "never", "always"].
-        """
-        use_client_cert = DataProductServiceClient._use_client_cert_effective()
-        use_mtls_endpoint = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto").lower()
-        universe_domain_env = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
-        if use_mtls_endpoint not in ("auto", "never", "always"):
-            raise MutualTLSChannelError(
-                "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-            )
-        return use_client_cert, use_mtls_endpoint, universe_domain_env
 
     @staticmethod
     def _get_client_cert_source(provided_cert_source, use_cert_flag):
@@ -472,65 +556,6 @@ class DataProductServiceClient(metaclass=DataProductServiceClientMeta):
             elif mtls.has_default_client_cert_source():
                 client_cert_source = mtls.default_client_cert_source()
         return client_cert_source
-
-    @staticmethod
-    def _get_api_endpoint(
-        api_override, client_cert_source, universe_domain, use_mtls_endpoint
-    ) -> str:
-        """Return the API endpoint used by the client.
-
-        Args:
-            api_override (str): The API endpoint override. If specified, this is always
-                the return value of this function and the other arguments are not used.
-            client_cert_source (bytes): The client certificate source used by the client.
-            universe_domain (str): The universe domain used by the client.
-            use_mtls_endpoint (str): How to use the mTLS endpoint, which depends also on the other parameters.
-                Possible values are "always", "auto", or "never".
-
-        Returns:
-            str: The API endpoint to be used by the client.
-        """
-        if api_override is not None:
-            api_endpoint = api_override
-        elif use_mtls_endpoint == "always" or (
-            use_mtls_endpoint == "auto" and client_cert_source
-        ):
-            _default_universe = DataProductServiceClient._DEFAULT_UNIVERSE
-            if universe_domain != _default_universe:
-                raise MutualTLSChannelError(
-                    f"mTLS is not supported in any universe other than {_default_universe}."
-                )
-            api_endpoint = DataProductServiceClient.DEFAULT_MTLS_ENDPOINT
-        else:
-            api_endpoint = DataProductServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-                UNIVERSE_DOMAIN=universe_domain
-            )
-        return api_endpoint
-
-    @staticmethod
-    def _get_universe_domain(
-        client_universe_domain: Optional[str], universe_domain_env: Optional[str]
-    ) -> str:
-        """Return the universe domain used by the client.
-
-        Args:
-            client_universe_domain (Optional[str]): The universe domain configured via the client options.
-            universe_domain_env (Optional[str]): The universe domain configured via the "GOOGLE_CLOUD_UNIVERSE_DOMAIN" environment variable.
-
-        Returns:
-            str: The universe domain to be used by the client.
-
-        Raises:
-            ValueError: If the universe domain is an empty string.
-        """
-        universe_domain = DataProductServiceClient._DEFAULT_UNIVERSE
-        if client_universe_domain is not None:
-            universe_domain = client_universe_domain
-        elif universe_domain_env is not None:
-            universe_domain = universe_domain_env
-        if len(universe_domain.strip()) == 0:
-            raise ValueError("Universe Domain cannot be an empty string.")
-        return universe_domain
 
     def _validate_universe_domain(self):
         """Validates client's and credentials' universe domains are consistent.
@@ -665,13 +690,15 @@ class DataProductServiceClient(metaclass=DataProductServiceClientMeta):
         universe_domain_opt = getattr(self._client_options, "universe_domain", None)
 
         self._use_client_cert, self._use_mtls_endpoint, self._universe_domain_env = (
-            DataProductServiceClient._read_environment_variables()
+            read_environment_variables()
         )
         self._client_cert_source = DataProductServiceClient._get_client_cert_source(
             self._client_options.client_cert_source, self._use_client_cert
         )
-        self._universe_domain = DataProductServiceClient._get_universe_domain(
-            universe_domain_opt, self._universe_domain_env
+        self._universe_domain = get_universe_domain(
+            universe_domain_opt,
+            self._universe_domain_env,
+            default_universe=DataProductServiceClient._DEFAULT_UNIVERSE,
         )
         self._api_endpoint: str = ""  # updated below, depending on `transport`
 
@@ -706,14 +733,14 @@ class DataProductServiceClient(metaclass=DataProductServiceClientMeta):
             self._transport = cast(DataProductServiceTransport, transport)
             self._api_endpoint = self._transport.host
 
-        self._api_endpoint = (
-            self._api_endpoint
-            or DataProductServiceClient._get_api_endpoint(
-                self._client_options.api_endpoint,
-                self._client_cert_source,
-                self._universe_domain,
-                self._use_mtls_endpoint,
-            )
+        self._api_endpoint = self._api_endpoint or get_api_endpoint(
+            api_override=self._client_options.api_endpoint,
+            universe_domain=self._universe_domain,
+            default_universe=DataProductServiceClient._DEFAULT_UNIVERSE,
+            default_mtls_endpoint=DataProductServiceClient.DEFAULT_MTLS_ENDPOINT,
+            default_endpoint_template=DataProductServiceClient._DEFAULT_ENDPOINT_TEMPLATE,
+            use_mtls=self._use_mtls_endpoint == "always"
+            or (self._use_mtls_endpoint == "auto" and self._client_cert_source),
         )
 
         if not transport_provided:
@@ -1435,6 +1462,137 @@ class DataProductServiceClient(metaclass=DataProductServiceClientMeta):
             self._transport.operations_client,
             data_products.DataProduct,
             metadata_type=service.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def request_data_product_access(
+        self,
+        request: Optional[
+            Union[data_products.RequestDataProductAccessRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        change_request: Optional[approval_workflow.ChangeRequest] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> data_products.RequestDataProductAccessResponse:
+        r"""Requests access to a data product. This will trigger
+        an access approval workflow, and the requester will need
+        to wait for the approval to be granted before they will
+        be able to access the data product assets.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import dataplex_v1
+
+            def sample_request_data_product_access():
+                # Create a client
+                client = dataplex_v1.DataProductServiceClient()
+
+                # Initialize request argument(s)
+                change_request = dataplex_v1.ChangeRequest()
+                change_request.create_entry.parent = "parent_value"
+                change_request.create_entry.entry_id = "entry_id_value"
+                change_request.create_entry.entry.entry_type = "entry_type_value"
+
+                request = dataplex_v1.RequestDataProductAccessRequest(
+                    parent="parent_value",
+                    change_request=change_request,
+                )
+
+                # Make the request
+                response = client.request_data_product_access(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.dataplex_v1.types.RequestDataProductAccessRequest, dict]):
+                The request object. Message for requesting access to a
+                Data Product.
+            parent (str):
+                Required. The resource name of the data product. Format:
+                projects/{project_number}/locations/{location_id}/dataProducts/{data_product_id}
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            change_request (google.cloud.dataplex_v1.types.ChangeRequest):
+                Required. The change request for the
+                data product access request.
+
+                This corresponds to the ``change_request`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.dataplex_v1.types.RequestDataProductAccessResponse:
+                Response message for requesting
+                access to a Data Product.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent, change_request]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, data_products.RequestDataProductAccessRequest):
+            request = data_products.RequestDataProductAccessRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+            if change_request is not None:
+                request.change_request = change_request
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.request_data_product_access
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
         )
 
         # Done; return the response.
@@ -2816,8 +2974,6 @@ class DataProductServiceClient(metaclass=DataProductServiceClientMeta):
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 __all__ = ("DataProductServiceClient",)

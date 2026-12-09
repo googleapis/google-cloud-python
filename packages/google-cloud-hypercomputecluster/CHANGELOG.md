@@ -4,6 +4,27 @@
 
 [1]: https://pypi.org/project/google-cloud-hypercomputecluster/#history
 
+## [0.4.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-hypercomputecluster-v0.4.2...google-cloud-hypercomputecluster-v0.4.3) (2026-11-12)
+
+
+### Features
+
+* update API sources and regenerate ([#19036](https://github.com/googleapis/google-cloud-python/issues/19036)) ([b64a9e5](https://github.com/googleapis/google-cloud-python/commit/b64a9e51a22810d4e3b4c44b13847eb96c604628))
+
+## [0.4.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-hypercomputecluster-v0.4.1...google-cloud-hypercomputecluster-v0.4.2) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [0.4.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-hypercomputecluster-v0.4.0...google-cloud-hypercomputecluster-v0.4.1) (2026-06-22)
+
+
+### Features
+
+* regenerate google-cloud-[e-i] packages ([#17079](https://github.com/googleapis/google-cloud-python/issues/17079)) ([5239b18](https://github.com/googleapis/google-cloud-python/commit/5239b1814f216676bf02dea08726313ad355439d))
+
 ## [0.4.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-hypercomputecluster-v0.3.0...google-cloud-hypercomputecluster-v0.4.0) (2026-03-26)
 
 

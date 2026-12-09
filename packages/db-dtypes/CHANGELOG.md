@@ -4,6 +4,48 @@
 
 [1]: https://pypi.org/project/db-dtypes/#history
 
+## [1.9.0](https://github.com/googleapis/google-cloud-python/compare/db-dtypes-v1.8.0...db-dtypes-v1.9.0) (2026-10-22)
+
+
+### Features
+
+* support Python 3.15 ([8fceef4](https://github.com/googleapis/google-cloud-python/commit/8fceef49c523bcc8989abf3b6b82bcf143332d50))
+
+## [1.8.0](https://github.com/googleapis/google-cloud-python/compare/db-dtypes-v1.7.2...db-dtypes-v1.8.0) (2026-10-15)
+
+
+### Features
+
+* **db-dtypes:** support pandas 3.1 ([#18590](https://github.com/googleapis/google-cloud-python/issues/18590)) ([f18a11e](https://github.com/googleapis/google-cloud-python/commit/f18a11eb4308b9a8889166ea3c1246fb8306a906))
+
+## [1.7.2](https://github.com/googleapis/google-cloud-python/compare/db-dtypes-v1.7.1...db-dtypes-v1.7.2) (2026-10-01)
+
+
+### Bug Fixes
+
+* **ci:** fix docfx and db-dtypes pandas compat ([#18512](https://github.com/googleapis/google-cloud-python/issues/18512)) ([5d57b25](https://github.com/googleapis/google-cloud-python/commit/5d57b255271ed43274286cb65a9f6e52ee56875a))
+* **db-dtypes:** support updated pandas datetime reduction error message ([#18526](https://github.com/googleapis/google-cloud-python/issues/18526)) ([04ef51e](https://github.com/googleapis/google-cloud-python/commit/04ef51e31698462229c1269ad01d7ae06d9a7bb7))
+
+## [1.7.1](https://github.com/googleapis/google-cloud-python/compare/db-dtypes-v1.7.0...db-dtypes-v1.7.1) (2026-07-07)
+
+
+### Bug Fixes
+
+* avoid deprecated unitless operations for NumPy 2.5 compatibility ([#17589](https://github.com/googleapis/google-cloud-python/issues/17589)) ([d0b2abc](https://github.com/googleapis/google-cloud-python/commit/d0b2abc2aef8d95402c026cccbc866d812b819b8))
+
+## [1.7.0](https://github.com/googleapis/google-cloud-python/compare/db-dtypes-v1.6.0...db-dtypes-v1.7.0) (2026-06-02)
+
+
+### Features
+
+* support pandas 3.0 (#17177) ([2086b34d8b3418462c9bc89b96eac779a25a3afd](https://github.com/googleapis/google-cloud-python/commit/2086b34d8b3418462c9bc89b96eac779a25a3afd))
+
+
+### Bug Fixes
+
+* bump pyarrow from 13.0.0 to 14.0.1 in /packages/db-dtypes (#17182) ([49252da0f81c63ff7bc384dc3ddd92608e15f459](https://github.com/googleapis/google-cloud-python/commit/49252da0f81c63ff7bc384dc3ddd92608e15f459))
+* Drop support for Python <= 3.9 (#16966) ([66988617e67e9c923d8bcbd4034505ec9a20968f](https://github.com/googleapis/google-cloud-python/commit/66988617e67e9c923d8bcbd4034505ec9a20968f))
+
 ## [1.6.0](https://github.com/googleapis/google-cloud-python/compare/db-dtypes-v1.5.1...db-dtypes-v1.6.0) (2026-05-06)
 
 

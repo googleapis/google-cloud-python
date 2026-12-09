@@ -354,7 +354,6 @@ class ServicesAsyncClient:
                 # Initialize request argument(s)
                 request = run_v2.CreateServiceRequest(
                     parent="parent_value",
-                    service_id="service_id_value",
                 )
 
                 # Make the request
@@ -391,10 +390,12 @@ class ServicesAsyncClient:
                 on the ``request`` instance; if ``request`` is provided, this
                 should not be set.
             service_id (:class:`str`):
-                Required. The unique identifier for the Service. It must
+                Optional. The unique identifier for the Service. It must
                 begin with letter, and cannot end with hyphen; must
                 contain fewer than 50 characters. The name of the
-                service becomes {parent}/services/{service_id}.
+                service becomes {parent}/services/{service_id}. If not
+                provided, the server will generate a unique
+                ``service_id``.
 
                 This corresponds to the ``service_id`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -453,7 +454,7 @@ class ServicesAsyncClient:
             self._client._transport.create_service
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)$"
@@ -590,7 +591,7 @@ class ServicesAsyncClient:
             self._client._transport.get_service
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)(?:/.*)?$"
@@ -719,7 +720,7 @@ class ServicesAsyncClient:
             self._client._transport.list_services
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)$"
@@ -867,7 +868,7 @@ class ServicesAsyncClient:
             self._client._transport.update_service
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)(?:/.*)?$"
@@ -1010,7 +1011,7 @@ class ServicesAsyncClient:
             self._client._transport.delete_service
         ]
 
-        header_params = {}
+        header_params: dict[str, str] = {}
 
         routing_param_regex = re.compile(
             "^projects/[^/]+/locations/(?P<location>[^/]+)(?:/.*)?$"
@@ -1624,9 +1625,7 @@ class ServicesAsyncClient:
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 __all__ = ("ServicesAsyncClient",)

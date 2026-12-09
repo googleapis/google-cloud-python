@@ -17,8 +17,7 @@ from unittest import mock
 
 import pytest  # type: ignore
 
-from google.auth import _helpers
-from google.auth import credentials
+from google.auth import _helpers, credentials, environment_vars
 
 
 class CredentialsImpl(credentials.CredentialsWithRegionalAccessBoundary):
@@ -124,7 +123,11 @@ def test_before_request():
     assert "x-allowed-locations" not in headers
 
 
-def test_before_request_with_regional_access_boundary():
+def test_before_request_with_regional_access_boundary(monkeypatch):
+    monkeypatch.setenv(
+        environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+        "true",
+    )
     DUMMY_BOUNDARY = "0xA30"
     creds = CredentialsImpl()
     creds._rab_manager._data = credentials._regional_access_boundary_utils._RegionalAccessBoundaryData(
@@ -152,6 +155,21 @@ def test_before_request_with_regional_access_boundary():
     assert creds.token == "refreshed-token"
     assert headers["authorization"] == "Bearer refreshed-token"
     assert headers["x-allowed-locations"] == DUMMY_BOUNDARY
+
+
+def test_copy_regional_access_boundary_manager_state_and_config():
+    creds = CredentialsImpl()
+    creds._rab_manager._data = mock.sentinel.rab_data
+    creds._rab_manager._use_blocking_regional_access_boundary_lookup = True
+
+    new_creds = creds._make_copy()
+
+    # Verify references to immutable boundary data are shared
+    assert new_creds._rab_manager._data == mock.sentinel.rab_data
+    # Verify blocking config flag is preserved
+    assert new_creds._rab_manager._use_blocking_regional_access_boundary_lookup is True
+    # Verify target manager object is isolated (kept from constructor, not replaced)
+    assert new_creds._rab_manager is not creds._rab_manager
 
 
 def test_before_request_metrics():
@@ -391,36 +409,103 @@ def test_credentials_with_trust_boundary_bridge():
         assert creds._build_regional_access_boundary_lookup_url() == "http://legacy.url"
 
 
-def test_before_request_triggers_rab_refresh():
-    with mock.patch(
-        "google.auth._regional_access_boundary_utils."
-        "is_regional_access_boundary_enabled",
-        return_value=True,
-    ):
-        with mock.patch(
-            "google.oauth2._client._lookup_regional_access_boundary"
-        ) as lookup:
-            lookup.return_value = {"encodedLocations": "0xA30"}
+def test_before_request_triggers_rab_refresh(monkeypatch):
+    monkeypatch.setenv(
+        environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+        "true",
+    )
+    with mock.patch("google.oauth2._client._lookup_regional_access_boundary") as lookup:
+        lookup.return_value = {"encodedLocations": "0xA30"}
 
-            creds = CredentialsImpl()
-            creds = creds._set_blocking_regional_access_boundary_lookup()
+        creds = CredentialsImpl()
+        creds._universe_domain = credentials.DEFAULT_UNIVERSE_DOMAIN
+        creds = creds._set_blocking_regional_access_boundary_lookup()
 
-            request = mock.Mock()
-            headers = {}
+        request = mock.Mock()
+        headers = {}
 
-            # Initial state: no token
-            assert creds.token is None
+        # Initial state: no token
+        assert creds.token is None
 
-            # before_request should trigger token refresh and THEN RAB refresh.
-            # We verify this by checking that the RAB lookup was called with
-            # the URL containing the refreshed token.
-            creds.before_request(request, "GET", "http://example.com", headers)
+        # before_request should trigger token refresh and THEN RAB refresh.
+        # We verify this by checking that the RAB lookup was called with
+        # the URL containing the refreshed token.
+        creds.before_request(request, "GET", "http://example.com", headers)
 
-            assert creds.token == "refreshed-token"
-            assert headers["authorization"] == "Bearer refreshed-token"
-            assert headers["x-allowed-locations"] == "0xA30"
+        assert creds.token == "refreshed-token"
+        assert headers["authorization"] == "Bearer refreshed-token"
+        assert headers["x-allowed-locations"] == "0xA30"
 
-            # Verify lookup was called with the refreshed token's URL
-            lookup.assert_called_once()
-            args, kwargs = lookup.call_args
-            assert args[1] == "http://mock.url/lookup_for_refreshed-token"
+        # Verify lookup was called with the refreshed token's URL
+        lookup.assert_called_once()
+        args, kwargs = lookup.call_args
+        assert args[1] == "http://mock.url/lookup_for_refreshed-token"
+
+
+def test_maybe_start_regional_access_boundary_refresh_invalid_url():
+    credentials_instance = CredentialsImpl()
+    request = mock.Mock()
+
+    # Verifies that passing invalid/non-string URLs synchronously fails safe without crashing.
+    credentials_instance._maybe_start_regional_access_boundary_refresh(
+        request, url=None
+    )
+    credentials_instance._maybe_start_regional_access_boundary_refresh(request, url=123)
+    credentials_instance._maybe_start_regional_access_boundary_refresh(
+        request, url=object()
+    )
+
+
+def test_rab_lookup_skipped_when_universe_domain_omitted(monkeypatch):
+    monkeypatch.setenv(
+        environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+        "true",
+    )
+    with mock.patch("google.oauth2._client._lookup_regional_access_boundary") as lookup:
+        creds = CredentialsImpl()
+        creds = creds._set_blocking_regional_access_boundary_lookup()
+
+        assert creds.universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
+        assert creds._is_regional_access_boundary_lookup_required() is False
+
+        headers = {}
+        creds.before_request(mock.Mock(), "GET", "http://example.com", headers)
+
+        lookup.assert_not_called()
+        assert "x-allowed-locations" not in headers
+
+
+def test_rab_lookup_skipped_for_unpickled_credentials_without_universe_domain(
+    monkeypatch,
+):
+    monkeypatch.setenv(
+        environment_vars.GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED,
+        "true",
+    )
+    creds = CredentialsImpl.__new__(CredentialsImpl)
+    creds.__setstate__({})
+
+    assert creds.universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
+    assert creds._is_regional_access_boundary_lookup_required() is False
+
+
+def test_get_explicit_universe_domain_avoids_empty_strings():
+    creds = CredentialsImpl()
+    creds._universe_domain = ""
+
+    assert creds.universe_domain == credentials.DEFAULT_UNIVERSE_DOMAIN
+    assert credentials._get_explicit_universe_domain(creds) is None
+
+
+def test_get_explicit_universe_domain_non_credentials_objects():
+    non_default = mock.Mock(universe_domain="custom.example.com")
+    default_only = mock.Mock(universe_domain=credentials.DEFAULT_UNIVERSE_DOMAIN)
+    empty_str = mock.Mock(universe_domain="")
+    no_attr = object()
+
+    assert (
+        credentials._get_explicit_universe_domain(non_default) == "custom.example.com"
+    )
+    assert credentials._get_explicit_universe_domain(default_only) is None
+    assert credentials._get_explicit_universe_domain(empty_str) is None
+    assert credentials._get_explicit_universe_domain(no_attr) is None

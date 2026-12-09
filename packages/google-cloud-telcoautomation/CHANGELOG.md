@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-cloud-telcoautomation/#history
 
+## [0.5.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-telcoautomation-v0.5.1...google-cloud-telcoautomation-v0.5.2) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [0.5.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-telcoautomation-v0.5.0...google-cloud-telcoautomation-v0.5.1) (2026-06-22)
+
+
+### Features
+
+* regenerate google-cloud-[t-w] packages ([#17076](https://github.com/googleapis/google-cloud-python/issues/17076)) ([928a03c](https://github.com/googleapis/google-cloud-python/commit/928a03ce41fbcb82398636e89f840c00c7749cf8))
+
 ## [0.5.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-telcoautomation-v0.4.0...google-cloud-telcoautomation-v0.5.0) (2026-03-26)
 
 

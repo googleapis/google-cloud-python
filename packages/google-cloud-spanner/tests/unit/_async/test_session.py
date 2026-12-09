@@ -1,4 +1,5 @@
 import datetime
+import threading
 from datetime import timezone
 
 import google.api_core.gapic_v1.method
@@ -427,6 +428,87 @@ class TestSession(OpenTelemetryBase):
             ),
         )
 
+    async def _assert_create_with_database_role(
+        self,
+        *,
+        db_role,
+        session_role,
+        expected_creator_role,
+    ):
+        with mock.patch(
+            "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+            return_value="global",
+        ):
+            session_pb = self._make_session_pb(
+                self.SESSION_NAME, database_role=expected_creator_role
+            )
+            gax_api = self._make_spanner_api()
+            gax_api.create_session.return_value = session_pb
+            database = self._make_database(database_role=db_role)
+            database.spanner_api = gax_api
+            session = self._make_one(database, database_role=session_role)
+
+            await session.create()
+
+            self.assertEqual(session.session_id, self.SESSION_ID)
+            self.assertEqual(session.database_role, session_role)
+            if expected_creator_role is not None:
+                request = CreateSessionRequest(
+                    database=database.name,
+                    session=SessionRequestProto(creator_role=expected_creator_role),
+                )
+            else:
+                request = CreateSessionRequest(database=database.name)
+            req_id = f"1.{REQ_RAND_PROCESS_ID}.{database._nth_client_id}.{database._channel_id}.1.1"
+            gax_api.create_session.assert_called_once_with(
+                request=request,
+                metadata=[
+                    ("google-cloud-resource-prefix", database.name),
+                    ("x-goog-spanner-route-to-leader", "true"),
+                    ("x-goog-spanner-request-id", req_id),
+                ],
+            )
+
+    @CrossSync.pytest
+    async def test_create_w_session_database_role_only(self):
+        await self._assert_create_with_database_role(
+            db_role=None,
+            session_role="session-role",
+            expected_creator_role="session-role",
+        )
+
+    @CrossSync.pytest
+    async def test_create_w_session_database_role_overrides_database_role(self):
+        await self._assert_create_with_database_role(
+            db_role="database-role",
+            session_role="session-role",
+            expected_creator_role="session-role",
+        )
+
+    @CrossSync.pytest
+    async def test_create_w_database_role_fallback_when_session_role_none(self):
+        await self._assert_create_with_database_role(
+            db_role=self.DATABASE_ROLE,
+            session_role=None,
+            expected_creator_role=self.DATABASE_ROLE,
+        )
+
+    @CrossSync.pytest
+    async def test_create_w_empty_session_role_falls_back_to_database_role(self):
+        await self._assert_create_with_database_role(
+            db_role=self.DATABASE_ROLE,
+            session_role="",
+            expected_creator_role=self.DATABASE_ROLE,
+        )
+
+    @CrossSync.pytest
+    async def test_create_w_empty_database_role_omits_session(self):
+        await self._assert_create_with_database_role(
+            db_role="",
+            session_role="",
+            expected_creator_role=None,
+        )
+
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
         return_value="global",
@@ -704,6 +786,44 @@ class TestSession(OpenTelemetryBase):
             "CloudSpanner.Session.ping",
             attributes=dict(self.BASE_ATTRIBUTES, x_goog_spanner_request_id=req_id),
         )
+
+    @mock.patch(
+        "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
+        return_value="global",
+    )
+    @CrossSync.pytest
+    async def test_ping_invokes_metrics_capture(self, mock_region):
+        gax_api = self._make_spanner_api()
+        gax_api.execute_sql.return_value = "1"
+        database = self._make_database()
+        database.spanner_api = gax_api
+        session = self._make_one(database)
+        session._session_id = self.SESSION_ID
+
+        with mock.patch(
+            "google.cloud.spanner_v1._async.session.MetricsCapture"
+        ) as mock_capture:
+            await session.ping()
+            mock_capture.assert_called_once_with(session._resource_info)
+
+    def test_resource_info_fallback_when_database_lacks_resource_info(self):
+        database = mock.Mock(spec=["_instance", "database_id"])
+        database.database_id = "test-db"
+        instance = mock.Mock(spec=["_client", "instance_id"])
+        instance.instance_id = "test-inst"
+        client = mock.Mock(spec=["project"])
+        client.project = "test-proj"
+        instance._client = client
+        database._instance = instance
+
+        session = self._make_one(database)
+        self.assertEqual(
+            session._resource_info,
+            {"project": "test-proj", "instance": "test-inst", "database": "test-db"},
+        )
+
+        session._database = None
+        self.assertIsNone(session._resource_info)
 
     @mock.patch(
         "google.cloud.spanner_v1._opentelemetry_tracing._get_cloud_region",
@@ -1218,9 +1338,13 @@ class TestSession(OpenTelemetryBase):
                 pass
 
         await session.create()
-        await session.run_in_transaction(unit_of_work)
+        with mock.patch(
+            "google.cloud.spanner_v1._async._helpers.asyncio.sleep"
+        ) as sleep_mock:
+            await session.run_in_transaction(unit_of_work)
 
         self.assertEqual(begin_transaction.call_count, 2)
+        sleep_mock.assert_called_once()
 
         begin_transaction.assert_called_with(
             request=BeginTransactionRequest(
@@ -1260,10 +1384,14 @@ class TestSession(OpenTelemetryBase):
                 pass
 
         await session.create()
-        await session.run_in_transaction(unit_of_work)
+        with mock.patch(
+            "google.cloud.spanner_v1._async._helpers.asyncio.sleep"
+        ) as sleep_mock:
+            await session.run_in_transaction(unit_of_work)
 
         # Verify retried BeginTransaction API call.
         self.assertEqual(begin_transaction.call_count, 2)
+        sleep_mock.assert_called_once()
 
         begin_transaction.assert_called_with(
             request=BeginTransactionRequest(
@@ -1307,10 +1435,14 @@ class TestSession(OpenTelemetryBase):
                 pass
 
         await session.create()
-        await session.run_in_transaction(unit_of_work)
+        with mock.patch(
+            "google.cloud.spanner_v1._async._helpers.asyncio.sleep"
+        ) as sleep_mock:
+            await session.run_in_transaction(unit_of_work)
 
         # Verify retried BeginTransaction API call.
         self.assertEqual(begin_transaction.call_count, 2)
+        sleep_mock.assert_called_once()
 
         begin_transaction.assert_called_with(
             request=BeginTransactionRequest(
@@ -1386,7 +1518,6 @@ class TestSession(OpenTelemetryBase):
             session=self.SESSION_NAME,
             mutations=txn._mutations,
             transaction_id=TRANSACTION_ID,
-            request_options=RequestOptions(),
         )
         gax_api.commit.assert_called_once_with(
             request=request,
@@ -1456,7 +1587,6 @@ class TestSession(OpenTelemetryBase):
                 session=session.name,
                 mutations=txn._mutations,
                 transaction_id=begin_transaction.return_value.id,
-                request_options=RequestOptions(),
             ),
             metadata=[
                 ("google-cloud-resource-prefix", database.name),
@@ -1542,7 +1672,6 @@ class TestSession(OpenTelemetryBase):
             session=self.SESSION_NAME,
             mutations=txn._mutations,
             transaction_id=TRANSACTION_ID,
-            request_options=RequestOptions(),
         )
         self.assertEqual(
             gax_api.commit.call_args_list,
@@ -1660,7 +1789,6 @@ class TestSession(OpenTelemetryBase):
             session=self.SESSION_NAME,
             mutations=txn._mutations,
             transaction_id=TRANSACTION_ID,
-            request_options=RequestOptions(),
         )
         self.assertEqual(
             gax_api.commit.call_args_list,
@@ -1757,7 +1885,6 @@ class TestSession(OpenTelemetryBase):
             session=self.SESSION_NAME,
             mutations=txn._mutations,
             transaction_id=TRANSACTION_ID,
-            request_options=RequestOptions(),
         )
         gax_api.commit.assert_called_once_with(
             request=request,
@@ -1800,13 +1927,18 @@ class TestSession(OpenTelemetryBase):
             called_with.append((txn, args, kw))
             txn.insert(TABLE_NAME, COLUMNS, VALUES)
 
-        # retry once w/ timeout_secs=1
-        def _time(_results=[1, 1.5]):
-            if len(_results) > 1:
-                return _results.pop(0)
-            return _results[0]
+        main_thread = threading.current_thread()
+        _results = [1, 1.5]
 
-        with mock.patch("time.time", _time):
+        # retry once w/ timeout_secs=1
+        def _time():
+            if threading.current_thread() is main_thread:
+                if len(_results) > 1:
+                    return _results.pop(0)
+                return _results[0]
+            return 1.0
+
+        with mock.patch("google.cloud.spanner_v1._async._helpers.time.time", _time):
             with mock.patch(
                 "google.cloud.spanner_v1._async._helpers.asyncio.sleep",
                 new_callable=mock.AsyncMock,
@@ -1845,7 +1977,6 @@ class TestSession(OpenTelemetryBase):
             session=self.SESSION_NAME,
             mutations=txn._mutations,
             transaction_id=TRANSACTION_ID,
-            request_options=RequestOptions(),
         )
         gax_api.commit.assert_called_once_with(
             request=request,
@@ -1877,12 +2008,17 @@ class TestSession(OpenTelemetryBase):
             called_with.append((txn, args, kw))
             txn.insert(TABLE_NAME, COLUMNS, VALUES)
 
+        main_thread = threading.current_thread()
+        _results = [1] * 100
+
         # retry several times to check backoff
-        def _time(_results=[1] * 100):
-            return _results.pop(0)
+        def _time():
+            if threading.current_thread() is main_thread:
+                return _results.pop(0)
+            return 1.0
 
         with (
-            mock.patch("time.time", _time),
+            mock.patch("google.cloud.spanner_v1._async._helpers.time.time", _time),
             mock.patch(
                 "google.cloud.spanner_v1._helpers.random.random", return_value=0
             ),
@@ -1982,7 +2118,6 @@ class TestSession(OpenTelemetryBase):
             session=self.SESSION_NAME,
             mutations=txn._mutations,
             transaction_id=TRANSACTION_ID,
-            request_options=RequestOptions(),
         )
         self.assertEqual(
             gax_api.commit.call_args_list,
@@ -2087,7 +2222,6 @@ class TestSession(OpenTelemetryBase):
             mutations=txn._mutations,
             transaction_id=TRANSACTION_ID,
             return_commit_stats=True,
-            request_options=RequestOptions(),
         )
         gax_api.commit.assert_called_once_with(
             request=request,
@@ -2153,7 +2287,6 @@ class TestSession(OpenTelemetryBase):
             mutations=txn._mutations,
             transaction_id=TRANSACTION_ID,
             return_commit_stats=True,
-            request_options=RequestOptions(),
         )
         gax_api.commit.assert_called_once_with(
             request=request,
@@ -2290,7 +2423,6 @@ class TestSession(OpenTelemetryBase):
             session=self.SESSION_NAME,
             mutations=txn._mutations,
             transaction_id=TRANSACTION_ID,
-            request_options=RequestOptions(),
         )
         gax_api.commit.assert_called_once_with(
             request=request,
@@ -2401,7 +2533,6 @@ class TestSession(OpenTelemetryBase):
             session=self.SESSION_NAME,
             mutations=txn._mutations,
             transaction_id=TRANSACTION_ID,
-            request_options=RequestOptions(),
         )
         self.assertEqual(
             gax_api.commit.call_args_list,
@@ -2806,11 +2937,15 @@ class TestSession(OpenTelemetryBase):
             return 3
 
         # check if current time > deadline
-        with mock.patch("time.time", _time_func):
+        with mock.patch(
+            "google.cloud.spanner_v1._async._helpers.time.time", _time_func
+        ):
             with pytest.raises(Exception):
                 _delay_until_retry(exc_mock, 2, 1, default_retry_delay=0)
 
-        with mock.patch("time.time", _time_func):
+        with mock.patch(
+            "google.cloud.spanner_v1._async._helpers.time.time", _time_func
+        ):
             with mock.patch(
                 "google.cloud.spanner_v1._helpers._get_retry_delay"
             ) as get_retry_delay_mock:
@@ -2822,3 +2957,117 @@ class TestSession(OpenTelemetryBase):
 
                     _delay_until_retry(exc_mock, 6, 1)
                     sleep_mock.assert_not_called()
+
+    @CrossSync.pytest
+    async def test_run_in_transaction_tracing_events_attached_to_parent_span(
+        self,
+    ):
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+            InMemorySpanExporter,
+        )
+        from opentelemetry.sdk.trace.sampling import ALWAYS_ON
+
+        tracer_provider = TracerProvider(sampler=ALWAYS_ON)
+        trace_exporter = InMemorySpanExporter()
+        tracer_provider.add_span_processor(SimpleSpanProcessor(trace_exporter))
+        tracer = tracer_provider.get_tracer("test")
+
+        transaction_pb = TransactionPB(id=TRANSACTION_ID)
+        now = datetime.datetime.now(timezone.utc).replace(tzinfo=UTC)
+        now_pb = _datetime_to_pb_timestamp(now)
+        aborted = _make_rpc_error(Aborted, trailing_metadata=[])
+        response = CommitResponse(commit_timestamp=now_pb)
+        gax_api = self._make_spanner_api()
+        gax_api.begin_transaction.return_value = transaction_pb
+        gax_api.commit.side_effect = [aborted, response]
+        database = self._make_database()
+        database.spanner_api = gax_api
+        session = self._make_one(database)
+        session._session_id = self.SESSION_ID
+
+        async def unit_of_work(transaction, *args, **kwargs):
+            transaction.insert(TABLE_NAME, COLUMNS, VALUES)
+            return "answer"
+
+        with tracer.start_as_current_span("ParentSpan"):
+            return_value = await session.run_in_transaction(
+                unit_of_work,
+                transaction_tag="test-tag",
+                default_retry_delay=0,
+            )
+
+        self.assertEqual(return_value, "answer")
+        finished_spans = trace_exporter.get_finished_spans()
+        self.assertEqual(len(finished_spans), 1)
+        parent_span = finished_spans[0]
+        self.assertEqual(parent_span.name, "ParentSpan")
+        self.assertIsNone(parent_span.attributes.get("transaction.tag"))
+        event_names = [event.name for event in parent_span.events]
+        self.assertIn(
+            "Transaction was aborted during commit, retrying",
+            event_names,
+        )
+        retry_event = next(
+            event
+            for event in parent_span.events
+            if event.name == "Transaction was aborted during commit, retrying"
+        )
+        self.assertEqual(retry_event.attributes.get("attempt"), 1)
+
+    @CrossSync.pytest
+    async def test_run_in_transaction_tracing_events_aborted_without_inner_errors(
+        self,
+    ):
+        from opentelemetry.sdk.trace import TracerProvider
+        from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+            InMemorySpanExporter,
+        )
+        from opentelemetry.sdk.trace.sampling import ALWAYS_ON
+
+        tracer_provider = TracerProvider(sampler=ALWAYS_ON)
+        trace_exporter = InMemorySpanExporter()
+        tracer_provider.add_span_processor(SimpleSpanProcessor(trace_exporter))
+        tracer = tracer_provider.get_tracer("test")
+
+        transaction_pb = TransactionPB(id=TRANSACTION_ID)
+        now = datetime.datetime.now(timezone.utc).replace(tzinfo=UTC)
+        now_pb = _datetime_to_pb_timestamp(now)
+        # Aborted raised without inner errors (defaults to empty tuple in GoogleAPICallError)
+        aborted = Aborted("aborted without inner errors")
+        response = CommitResponse(commit_timestamp=now_pb)
+        gax_api = self._make_spanner_api()
+        gax_api.begin_transaction.return_value = transaction_pb
+        gax_api.commit.side_effect = [aborted, response]
+        database = self._make_database()
+        database.spanner_api = gax_api
+        session = self._make_one(database)
+        session._session_id = self.SESSION_ID
+
+        async def unit_of_work(transaction, *args, **kwargs):
+            transaction.insert(TABLE_NAME, COLUMNS, VALUES)
+            return "answer"
+
+        with tracer.start_as_current_span("ParentSpan"):
+            return_value = await session.run_in_transaction(
+                unit_of_work,
+                default_retry_delay=0,
+            )
+
+        self.assertEqual(return_value, "answer")
+        finished_spans = trace_exporter.get_finished_spans()
+        self.assertEqual(len(finished_spans), 1)
+        parent_span = finished_spans[0]
+        event_names = [event.name for event in parent_span.events]
+        self.assertIn(
+            "Transaction was aborted during commit, retrying",
+            event_names,
+        )
+        retry_event = next(
+            event
+            for event in parent_span.events
+            if event.name == "Transaction was aborted during commit, retrying"
+        )
+        self.assertEqual(retry_event.attributes.get("attempt"), 1)

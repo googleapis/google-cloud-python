@@ -13,15 +13,40 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import sys
-
 import google.api_core as api_core
 
 from google.cloud.dataproc_v1 import gapic_version as package_version
 
 __version__ = package_version.__version__
 
-from importlib import metadata
+# PEP 0810: Explicit Lazy Imports
+# Python 3.15+ natively intercepts and defers these imports.
+# Developers can disable this behavior and force eager imports.
+# For more information, see:
+# https://docs.python.org/3.15/library/sys.html#sys.set_lazy_imports_filter
+# Older Python versions safely ignore this variable.
+__lazy_modules__ = {
+    "google.cloud.dataproc_v1.services.autoscaling_policy_service",
+    "google.cloud.dataproc_v1.services.batch_controller",
+    "google.cloud.dataproc_v1.services.cluster_controller",
+    "google.cloud.dataproc_v1.services.job_controller",
+    "google.cloud.dataproc_v1.services.node_group_controller",
+    "google.cloud.dataproc_v1.services.session_controller",
+    "google.cloud.dataproc_v1.services.session_template_controller",
+    "google.cloud.dataproc_v1.services.workflow_template_service",
+    "google.cloud.dataproc_v1.types.autoscaling_policies",
+    "google.cloud.dataproc_v1.types.batches",
+    "google.cloud.dataproc_v1.types.clusters",
+    "google.cloud.dataproc_v1.types.jobs",
+    "google.cloud.dataproc_v1.types.node_groups",
+    "google.cloud.dataproc_v1.types.operations",
+    "google.cloud.dataproc_v1.types.session_templates",
+    "google.cloud.dataproc_v1.types.sessions",
+    "google.cloud.dataproc_v1.types.shared",
+    "google.cloud.dataproc_v1.types.spark_common",
+    "google.cloud.dataproc_v1.types.workflow_templates",
+}
+
 
 from .services.autoscaling_policy_service import (
     AutoscalingPolicyServiceAsyncClient,
@@ -62,6 +87,24 @@ from .types.autoscaling_policies import (
     UpdateAutoscalingPolicyRequest,
 )
 from .types.batches import (
+    AccessSparkApplicationEnvironmentInfoRequest,
+    AccessSparkApplicationEnvironmentInfoResponse,
+    AccessSparkApplicationJobRequest,
+    AccessSparkApplicationJobResponse,
+    AccessSparkApplicationNativeBuildInfoRequest,
+    AccessSparkApplicationNativeBuildInfoResponse,
+    AccessSparkApplicationNativeSqlQueryRequest,
+    AccessSparkApplicationNativeSqlQueryResponse,
+    AccessSparkApplicationRequest,
+    AccessSparkApplicationResponse,
+    AccessSparkApplicationSqlQueryRequest,
+    AccessSparkApplicationSqlQueryResponse,
+    AccessSparkApplicationSqlSparkPlanGraphRequest,
+    AccessSparkApplicationSqlSparkPlanGraphResponse,
+    AccessSparkApplicationStageAttemptRequest,
+    AccessSparkApplicationStageAttemptResponse,
+    AccessSparkApplicationStageRddOperationGraphRequest,
+    AccessSparkApplicationStageRddOperationGraphResponse,
     Batch,
     CreateBatchRequest,
     DeleteBatchRequest,
@@ -70,12 +113,39 @@ from .types.batches import (
     ListBatchesResponse,
     PySparkBatch,
     PySparkNotebookBatch,
+    SearchSparkApplicationExecutorsRequest,
+    SearchSparkApplicationExecutorsResponse,
+    SearchSparkApplicationExecutorStageSummaryRequest,
+    SearchSparkApplicationExecutorStageSummaryResponse,
+    SearchSparkApplicationJobsRequest,
+    SearchSparkApplicationJobsResponse,
+    SearchSparkApplicationNativeSqlQueriesRequest,
+    SearchSparkApplicationNativeSqlQueriesResponse,
+    SearchSparkApplicationSqlQueriesRequest,
+    SearchSparkApplicationSqlQueriesResponse,
+    SearchSparkApplicationsRequest,
+    SearchSparkApplicationsResponse,
+    SearchSparkApplicationStageAttemptsRequest,
+    SearchSparkApplicationStageAttemptsResponse,
+    SearchSparkApplicationStageAttemptTasksRequest,
+    SearchSparkApplicationStageAttemptTasksResponse,
+    SearchSparkApplicationStagesRequest,
+    SearchSparkApplicationStagesResponse,
     SparkBatch,
     SparkRBatch,
     SparkSqlBatch,
+    SummarizeSparkApplicationExecutorsRequest,
+    SummarizeSparkApplicationExecutorsResponse,
+    SummarizeSparkApplicationJobsRequest,
+    SummarizeSparkApplicationJobsResponse,
+    SummarizeSparkApplicationStageAttemptTasksRequest,
+    SummarizeSparkApplicationStageAttemptTasksResponse,
+    SummarizeSparkApplicationStagesRequest,
+    SummarizeSparkApplicationStagesResponse,
 )
 from .types.clusters import (
     AcceleratorConfig,
+    AttachedDiskConfig,
     AutoscalingConfig,
     AuxiliaryNodeGroup,
     AuxiliaryServicesConfig,
@@ -92,6 +162,7 @@ from .types.clusters import (
     DiskConfig,
     EncryptionConfig,
     EndpointConfig,
+    FlexibleInstanceGroupConfig,
     GceClusterConfig,
     GetClusterRequest,
     IdentityConfig,
@@ -104,10 +175,12 @@ from .types.clusters import (
     ListClustersResponse,
     ManagedGroupConfig,
     MetastoreConfig,
+    MultiZoneConfig,
     NodeGroup,
     NodeGroupAffinity,
     NodeInitializationAction,
     ReservationAffinity,
+    SchedulingConfig,
     SecurityConfig,
     ShieldedInstanceConfig,
     SoftwareConfig,
@@ -168,14 +241,58 @@ from .types.session_templates import (
     UpdateSessionTemplateRequest,
 )
 from .types.sessions import (
+    AccessSessionSparkApplicationEnvironmentInfoRequest,
+    AccessSessionSparkApplicationEnvironmentInfoResponse,
+    AccessSessionSparkApplicationJobRequest,
+    AccessSessionSparkApplicationJobResponse,
+    AccessSessionSparkApplicationNativeBuildInfoRequest,
+    AccessSessionSparkApplicationNativeBuildInfoResponse,
+    AccessSessionSparkApplicationNativeSqlQueryRequest,
+    AccessSessionSparkApplicationNativeSqlQueryResponse,
+    AccessSessionSparkApplicationRequest,
+    AccessSessionSparkApplicationResponse,
+    AccessSessionSparkApplicationSqlQueryRequest,
+    AccessSessionSparkApplicationSqlQueryResponse,
+    AccessSessionSparkApplicationSqlSparkPlanGraphRequest,
+    AccessSessionSparkApplicationSqlSparkPlanGraphResponse,
+    AccessSessionSparkApplicationStageAttemptRequest,
+    AccessSessionSparkApplicationStageAttemptResponse,
+    AccessSessionSparkApplicationStageRddOperationGraphRequest,
+    AccessSessionSparkApplicationStageRddOperationGraphResponse,
     CreateSessionRequest,
     DeleteSessionRequest,
     GetSessionRequest,
     JupyterConfig,
     ListSessionsRequest,
     ListSessionsResponse,
+    SearchSessionSparkApplicationExecutorsRequest,
+    SearchSessionSparkApplicationExecutorsResponse,
+    SearchSessionSparkApplicationExecutorStageSummaryRequest,
+    SearchSessionSparkApplicationExecutorStageSummaryResponse,
+    SearchSessionSparkApplicationJobsRequest,
+    SearchSessionSparkApplicationJobsResponse,
+    SearchSessionSparkApplicationNativeSqlQueriesRequest,
+    SearchSessionSparkApplicationNativeSqlQueriesResponse,
+    SearchSessionSparkApplicationSqlQueriesRequest,
+    SearchSessionSparkApplicationSqlQueriesResponse,
+    SearchSessionSparkApplicationsRequest,
+    SearchSessionSparkApplicationsResponse,
+    SearchSessionSparkApplicationStageAttemptsRequest,
+    SearchSessionSparkApplicationStageAttemptsResponse,
+    SearchSessionSparkApplicationStageAttemptTasksRequest,
+    SearchSessionSparkApplicationStageAttemptTasksResponse,
+    SearchSessionSparkApplicationStagesRequest,
+    SearchSessionSparkApplicationStagesResponse,
     Session,
     SparkConnectConfig,
+    SummarizeSessionSparkApplicationExecutorsRequest,
+    SummarizeSessionSparkApplicationExecutorsResponse,
+    SummarizeSessionSparkApplicationJobsRequest,
+    SummarizeSessionSparkApplicationJobsResponse,
+    SummarizeSessionSparkApplicationStageAttemptTasksRequest,
+    SummarizeSessionSparkApplicationStageAttemptTasksResponse,
+    SummarizeSessionSparkApplicationStagesRequest,
+    SummarizeSessionSparkApplicationStagesResponse,
     TerminateSessionRequest,
 )
 from .types.shared import (
@@ -195,9 +312,75 @@ from .types.shared import (
     RepositoryConfig,
     RuntimeConfig,
     RuntimeInfo,
+    SparkApplication,
     SparkHistoryServerConfig,
     UsageMetrics,
     UsageSnapshot,
+)
+from .types.spark_common import (
+    AccumulableInfo,
+    ApplicationAttemptInfo,
+    ApplicationContextIngestionStatus,
+    ApplicationEnvironmentInfo,
+    ApplicationInfo,
+    BuildInfo,
+    ConsolidatedExecutorSummary,
+    DeterministicLevel,
+    ExecutorMetrics,
+    ExecutorMetricsDistributions,
+    ExecutorPeakMetricsDistributions,
+    ExecutorResourceRequest,
+    ExecutorStageSummary,
+    ExecutorStatus,
+    ExecutorSummary,
+    FallbackReason,
+    InputMetrics,
+    InputQuantileMetrics,
+    JobData,
+    JobExecutionStatus,
+    JobsSummary,
+    MemoryMetrics,
+    NativeBuildInfoUiData,
+    NativeSqlExecutionUiData,
+    OutputMetrics,
+    OutputQuantileMetrics,
+    QuantileDataStatus,
+    Quantiles,
+    RddOperationCluster,
+    RddOperationEdge,
+    RddOperationGraph,
+    RddOperationNode,
+    ResourceInformation,
+    ResourceProfileInfo,
+    ShufflePushReadMetrics,
+    ShufflePushReadQuantileMetrics,
+    ShuffleReadMetrics,
+    ShuffleReadQuantileMetrics,
+    ShuffleWriteMetrics,
+    ShuffleWriteQuantileMetrics,
+    SparkPlanGraph,
+    SparkPlanGraphCluster,
+    SparkPlanGraphEdge,
+    SparkPlanGraphNode,
+    SparkPlanGraphNodeWrapper,
+    SparkRuntimeInfo,
+    SpeculationStageSummary,
+    SqlExecutionUiData,
+    SqlPlanMetric,
+    StageAttemptTasksSummary,
+    StageData,
+    StageInputMetrics,
+    StageMetrics,
+    StageOutputMetrics,
+    StageShufflePushReadMetrics,
+    StageShuffleReadMetrics,
+    StageShuffleWriteMetrics,
+    StagesSummary,
+    StageStatus,
+    TaskData,
+    TaskMetrics,
+    TaskQuantileMetrics,
+    TaskResourceRequest,
 )
 from .types.workflow_templates import (
     ClusterOperation,
@@ -223,89 +406,6 @@ from .types.workflow_templates import (
     WorkflowTemplatePlacement,
 )
 
-if hasattr(api_core, "check_python_version") and hasattr(
-    api_core, "check_dependency_versions"
-):  # pragma: NO COVER
-    api_core.check_python_version("google.cloud.dataproc_v1")  # type: ignore
-    api_core.check_dependency_versions("google.cloud.dataproc_v1")  # type: ignore
-else:  # pragma: NO COVER
-    # An older version of api_core is installed which does not define the
-    # functions above. We do equivalent checks manually.
-    try:
-        import warnings
-
-        _py_version_str = sys.version.split()[0]
-        _package_label = "google.cloud.dataproc_v1"
-        if sys.version_info < (3, 10):
-            warnings.warn(
-                "You are using a non-supported Python version "
-                + f"({_py_version_str}).  Google will not post any further "
-                + f"updates to {_package_label} supporting this Python version. "
-                + "Please upgrade to the latest Python version, or at "
-                + f"least to Python 3.10, and then update {_package_label}.",
-                FutureWarning,
-            )
-
-        def parse_version_to_tuple(version_string: str):
-            """Safely converts a semantic version string to a comparable tuple of integers.
-            Example: "4.25.8" -> (4, 25, 8)
-            Ignores non-numeric parts and handles common version formats.
-            Args:
-                version_string: Version string in the format "x.y.z" or "x.y.z<suffix>"
-            Returns:
-                Tuple of integers for the parsed version string.
-            """
-            parts = []
-            for part in version_string.split("."):
-                try:
-                    parts.append(int(part))
-                except ValueError:
-                    # If it's a non-numeric part (e.g., '1.0.0b1' -> 'b1'), stop here.
-                    # This is a simplification compared to 'packaging.parse_version', but sufficient
-                    # for comparing strictly numeric semantic versions.
-                    break
-            return tuple(parts)
-
-        def _get_version(dependency_name):
-            try:
-                version_string: str = metadata.version(dependency_name)
-                parsed_version = parse_version_to_tuple(version_string)
-                return (parsed_version, version_string)
-            except Exception:
-                # Catch exceptions from metadata.version() (e.g., PackageNotFoundError)
-                # or errors during parse_version_to_tuple
-                return (None, "--")
-
-        _dependency_package = "google.protobuf"
-        _next_supported_version = "4.25.8"
-        _next_supported_version_tuple = (4, 25, 8)
-        _recommendation = " (we recommend 6.x)"
-        (_version_used, _version_used_string) = _get_version(_dependency_package)
-        if _version_used and _version_used < _next_supported_version_tuple:
-            warnings.warn(
-                f"Package {_package_label} depends on "
-                + f"{_dependency_package}, currently installed at version "
-                + f"{_version_used_string}. Future updates to "
-                + f"{_package_label} will require {_dependency_package} at "
-                + f"version {_next_supported_version} or higher{_recommendation}."
-                + " Please ensure "
-                + "that either (a) your Python environment doesn't pin the "
-                + f"version of {_dependency_package}, so that updates to "
-                + f"{_package_label} can require the higher version, or "
-                + "(b) you manually update your Python environment to use at "
-                + f"least version {_next_supported_version} of "
-                + f"{_dependency_package}.",
-                FutureWarning,
-            )
-    except Exception:
-        warnings.warn(
-            "Could not determine the version of Python "
-            + "currently being used. To continue receiving "
-            + "updates for {_package_label}, ensure you are "
-            + "using a supported version of Python; see "
-            + "https://devguide.python.org/versions/"
-        )
-
 __all__ = (
     "AutoscalingPolicyServiceAsyncClient",
     "BatchControllerAsyncClient",
@@ -316,6 +416,48 @@ __all__ = (
     "SessionTemplateControllerAsyncClient",
     "WorkflowTemplateServiceAsyncClient",
     "AcceleratorConfig",
+    "AccessSessionSparkApplicationEnvironmentInfoRequest",
+    "AccessSessionSparkApplicationEnvironmentInfoResponse",
+    "AccessSessionSparkApplicationJobRequest",
+    "AccessSessionSparkApplicationJobResponse",
+    "AccessSessionSparkApplicationNativeBuildInfoRequest",
+    "AccessSessionSparkApplicationNativeBuildInfoResponse",
+    "AccessSessionSparkApplicationNativeSqlQueryRequest",
+    "AccessSessionSparkApplicationNativeSqlQueryResponse",
+    "AccessSessionSparkApplicationRequest",
+    "AccessSessionSparkApplicationResponse",
+    "AccessSessionSparkApplicationSqlQueryRequest",
+    "AccessSessionSparkApplicationSqlQueryResponse",
+    "AccessSessionSparkApplicationSqlSparkPlanGraphRequest",
+    "AccessSessionSparkApplicationSqlSparkPlanGraphResponse",
+    "AccessSessionSparkApplicationStageAttemptRequest",
+    "AccessSessionSparkApplicationStageAttemptResponse",
+    "AccessSessionSparkApplicationStageRddOperationGraphRequest",
+    "AccessSessionSparkApplicationStageRddOperationGraphResponse",
+    "AccessSparkApplicationEnvironmentInfoRequest",
+    "AccessSparkApplicationEnvironmentInfoResponse",
+    "AccessSparkApplicationJobRequest",
+    "AccessSparkApplicationJobResponse",
+    "AccessSparkApplicationNativeBuildInfoRequest",
+    "AccessSparkApplicationNativeBuildInfoResponse",
+    "AccessSparkApplicationNativeSqlQueryRequest",
+    "AccessSparkApplicationNativeSqlQueryResponse",
+    "AccessSparkApplicationRequest",
+    "AccessSparkApplicationResponse",
+    "AccessSparkApplicationSqlQueryRequest",
+    "AccessSparkApplicationSqlQueryResponse",
+    "AccessSparkApplicationSqlSparkPlanGraphRequest",
+    "AccessSparkApplicationSqlSparkPlanGraphResponse",
+    "AccessSparkApplicationStageAttemptRequest",
+    "AccessSparkApplicationStageAttemptResponse",
+    "AccessSparkApplicationStageRddOperationGraphRequest",
+    "AccessSparkApplicationStageRddOperationGraphResponse",
+    "AccumulableInfo",
+    "ApplicationAttemptInfo",
+    "ApplicationContextIngestionStatus",
+    "ApplicationEnvironmentInfo",
+    "ApplicationInfo",
+    "AttachedDiskConfig",
     "AuthenticationConfig",
     "AutoscalingConfig",
     "AutoscalingPolicy",
@@ -328,6 +470,7 @@ __all__ = (
     "Batch",
     "BatchControllerClient",
     "BatchOperationMetadata",
+    "BuildInfo",
     "CancelJobRequest",
     "Cluster",
     "ClusterConfig",
@@ -340,6 +483,7 @@ __all__ = (
     "ClusterStatus",
     "Component",
     "ConfidentialInstanceConfig",
+    "ConsolidatedExecutorSummary",
     "CreateAutoscalingPolicyRequest",
     "CreateBatchRequest",
     "CreateClusterRequest",
@@ -355,6 +499,7 @@ __all__ = (
     "DeleteSessionRequest",
     "DeleteSessionTemplateRequest",
     "DeleteWorkflowTemplateRequest",
+    "DeterministicLevel",
     "DiagnoseClusterRequest",
     "DiagnoseClusterResults",
     "DiskConfig",
@@ -363,7 +508,16 @@ __all__ = (
     "EndpointConfig",
     "EnvironmentConfig",
     "ExecutionConfig",
+    "ExecutorMetrics",
+    "ExecutorMetricsDistributions",
+    "ExecutorPeakMetricsDistributions",
+    "ExecutorResourceRequest",
+    "ExecutorStageSummary",
+    "ExecutorStatus",
+    "ExecutorSummary",
     "FailureAction",
+    "FallbackReason",
+    "FlexibleInstanceGroupConfig",
     "FlinkJob",
     "GceClusterConfig",
     "GetAutoscalingPolicyRequest",
@@ -380,6 +534,8 @@ __all__ = (
     "HadoopJob",
     "HiveJob",
     "IdentityConfig",
+    "InputMetrics",
+    "InputQuantileMetrics",
     "InstanceFlexibilityPolicy",
     "InstanceGroupAutoscalingPolicyConfig",
     "InstanceGroupConfig",
@@ -388,11 +544,14 @@ __all__ = (
     "InstantiateWorkflowTemplateRequest",
     "Job",
     "JobControllerClient",
+    "JobData",
+    "JobExecutionStatus",
     "JobMetadata",
     "JobPlacement",
     "JobReference",
     "JobScheduling",
     "JobStatus",
+    "JobsSummary",
     "JupyterConfig",
     "KerberosConfig",
     "KubernetesClusterConfig",
@@ -415,13 +574,19 @@ __all__ = (
     "LoggingConfig",
     "ManagedCluster",
     "ManagedGroupConfig",
+    "MemoryMetrics",
     "MetastoreConfig",
+    "MultiZoneConfig",
+    "NativeBuildInfoUiData",
+    "NativeSqlExecutionUiData",
     "NodeGroup",
     "NodeGroupAffinity",
     "NodeGroupControllerClient",
     "NodeGroupOperationMetadata",
     "NodeInitializationAction",
     "OrderedJob",
+    "OutputMetrics",
+    "OutputQuantileMetrics",
     "ParameterValidation",
     "PeripheralsConfig",
     "PigJob",
@@ -430,13 +595,58 @@ __all__ = (
     "PySparkBatch",
     "PySparkJob",
     "PySparkNotebookBatch",
+    "QuantileDataStatus",
+    "Quantiles",
     "QueryList",
+    "RddOperationCluster",
+    "RddOperationEdge",
+    "RddOperationGraph",
+    "RddOperationNode",
     "RegexValidation",
     "RepositoryConfig",
     "ReservationAffinity",
     "ResizeNodeGroupRequest",
+    "ResourceInformation",
+    "ResourceProfileInfo",
     "RuntimeConfig",
     "RuntimeInfo",
+    "SchedulingConfig",
+    "SearchSessionSparkApplicationExecutorStageSummaryRequest",
+    "SearchSessionSparkApplicationExecutorStageSummaryResponse",
+    "SearchSessionSparkApplicationExecutorsRequest",
+    "SearchSessionSparkApplicationExecutorsResponse",
+    "SearchSessionSparkApplicationJobsRequest",
+    "SearchSessionSparkApplicationJobsResponse",
+    "SearchSessionSparkApplicationNativeSqlQueriesRequest",
+    "SearchSessionSparkApplicationNativeSqlQueriesResponse",
+    "SearchSessionSparkApplicationSqlQueriesRequest",
+    "SearchSessionSparkApplicationSqlQueriesResponse",
+    "SearchSessionSparkApplicationStageAttemptTasksRequest",
+    "SearchSessionSparkApplicationStageAttemptTasksResponse",
+    "SearchSessionSparkApplicationStageAttemptsRequest",
+    "SearchSessionSparkApplicationStageAttemptsResponse",
+    "SearchSessionSparkApplicationStagesRequest",
+    "SearchSessionSparkApplicationStagesResponse",
+    "SearchSessionSparkApplicationsRequest",
+    "SearchSessionSparkApplicationsResponse",
+    "SearchSparkApplicationExecutorStageSummaryRequest",
+    "SearchSparkApplicationExecutorStageSummaryResponse",
+    "SearchSparkApplicationExecutorsRequest",
+    "SearchSparkApplicationExecutorsResponse",
+    "SearchSparkApplicationJobsRequest",
+    "SearchSparkApplicationJobsResponse",
+    "SearchSparkApplicationNativeSqlQueriesRequest",
+    "SearchSparkApplicationNativeSqlQueriesResponse",
+    "SearchSparkApplicationSqlQueriesRequest",
+    "SearchSparkApplicationSqlQueriesResponse",
+    "SearchSparkApplicationStageAttemptTasksRequest",
+    "SearchSparkApplicationStageAttemptTasksResponse",
+    "SearchSparkApplicationStageAttemptsRequest",
+    "SearchSparkApplicationStageAttemptsResponse",
+    "SearchSparkApplicationStagesRequest",
+    "SearchSparkApplicationStagesResponse",
+    "SearchSparkApplicationsRequest",
+    "SearchSparkApplicationsResponse",
     "SecurityConfig",
     "Session",
     "SessionControllerClient",
@@ -444,19 +654,65 @@ __all__ = (
     "SessionTemplate",
     "SessionTemplateControllerClient",
     "ShieldedInstanceConfig",
+    "ShufflePushReadMetrics",
+    "ShufflePushReadQuantileMetrics",
+    "ShuffleReadMetrics",
+    "ShuffleReadQuantileMetrics",
+    "ShuffleWriteMetrics",
+    "ShuffleWriteQuantileMetrics",
     "SoftwareConfig",
+    "SparkApplication",
     "SparkBatch",
     "SparkConnectConfig",
     "SparkHistoryServerConfig",
     "SparkJob",
+    "SparkPlanGraph",
+    "SparkPlanGraphCluster",
+    "SparkPlanGraphEdge",
+    "SparkPlanGraphNode",
+    "SparkPlanGraphNodeWrapper",
     "SparkRBatch",
     "SparkRJob",
+    "SparkRuntimeInfo",
     "SparkSqlBatch",
     "SparkSqlJob",
+    "SpeculationStageSummary",
+    "SqlExecutionUiData",
+    "SqlPlanMetric",
+    "StageAttemptTasksSummary",
+    "StageData",
+    "StageInputMetrics",
+    "StageMetrics",
+    "StageOutputMetrics",
+    "StageShufflePushReadMetrics",
+    "StageShuffleReadMetrics",
+    "StageShuffleWriteMetrics",
+    "StageStatus",
+    "StagesSummary",
     "StartClusterRequest",
     "StartupConfig",
     "StopClusterRequest",
     "SubmitJobRequest",
+    "SummarizeSessionSparkApplicationExecutorsRequest",
+    "SummarizeSessionSparkApplicationExecutorsResponse",
+    "SummarizeSessionSparkApplicationJobsRequest",
+    "SummarizeSessionSparkApplicationJobsResponse",
+    "SummarizeSessionSparkApplicationStageAttemptTasksRequest",
+    "SummarizeSessionSparkApplicationStageAttemptTasksResponse",
+    "SummarizeSessionSparkApplicationStagesRequest",
+    "SummarizeSessionSparkApplicationStagesResponse",
+    "SummarizeSparkApplicationExecutorsRequest",
+    "SummarizeSparkApplicationExecutorsResponse",
+    "SummarizeSparkApplicationJobsRequest",
+    "SummarizeSparkApplicationJobsResponse",
+    "SummarizeSparkApplicationStageAttemptTasksRequest",
+    "SummarizeSparkApplicationStageAttemptTasksResponse",
+    "SummarizeSparkApplicationStagesRequest",
+    "SummarizeSparkApplicationStagesResponse",
+    "TaskData",
+    "TaskMetrics",
+    "TaskQuantileMetrics",
+    "TaskResourceRequest",
     "TemplateParameter",
     "TerminateSessionRequest",
     "TrinoJob",
@@ -477,3 +733,6 @@ __all__ = (
     "WorkflowTemplateServiceClient",
     "YarnApplication",
 )
+
+api_core.check_python_version("google.cloud.dataproc_v1")
+api_core.check_dependency_versions("google.cloud.dataproc_v1")

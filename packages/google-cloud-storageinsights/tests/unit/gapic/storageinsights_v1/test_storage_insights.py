@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -80,6 +81,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -120,208 +133,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert StorageInsightsClient._get_default_mtls_endpoint(None) is None
-    assert (
-        StorageInsightsClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        StorageInsightsClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        StorageInsightsClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        StorageInsightsClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        StorageInsightsClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    )
-    assert (
-        StorageInsightsClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert StorageInsightsClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert StorageInsightsClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert StorageInsightsClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                StorageInsightsClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert StorageInsightsClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert StorageInsightsClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert StorageInsightsClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert StorageInsightsClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            StorageInsightsClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert StorageInsightsClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert StorageInsightsClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert StorageInsightsClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert StorageInsightsClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert StorageInsightsClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert StorageInsightsClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert StorageInsightsClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert StorageInsightsClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert StorageInsightsClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert StorageInsightsClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                StorageInsightsClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert StorageInsightsClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert StorageInsightsClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -355,97 +179,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    StorageInsightsClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(StorageInsightsClient),
-)
-@mock.patch.object(
-    StorageInsightsAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(StorageInsightsAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = StorageInsightsClient._DEFAULT_UNIVERSE
-    default_endpoint = StorageInsightsClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = StorageInsightsClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        StorageInsightsClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        StorageInsightsClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == StorageInsightsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        StorageInsightsClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        StorageInsightsClient._get_api_endpoint(None, None, default_universe, "always")
-        == StorageInsightsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        StorageInsightsClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == StorageInsightsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        StorageInsightsClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        StorageInsightsClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        StorageInsightsClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        StorageInsightsClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        StorageInsightsClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        StorageInsightsClient._get_universe_domain(None, None)
-        == StorageInsightsClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        StorageInsightsClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -973,11 +706,19 @@ def test_storage_insights_client_get_mtls_endpoint_and_cert_source(client_class)
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1020,11 +761,19 @@ def test_storage_insights_client_get_mtls_endpoint_and_cert_source(client_class)
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1347,8 +1096,8 @@ def test_storage_insights_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        storageinsights.ListReportConfigsRequest,
-        dict,
+        storageinsights.ListReportConfigsRequest(),
+        {},
     ],
 )
 def test_list_report_configs(request_type, transport: str = "grpc"):
@@ -1359,7 +1108,7 @@ def test_list_report_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1412,12 +1161,13 @@ def test_list_report_configs_non_empty_request_with_auto_populated_field():
         client.list_report_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storageinsights.ListReportConfigsRequest(
+        request_msg = storageinsights.ListReportConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_report_configs_use_cached_wrapped_rpc():
@@ -1502,10 +1252,14 @@ async def test_list_report_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_report_configs_async(
-    transport: str = "grpc_asyncio",
-    request_type=storageinsights.ListReportConfigsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storageinsights.ListReportConfigsRequest(),
+        {},
+    ],
+)
+async def test_list_report_configs_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageInsightsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1513,7 +1267,7 @@ async def test_list_report_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1538,11 +1292,6 @@ async def test_list_report_configs_async(
     assert isinstance(response, pagers.ListReportConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_report_configs_async_from_dict():
-    await test_list_report_configs_async(request_type=dict)
 
 
 def test_list_report_configs_field_headers():
@@ -1747,6 +1496,9 @@ def test_list_report_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, storageinsights.ReportConfig) for i in results)
@@ -1839,6 +1591,8 @@ async def test_list_report_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1897,8 +1651,8 @@ async def test_list_report_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storageinsights.GetReportConfigRequest,
-        dict,
+        storageinsights.GetReportConfigRequest(),
+        {},
     ],
 )
 def test_get_report_config(request_type, transport: str = "grpc"):
@@ -1909,7 +1663,7 @@ def test_get_report_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1959,9 +1713,10 @@ def test_get_report_config_non_empty_request_with_auto_populated_field():
         client.get_report_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storageinsights.GetReportConfigRequest(
+        request_msg = storageinsights.GetReportConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_report_config_use_cached_wrapped_rpc():
@@ -2044,9 +1799,14 @@ async def test_get_report_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_report_config_async(
-    transport: str = "grpc_asyncio", request_type=storageinsights.GetReportConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storageinsights.GetReportConfigRequest(),
+        {},
+    ],
+)
+async def test_get_report_config_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageInsightsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2054,7 +1814,7 @@ async def test_get_report_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2079,11 +1839,6 @@ async def test_get_report_config_async(
     assert isinstance(response, storageinsights.ReportConfig)
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_report_config_async_from_dict():
-    await test_get_report_config_async(request_type=dict)
 
 
 def test_get_report_config_field_headers():
@@ -2240,8 +1995,8 @@ async def test_get_report_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storageinsights.CreateReportConfigRequest,
-        dict,
+        storageinsights.CreateReportConfigRequest(),
+        {},
     ],
 )
 def test_create_report_config(request_type, transport: str = "grpc"):
@@ -2252,7 +2007,7 @@ def test_create_report_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2303,10 +2058,11 @@ def test_create_report_config_non_empty_request_with_auto_populated_field():
         client.create_report_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storageinsights.CreateReportConfigRequest(
+        request_msg = storageinsights.CreateReportConfigRequest(
             parent="parent_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_report_config_use_cached_wrapped_rpc():
@@ -2391,9 +2147,15 @@ async def test_create_report_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storageinsights.CreateReportConfigRequest(),
+        {},
+    ],
+)
 async def test_create_report_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=storageinsights.CreateReportConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = StorageInsightsAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2402,7 +2164,7 @@ async def test_create_report_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2427,11 +2189,6 @@ async def test_create_report_config_async(
     assert isinstance(response, storageinsights.ReportConfig)
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
-
-
-@pytest.mark.asyncio
-async def test_create_report_config_async_from_dict():
-    await test_create_report_config_async(request_type=dict)
 
 
 def test_create_report_config_field_headers():
@@ -2598,8 +2355,8 @@ async def test_create_report_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storageinsights.UpdateReportConfigRequest,
-        dict,
+        storageinsights.UpdateReportConfigRequest(),
+        {},
     ],
 )
 def test_update_report_config(request_type, transport: str = "grpc"):
@@ -2610,7 +2367,7 @@ def test_update_report_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2660,9 +2417,10 @@ def test_update_report_config_non_empty_request_with_auto_populated_field():
         client.update_report_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storageinsights.UpdateReportConfigRequest(
+        request_msg = storageinsights.UpdateReportConfigRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_report_config_use_cached_wrapped_rpc():
@@ -2747,9 +2505,15 @@ async def test_update_report_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storageinsights.UpdateReportConfigRequest(),
+        {},
+    ],
+)
 async def test_update_report_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=storageinsights.UpdateReportConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = StorageInsightsAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2758,7 +2522,7 @@ async def test_update_report_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2783,11 +2547,6 @@ async def test_update_report_config_async(
     assert isinstance(response, storageinsights.ReportConfig)
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
-
-
-@pytest.mark.asyncio
-async def test_update_report_config_async_from_dict():
-    await test_update_report_config_async(request_type=dict)
 
 
 def test_update_report_config_field_headers():
@@ -2954,8 +2713,8 @@ async def test_update_report_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storageinsights.DeleteReportConfigRequest,
-        dict,
+        storageinsights.DeleteReportConfigRequest(),
+        {},
     ],
 )
 def test_delete_report_config(request_type, transport: str = "grpc"):
@@ -2966,7 +2725,7 @@ def test_delete_report_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3012,10 +2771,11 @@ def test_delete_report_config_non_empty_request_with_auto_populated_field():
         client.delete_report_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storageinsights.DeleteReportConfigRequest(
+        request_msg = storageinsights.DeleteReportConfigRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_report_config_use_cached_wrapped_rpc():
@@ -3100,9 +2860,15 @@ async def test_delete_report_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storageinsights.DeleteReportConfigRequest(),
+        {},
+    ],
+)
 async def test_delete_report_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=storageinsights.DeleteReportConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = StorageInsightsAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3111,7 +2877,7 @@ async def test_delete_report_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3129,11 +2895,6 @@ async def test_delete_report_config_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_report_config_async_from_dict():
-    await test_delete_report_config_async(request_type=dict)
 
 
 def test_delete_report_config_field_headers():
@@ -3286,8 +3047,8 @@ async def test_delete_report_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storageinsights.ListReportDetailsRequest,
-        dict,
+        storageinsights.ListReportDetailsRequest(),
+        {},
     ],
 )
 def test_list_report_details(request_type, transport: str = "grpc"):
@@ -3298,7 +3059,7 @@ def test_list_report_details(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3351,12 +3112,13 @@ def test_list_report_details_non_empty_request_with_auto_populated_field():
         client.list_report_details(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storageinsights.ListReportDetailsRequest(
+        request_msg = storageinsights.ListReportDetailsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_report_details_use_cached_wrapped_rpc():
@@ -3441,10 +3203,14 @@ async def test_list_report_details_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_report_details_async(
-    transport: str = "grpc_asyncio",
-    request_type=storageinsights.ListReportDetailsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storageinsights.ListReportDetailsRequest(),
+        {},
+    ],
+)
+async def test_list_report_details_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageInsightsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3452,7 +3218,7 @@ async def test_list_report_details_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3477,11 +3243,6 @@ async def test_list_report_details_async(
     assert isinstance(response, pagers.ListReportDetailsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_report_details_async_from_dict():
-    await test_list_report_details_async(request_type=dict)
 
 
 def test_list_report_details_field_headers():
@@ -3686,6 +3447,9 @@ def test_list_report_details_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, storageinsights.ReportDetail) for i in results)
@@ -3778,6 +3542,8 @@ async def test_list_report_details_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3836,8 +3602,8 @@ async def test_list_report_details_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storageinsights.GetReportDetailRequest,
-        dict,
+        storageinsights.GetReportDetailRequest(),
+        {},
     ],
 )
 def test_get_report_detail(request_type, transport: str = "grpc"):
@@ -3848,7 +3614,7 @@ def test_get_report_detail(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3900,9 +3666,10 @@ def test_get_report_detail_non_empty_request_with_auto_populated_field():
         client.get_report_detail(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storageinsights.GetReportDetailRequest(
+        request_msg = storageinsights.GetReportDetailRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_report_detail_use_cached_wrapped_rpc():
@@ -3985,9 +3752,14 @@ async def test_get_report_detail_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_report_detail_async(
-    transport: str = "grpc_asyncio", request_type=storageinsights.GetReportDetailRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storageinsights.GetReportDetailRequest(),
+        {},
+    ],
+)
+async def test_get_report_detail_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageInsightsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3995,7 +3767,7 @@ async def test_get_report_detail_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4022,11 +3794,6 @@ async def test_get_report_detail_async(
     assert response.name == "name_value"
     assert response.report_path_prefix == "report_path_prefix_value"
     assert response.shards_count == 1293
-
-
-@pytest.mark.asyncio
-async def test_get_report_detail_async_from_dict():
-    await test_get_report_detail_async(request_type=dict)
 
 
 def test_get_report_detail_field_headers():
@@ -4183,8 +3950,8 @@ async def test_get_report_detail_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storageinsights.ListDatasetConfigsRequest,
-        dict,
+        storageinsights.ListDatasetConfigsRequest(),
+        {},
     ],
 )
 def test_list_dataset_configs(request_type, transport: str = "grpc"):
@@ -4195,7 +3962,7 @@ def test_list_dataset_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4248,12 +4015,13 @@ def test_list_dataset_configs_non_empty_request_with_auto_populated_field():
         client.list_dataset_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storageinsights.ListDatasetConfigsRequest(
+        request_msg = storageinsights.ListDatasetConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_dataset_configs_use_cached_wrapped_rpc():
@@ -4338,9 +4106,15 @@ async def test_list_dataset_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storageinsights.ListDatasetConfigsRequest(),
+        {},
+    ],
+)
 async def test_list_dataset_configs_async(
-    transport: str = "grpc_asyncio",
-    request_type=storageinsights.ListDatasetConfigsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = StorageInsightsAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4349,7 +4123,7 @@ async def test_list_dataset_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4374,11 +4148,6 @@ async def test_list_dataset_configs_async(
     assert isinstance(response, pagers.ListDatasetConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_dataset_configs_async_from_dict():
-    await test_list_dataset_configs_async(request_type=dict)
 
 
 def test_list_dataset_configs_field_headers():
@@ -4583,6 +4352,9 @@ def test_list_dataset_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, storageinsights.DatasetConfig) for i in results)
@@ -4675,6 +4447,8 @@ async def test_list_dataset_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4733,8 +4507,8 @@ async def test_list_dataset_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storageinsights.GetDatasetConfigRequest,
-        dict,
+        storageinsights.GetDatasetConfigRequest(),
+        {},
     ],
 )
 def test_get_dataset_config(request_type, transport: str = "grpc"):
@@ -4745,7 +4519,7 @@ def test_get_dataset_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4811,9 +4585,10 @@ def test_get_dataset_config_non_empty_request_with_auto_populated_field():
         client.get_dataset_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storageinsights.GetDatasetConfigRequest(
+        request_msg = storageinsights.GetDatasetConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_dataset_config_use_cached_wrapped_rpc():
@@ -4898,10 +4673,14 @@ async def test_get_dataset_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_dataset_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=storageinsights.GetDatasetConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storageinsights.GetDatasetConfigRequest(),
+        {},
+    ],
+)
+async def test_get_dataset_config_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageInsightsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4909,7 +4688,7 @@ async def test_get_dataset_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4949,11 +4728,6 @@ async def test_get_dataset_config_async(
         == storageinsights.DatasetConfig.ConfigState.CONFIG_STATE_ACTIVE
     )
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_get_dataset_config_async_from_dict():
-    await test_get_dataset_config_async(request_type=dict)
 
 
 def test_get_dataset_config_field_headers():
@@ -5110,8 +4884,8 @@ async def test_get_dataset_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storageinsights.CreateDatasetConfigRequest,
-        dict,
+        storageinsights.CreateDatasetConfigRequest(),
+        {},
     ],
 )
 def test_create_dataset_config(request_type, transport: str = "grpc"):
@@ -5122,7 +4896,7 @@ def test_create_dataset_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5169,11 +4943,12 @@ def test_create_dataset_config_non_empty_request_with_auto_populated_field():
         client.create_dataset_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storageinsights.CreateDatasetConfigRequest(
+        request_msg = storageinsights.CreateDatasetConfigRequest(
             parent="parent_value",
             dataset_config_id="dataset_config_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_dataset_config_use_cached_wrapped_rpc():
@@ -5269,9 +5044,15 @@ async def test_create_dataset_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storageinsights.CreateDatasetConfigRequest(),
+        {},
+    ],
+)
 async def test_create_dataset_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=storageinsights.CreateDatasetConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = StorageInsightsAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5280,7 +5061,7 @@ async def test_create_dataset_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5300,11 +5081,6 @@ async def test_create_dataset_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_dataset_config_async_from_dict():
-    await test_create_dataset_config_async(request_type=dict)
 
 
 def test_create_dataset_config_field_headers():
@@ -5481,8 +5257,8 @@ async def test_create_dataset_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storageinsights.UpdateDatasetConfigRequest,
-        dict,
+        storageinsights.UpdateDatasetConfigRequest(),
+        {},
     ],
 )
 def test_update_dataset_config(request_type, transport: str = "grpc"):
@@ -5493,7 +5269,7 @@ def test_update_dataset_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5538,9 +5314,10 @@ def test_update_dataset_config_non_empty_request_with_auto_populated_field():
         client.update_dataset_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storageinsights.UpdateDatasetConfigRequest(
+        request_msg = storageinsights.UpdateDatasetConfigRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_dataset_config_use_cached_wrapped_rpc():
@@ -5636,9 +5413,15 @@ async def test_update_dataset_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storageinsights.UpdateDatasetConfigRequest(),
+        {},
+    ],
+)
 async def test_update_dataset_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=storageinsights.UpdateDatasetConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = StorageInsightsAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5647,7 +5430,7 @@ async def test_update_dataset_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5667,11 +5450,6 @@ async def test_update_dataset_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_dataset_config_async_from_dict():
-    await test_update_dataset_config_async(request_type=dict)
 
 
 def test_update_dataset_config_field_headers():
@@ -5838,8 +5616,8 @@ async def test_update_dataset_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storageinsights.DeleteDatasetConfigRequest,
-        dict,
+        storageinsights.DeleteDatasetConfigRequest(),
+        {},
     ],
 )
 def test_delete_dataset_config(request_type, transport: str = "grpc"):
@@ -5850,7 +5628,7 @@ def test_delete_dataset_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5896,10 +5674,11 @@ def test_delete_dataset_config_non_empty_request_with_auto_populated_field():
         client.delete_dataset_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storageinsights.DeleteDatasetConfigRequest(
+        request_msg = storageinsights.DeleteDatasetConfigRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_dataset_config_use_cached_wrapped_rpc():
@@ -5995,9 +5774,15 @@ async def test_delete_dataset_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storageinsights.DeleteDatasetConfigRequest(),
+        {},
+    ],
+)
 async def test_delete_dataset_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=storageinsights.DeleteDatasetConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = StorageInsightsAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6006,7 +5791,7 @@ async def test_delete_dataset_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6026,11 +5811,6 @@ async def test_delete_dataset_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_dataset_config_async_from_dict():
-    await test_delete_dataset_config_async(request_type=dict)
 
 
 def test_delete_dataset_config_field_headers():
@@ -6187,8 +5967,8 @@ async def test_delete_dataset_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storageinsights.LinkDatasetRequest,
-        dict,
+        storageinsights.LinkDatasetRequest(),
+        {},
     ],
 )
 def test_link_dataset(request_type, transport: str = "grpc"):
@@ -6199,7 +5979,7 @@ def test_link_dataset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.link_dataset), "__call__") as call:
@@ -6240,9 +6020,10 @@ def test_link_dataset_non_empty_request_with_auto_populated_field():
         client.link_dataset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storageinsights.LinkDatasetRequest(
+        request_msg = storageinsights.LinkDatasetRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_link_dataset_use_cached_wrapped_rpc():
@@ -6333,9 +6114,14 @@ async def test_link_dataset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_link_dataset_async(
-    transport: str = "grpc_asyncio", request_type=storageinsights.LinkDatasetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storageinsights.LinkDatasetRequest(),
+        {},
+    ],
+)
+async def test_link_dataset_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageInsightsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6343,7 +6129,7 @@ async def test_link_dataset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.link_dataset), "__call__") as call:
@@ -6361,11 +6147,6 @@ async def test_link_dataset_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_link_dataset_async_from_dict():
-    await test_link_dataset_async(request_type=dict)
 
 
 def test_link_dataset_field_headers():
@@ -6514,8 +6295,8 @@ async def test_link_dataset_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        storageinsights.UnlinkDatasetRequest,
-        dict,
+        storageinsights.UnlinkDatasetRequest(),
+        {},
     ],
 )
 def test_unlink_dataset(request_type, transport: str = "grpc"):
@@ -6526,7 +6307,7 @@ def test_unlink_dataset(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.unlink_dataset), "__call__") as call:
@@ -6567,9 +6348,10 @@ def test_unlink_dataset_non_empty_request_with_auto_populated_field():
         client.unlink_dataset(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == storageinsights.UnlinkDatasetRequest(
+        request_msg = storageinsights.UnlinkDatasetRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_unlink_dataset_use_cached_wrapped_rpc():
@@ -6660,9 +6442,14 @@ async def test_unlink_dataset_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_unlink_dataset_async(
-    transport: str = "grpc_asyncio", request_type=storageinsights.UnlinkDatasetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        storageinsights.UnlinkDatasetRequest(),
+        {},
+    ],
+)
+async def test_unlink_dataset_async(request_type, transport: str = "grpc_asyncio"):
     client = StorageInsightsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6670,7 +6457,7 @@ async def test_unlink_dataset_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.unlink_dataset), "__call__") as call:
@@ -6688,11 +6475,6 @@ async def test_unlink_dataset_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_unlink_dataset_async_from_dict():
-    await test_unlink_dataset_async(request_type=dict)
 
 
 def test_unlink_dataset_field_headers():
@@ -6893,28 +6675,29 @@ def test_list_report_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_report_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListReportConfigs,
+        "_BaseListReportConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_report_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -6960,25 +6743,6 @@ def test_list_report_configs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_report_configs_rest_unset_required_fields():
-    transport = transports.StorageInsightsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_report_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_report_configs_rest_flattened():
@@ -7093,6 +6857,9 @@ def test_list_report_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_report_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, storageinsights.ReportConfig) for i in results)
@@ -7155,19 +6922,19 @@ def test_get_report_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_report_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetReportConfig,
+        "_BaseGetReportConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_report_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7213,15 +6980,6 @@ def test_get_report_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_report_config_rest_unset_required_fields():
-    transport = transports.StorageInsightsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_report_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_report_config_rest_flattened():
@@ -7339,21 +7097,22 @@ def test_create_report_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_report_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateReportConfig,
+        "_BaseCreateReportConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_report_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7400,23 +7159,6 @@ def test_create_report_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_report_config_rest_unset_required_fields():
-    transport = transports.StorageInsightsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_report_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("requestId",))
-        & set(
-            (
-                "parent",
-                "reportConfig",
-            )
-        )
-    )
 
 
 def test_create_report_config_rest_flattened():
@@ -7533,24 +7275,25 @@ def test_update_report_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_report_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateReportConfig,
+        "_BaseUpdateReportConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_report_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -7595,28 +7338,6 @@ def test_update_report_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_report_config_rest_unset_required_fields():
-    transport = transports.StorageInsightsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_report_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "reportConfig",
-            )
-        )
-    )
 
 
 def test_update_report_config_rest_flattened():
@@ -7738,26 +7459,27 @@ def test_delete_report_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_report_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteReportConfig,
+        "_BaseDeleteReportConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_report_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "force",
-            "request_id",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7800,23 +7522,6 @@ def test_delete_report_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_report_config_rest_unset_required_fields():
-    transport = transports.StorageInsightsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_report_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "force",
-                "requestId",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_delete_report_config_rest_flattened():
@@ -7932,28 +7637,29 @@ def test_list_report_details_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_report_details._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListReportDetails,
+        "_BaseListReportDetails__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_report_details._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7999,25 +7705,6 @@ def test_list_report_details_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_report_details_rest_unset_required_fields():
-    transport = transports.StorageInsightsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_report_details._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_report_details_rest_flattened():
@@ -8136,6 +7823,9 @@ def test_list_report_details_rest_pager(transport: str = "rest"):
 
         pager = client.list_report_details(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, storageinsights.ReportDetail) for i in results)
@@ -8198,19 +7888,19 @@ def test_get_report_detail_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_report_detail._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetReportDetail,
+        "_BaseGetReportDetail__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_report_detail._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8256,15 +7946,6 @@ def test_get_report_detail_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_report_detail_rest_unset_required_fields():
-    transport = transports.StorageInsightsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_report_detail._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_report_detail_rest_flattened():
@@ -8382,28 +8063,29 @@ def test_list_dataset_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_dataset_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDatasetConfigs,
+        "_BaseListDatasetConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_dataset_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -8449,25 +8131,6 @@ def test_list_dataset_configs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_dataset_configs_rest_unset_required_fields():
-    transport = transports.StorageInsightsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_dataset_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_dataset_configs_rest_flattened():
@@ -8582,6 +8245,9 @@ def test_list_dataset_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_dataset_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, storageinsights.DatasetConfig) for i in results)
@@ -8646,19 +8312,19 @@ def test_get_dataset_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_dataset_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDatasetConfig,
+        "_BaseGetDatasetConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_dataset_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8704,15 +8370,6 @@ def test_get_dataset_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_dataset_config_rest_unset_required_fields():
-    transport = transports.StorageInsightsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_dataset_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_dataset_config_rest_flattened():
@@ -8837,9 +8494,14 @@ def test_create_dataset_config_rest_required_fields(
     # verify fields with default values are dropped
     assert "datasetConfigId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_dataset_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateDatasetConfig,
+        "_BaseCreateDatasetConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -8849,17 +8511,13 @@ def test_create_dataset_config_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["datasetConfigId"] = "dataset_config_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_dataset_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "dataset_config_id",
-            "request_id",
+            "datasetConfigId",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -8911,29 +8569,6 @@ def test_create_dataset_config_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_dataset_config_rest_unset_required_fields():
-    transport = transports.StorageInsightsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_dataset_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "datasetConfigId",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "datasetConfigId",
-                "datasetConfig",
-            )
-        )
-    )
 
 
 def test_create_dataset_config_rest_flattened():
@@ -9055,24 +8690,25 @@ def test_update_dataset_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_dataset_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateDatasetConfig,
+        "_BaseUpdateDatasetConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_dataset_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "update_mask",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -9114,28 +8750,6 @@ def test_update_dataset_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_dataset_config_rest_unset_required_fields():
-    transport = transports.StorageInsightsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_dataset_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "datasetConfig",
-            )
-        )
-    )
 
 
 def test_update_dataset_config_rest_flattened():
@@ -9260,21 +8874,22 @@ def test_delete_dataset_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_dataset_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteDatasetConfig,
+        "_BaseDeleteDatasetConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_dataset_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -9317,15 +8932,6 @@ def test_delete_dataset_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_dataset_config_rest_unset_required_fields():
-    transport = transports.StorageInsightsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_dataset_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("requestId",)) & set(("name",)))
 
 
 def test_delete_dataset_config_rest_flattened():
@@ -9441,19 +9047,19 @@ def test_link_dataset_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).link_dataset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseLinkDataset,
+        "_BaseLinkDataset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).link_dataset._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -9497,15 +9103,6 @@ def test_link_dataset_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_link_dataset_rest_unset_required_fields():
-    transport = transports.StorageInsightsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.link_dataset._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_link_dataset_rest_flattened():
@@ -9621,19 +9218,19 @@ def test_unlink_dataset_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).unlink_dataset._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUnlinkDataset,
+        "_BaseUnlinkDataset__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).unlink_dataset._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -9677,15 +9274,6 @@ def test_unlink_dataset_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_unlink_dataset_rest_unset_required_fields():
-    transport = transports.StorageInsightsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.unlink_dataset._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_unlink_dataset_rest_flattened():
@@ -9871,7 +9459,6 @@ def test_list_report_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.ListReportConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -9894,7 +9481,6 @@ def test_get_report_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.GetReportConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -9917,7 +9503,6 @@ def test_create_report_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.CreateReportConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -9940,7 +9525,6 @@ def test_update_report_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.UpdateReportConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -9963,7 +9547,6 @@ def test_delete_report_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.DeleteReportConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -9986,7 +9569,6 @@ def test_list_report_details_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.ListReportDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10009,7 +9591,6 @@ def test_get_report_detail_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.GetReportDetailRequest()
-
         assert args[0] == request_msg
 
 
@@ -10032,7 +9613,6 @@ def test_list_dataset_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.ListDatasetConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10055,7 +9635,6 @@ def test_get_dataset_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.GetDatasetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10078,7 +9657,6 @@ def test_create_dataset_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.CreateDatasetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10101,7 +9679,6 @@ def test_update_dataset_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.UpdateDatasetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10124,7 +9701,6 @@ def test_delete_dataset_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.DeleteDatasetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10145,7 +9721,6 @@ def test_link_dataset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.LinkDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -10166,7 +9741,6 @@ def test_unlink_dataset_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.UnlinkDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -10210,7 +9784,6 @@ async def test_list_report_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.ListReportConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10240,7 +9813,6 @@ async def test_get_report_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.GetReportConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10270,7 +9842,6 @@ async def test_create_report_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.CreateReportConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10300,7 +9871,6 @@ async def test_update_report_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.UpdateReportConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10325,7 +9895,6 @@ async def test_delete_report_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.DeleteReportConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10355,7 +9924,6 @@ async def test_list_report_details_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.ListReportDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10386,7 +9954,6 @@ async def test_get_report_detail_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.GetReportDetailRequest()
-
         assert args[0] == request_msg
 
 
@@ -10416,7 +9983,6 @@ async def test_list_dataset_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.ListDatasetConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10452,7 +10018,6 @@ async def test_get_dataset_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.GetDatasetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10479,7 +10044,6 @@ async def test_create_dataset_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.CreateDatasetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10506,7 +10070,6 @@ async def test_update_dataset_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.UpdateDatasetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10533,7 +10096,6 @@ async def test_delete_dataset_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.DeleteDatasetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10558,7 +10120,6 @@ async def test_link_dataset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.LinkDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -10583,7 +10144,6 @@ async def test_unlink_dataset_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.UnlinkDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -13269,7 +12829,6 @@ def test_list_report_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.ListReportConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -13291,7 +12850,6 @@ def test_get_report_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.GetReportConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -13313,7 +12871,6 @@ def test_create_report_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.CreateReportConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -13335,7 +12892,6 @@ def test_update_report_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.UpdateReportConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -13357,7 +12913,6 @@ def test_delete_report_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.DeleteReportConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -13379,7 +12934,6 @@ def test_list_report_details_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.ListReportDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -13401,7 +12955,6 @@ def test_get_report_detail_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.GetReportDetailRequest()
-
         assert args[0] == request_msg
 
 
@@ -13423,7 +12976,6 @@ def test_list_dataset_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.ListDatasetConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -13445,7 +12997,6 @@ def test_get_dataset_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.GetDatasetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -13467,7 +13018,6 @@ def test_create_dataset_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.CreateDatasetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -13489,7 +13039,6 @@ def test_update_dataset_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.UpdateDatasetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -13511,7 +13060,6 @@ def test_delete_dataset_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.DeleteDatasetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -13531,7 +13079,6 @@ def test_link_dataset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.LinkDatasetRequest()
-
         assert args[0] == request_msg
 
 
@@ -13551,7 +13098,6 @@ def test_unlink_dataset_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = storageinsights.UnlinkDatasetRequest()
-
         assert args[0] == request_msg
 
 

@@ -4,6 +4,27 @@
 
 [1]: https://pypi.org/project/google-cloud-lustre/#history
 
+## [0.4.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-lustre-v0.4.2...google-cloud-lustre-v0.4.3) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [0.4.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-lustre-v0.4.1...google-cloud-lustre-v0.4.2) (2026-09-24)
+
+
+### Features
+
+* update API sources and regenerate ([#18446](https://github.com/googleapis/google-cloud-python/issues/18446)) ([54f1019](https://github.com/googleapis/google-cloud-python/commit/54f10190a4ab7b3772010bf9006de55266f74da9))
+
+## [0.4.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-lustre-v0.4.0...google-cloud-lustre-v0.4.1) (2026-06-22)
+
+
+### Features
+
+* regenerate google-cloud-[k-n] packages ([#17074](https://github.com/googleapis/google-cloud-python/issues/17074)) ([ec54f78](https://github.com/googleapis/google-cloud-python/commit/ec54f78e37bb3b48e0794d544784b99fa13d6f85))
+
 ## [0.4.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-lustre-v0.3.0...google-cloud-lustre-v0.4.0) (2026-03-26)
 
 

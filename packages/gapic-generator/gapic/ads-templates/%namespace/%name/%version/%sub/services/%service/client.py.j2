@@ -1,13 +1,14 @@
 {% extends '_base.py.j2' %}
-
 {% block content %}
+{% set has_auto_populated_fields = api.all_method_settings.values()|map(attribute="auto_populated_fields", default=[])|select|list %}
+
 {% import "%namespace/%name/%version/%sub/services/%service/_shared_macros.j2" as shared_macros %}
 
 from collections import OrderedDict
 import os
 import re
 from typing import Callable, Dict, Mapping, MutableMapping, MutableSequence, Optional, {% if service.any_server_streaming %}Iterable, {% endif %}{% if service.any_client_streaming %}Iterator, {% endif %}Sequence, Tuple, Type, Union, cast
-{% if api.all_method_settings.values()|map(attribute="auto_populated_fields", default=[])|select|list %}
+{% if has_auto_populated_fields %}
 import uuid
 {% endif %}
 {% if service.any_deprecated %}
@@ -479,16 +480,14 @@ class {{ service.client_name }}(metaclass={{ service.client_name }}Meta):
         # Wrap the RPC method; this adds retry and timeout information,
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.{{ method.transport_safe_name|snake_case}}]
-        {% if method.field_headers %}
+        {% if method.field_headers and not method.client_streaming %}
 
         # Certain fields should be provided within the metadata header;
         # add these here.
         metadata = tuple(metadata) + (
             gapic_v1.routing_header.to_grpc_metadata((
                 {% for field_header in method.field_headers %}
-                {% if not method.client_streaming %}
                 ("{{ field_header.raw }}", request.{{ field_header.disambiguated }}),
-                {% endif %}
                 {% endfor %}
             )),
         )

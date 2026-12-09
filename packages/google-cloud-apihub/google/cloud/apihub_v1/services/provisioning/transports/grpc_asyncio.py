@@ -392,6 +392,9 @@ class ProvisioningGrpcAsyncIOTransport(ProvisioningTransport):
         r"""Return a callable for the delete api hub instance method over gRPC.
 
         Deletes the API hub instance.
+        Deleting the API hub instance will also result in the
+        removal of all associated runtime project attachments
+        and the host project registration.
 
         Returns:
             Callable[[~.DeleteApiHubInstanceRequest],
@@ -441,6 +444,45 @@ class ProvisioningGrpcAsyncIOTransport(ProvisioningTransport):
         return self._stubs["get_api_hub_instance"]
 
     @property
+    def update_api_hub_instance(
+        self,
+    ) -> Callable[
+        [provisioning_service.UpdateApiHubInstanceRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update api hub instance method over gRPC.
+
+        Update an Api Hub instance. The following fields in the
+        [ApiHubInstance][google.cloud.apihub.v1.ApiHubInstance] can be
+        updated:
+
+        - [disable_search][ApiHubInstance.config.disable_search]
+        - [vertex_location][ApiHubInstance.config.vertex_location]
+        - [agent_registry_sync_config][ApiHubInstance.config.agent_registry_sync_config]
+
+        The
+        [update_mask][google.cloud.apihub.v1.UpdateApiHubInstanceRequest.update_mask]
+        should be used to specify the fields being updated.
+
+        Returns:
+            Callable[[~.UpdateApiHubInstanceRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_api_hub_instance" not in self._stubs:
+            self._stubs["update_api_hub_instance"] = self._logged_channel.unary_unary(
+                "/google.cloud.apihub.v1.Provisioning/UpdateApiHubInstance",
+                request_serializer=provisioning_service.UpdateApiHubInstanceRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_api_hub_instance"]
+
+    @property
     def lookup_api_hub_instance(
         self,
     ) -> Callable[
@@ -449,9 +491,9 @@ class ProvisioningGrpcAsyncIOTransport(ProvisioningTransport):
     ]:
         r"""Return a callable for the lookup api hub instance method over gRPC.
 
-        Looks up an Api Hub instance in a given GCP project.
-        There will always be only one Api Hub instance for a GCP
-        project across all locations.
+        Looks up an Api Hub instance in a given Google Cloud
+        project. There will always be only one Api Hub instance
+        for a Google Cloud project across all locations.
 
         Returns:
             Callable[[~.LookupApiHubInstanceRequest],
@@ -495,6 +537,11 @@ class ProvisioningGrpcAsyncIOTransport(ProvisioningTransport):
                     ),
                     deadline=60.0,
                 ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.update_api_hub_instance: self._wrap_method(
+                self.update_api_hub_instance,
                 default_timeout=60.0,
                 client_info=client_info,
             ),

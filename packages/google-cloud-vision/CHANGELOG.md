@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-cloud-vision/#history
 
+## [3.16.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-vision-v3.15.0...google-cloud-vision-v3.16.0) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [3.15.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-vision-v3.14.0...google-cloud-vision-v3.15.0) (2026-06-22)
+
+
+### Features
+
+* regenerate google-cloud-[t-w] packages ([#17076](https://github.com/googleapis/google-cloud-python/issues/17076)) ([928a03c](https://github.com/googleapis/google-cloud-python/commit/928a03ce41fbcb82398636e89f840c00c7749cf8))
+
 ## [3.14.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-vision-v3.13.0...google-cloud-vision-v3.14.0) (2026-05-06)
 
 ## [3.13.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-vision-v3.12.1...google-cloud-vision-v3.13.0) (2026-03-26)

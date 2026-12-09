@@ -46,6 +46,13 @@ from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
 from google.cloud.oracledatabase_v1 import gapic_version as package_version
+from google.cloud.oracledatabase_v1._compat import (
+    get_api_endpoint,
+    get_default_mtls_endpoint,
+    get_universe_domain,
+    read_environment_variables,
+    should_use_client_cert,
+)
 
 try:
     OptionalRetry = Union[retries.Retry, gapic_v1.method._MethodDefault, None]
@@ -78,9 +85,11 @@ from google.cloud.oracledatabase_v1.types import (
     common,
     database,
     database_character_set,
+    database_connection,
     db_node,
     db_server,
     db_system,
+    db_system_compute_performance,
     db_system_initial_storage_size,
     db_system_shape,
     db_version,
@@ -88,8 +97,17 @@ from google.cloud.oracledatabase_v1.types import (
     exadata_infra,
     exadb_vm_cluster,
     exascale_db_storage_vault,
+    flex_component,
     gi_version,
+    goldengate_connection,
+    goldengate_connection_assignment,
+    goldengate_connection_type,
+    goldengate_deployment,
+    goldengate_deployment_environment,
+    goldengate_deployment_type,
+    goldengate_deployment_version,
     minor_version,
+    odb_dns_zone,
     odb_network,
     odb_subnet,
     oracledatabase,
@@ -99,6 +117,9 @@ from google.cloud.oracledatabase_v1.types import (
 from google.cloud.oracledatabase_v1.types import (
     autonomous_database as gco_autonomous_database,
 )
+from google.cloud.oracledatabase_v1.types import (
+    database_connection as gco_database_connection,
+)
 from google.cloud.oracledatabase_v1.types import db_system as gco_db_system
 from google.cloud.oracledatabase_v1.types import (
     exadb_vm_cluster as gco_exadb_vm_cluster,
@@ -106,6 +127,17 @@ from google.cloud.oracledatabase_v1.types import (
 from google.cloud.oracledatabase_v1.types import (
     exascale_db_storage_vault as gco_exascale_db_storage_vault,
 )
+from google.cloud.oracledatabase_v1.types import execute_sql as gco_execute_sql
+from google.cloud.oracledatabase_v1.types import (
+    goldengate_connection as gco_goldengate_connection,
+)
+from google.cloud.oracledatabase_v1.types import (
+    goldengate_connection_assignment as gco_goldengate_connection_assignment,
+)
+from google.cloud.oracledatabase_v1.types import (
+    goldengate_deployment as gco_goldengate_deployment,
+)
+from google.cloud.oracledatabase_v1.types import odb_dns_zone as gco_odb_dns_zone
 from google.cloud.oracledatabase_v1.types import odb_network as gco_odb_network
 from google.cloud.oracledatabase_v1.types import odb_subnet as gco_odb_subnet
 
@@ -153,76 +185,12 @@ class OracleDatabaseClientMeta(type):
 class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
     """Service describing handlers for resources"""
 
-    @staticmethod
-    def _get_default_mtls_endpoint(api_endpoint) -> Optional[str]:
-        """Converts api endpoint to mTLS endpoint.
-
-        Convert "*.sandbox.googleapis.com" and "*.googleapis.com" to
-        "*.mtls.sandbox.googleapis.com" and "*.mtls.googleapis.com" respectively.
-        Args:
-            api_endpoint (Optional[str]): the api endpoint to convert.
-        Returns:
-            Optional[str]: converted mTLS api endpoint.
-        """
-        if not api_endpoint:
-            return api_endpoint
-
-        mtls_endpoint_re = re.compile(
-            r"(?P<name>[^.]+)(?P<mtls>\.mtls)?(?P<sandbox>\.sandbox)?(?P<googledomain>\.googleapis\.com)?"
-        )
-
-        m = mtls_endpoint_re.match(api_endpoint)
-        if m is None:
-            # Could not parse api_endpoint; return as-is.
-            return api_endpoint
-
-        name, mtls, sandbox, googledomain = m.groups()
-        if mtls or not googledomain:
-            return api_endpoint
-
-        if sandbox:
-            return api_endpoint.replace(
-                "sandbox.googleapis.com", "mtls.sandbox.googleapis.com"
-            )
-
-        return api_endpoint.replace(".googleapis.com", ".mtls.googleapis.com")
-
     # Note: DEFAULT_ENDPOINT is deprecated. Use _DEFAULT_ENDPOINT_TEMPLATE instead.
     DEFAULT_ENDPOINT = "oracledatabase.googleapis.com"
-    DEFAULT_MTLS_ENDPOINT = _get_default_mtls_endpoint.__func__(  # type: ignore
-        DEFAULT_ENDPOINT
-    )
+    DEFAULT_MTLS_ENDPOINT = get_default_mtls_endpoint(DEFAULT_ENDPOINT)
 
     _DEFAULT_ENDPOINT_TEMPLATE = "oracledatabase.{UNIVERSE_DOMAIN}"
     _DEFAULT_UNIVERSE = "googleapis.com"
-
-    @staticmethod
-    def _use_client_cert_effective():
-        """Returns whether client certificate should be used for mTLS if the
-        google-auth version supports should_use_client_cert automatic mTLS enablement.
-
-        Alternatively, read from the GOOGLE_API_USE_CLIENT_CERTIFICATE env var.
-
-        Returns:
-            bool: whether client certificate should be used for mTLS
-        Raises:
-            ValueError: (If using a version of google-auth without should_use_client_cert and
-            GOOGLE_API_USE_CLIENT_CERTIFICATE is set to an unexpected value.)
-        """
-        # check if google-auth version supports should_use_client_cert for automatic mTLS enablement
-        if hasattr(mtls, "should_use_client_cert"):  # pragma: NO COVER
-            return mtls.should_use_client_cert()
-        else:  # pragma: NO COVER
-            # if unsupported, fallback to reading from env var
-            use_client_cert_str = os.getenv(
-                "GOOGLE_API_USE_CLIENT_CERTIFICATE", "false"
-            ).lower()
-            if use_client_cert_str not in ("true", "false"):
-                raise ValueError(
-                    "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be"
-                    " either `true` or `false`"
-                )
-            return use_client_cert_str == "true"
 
     @classmethod
     def from_service_account_info(cls, info: dict, *args, **kwargs):
@@ -472,6 +440,28 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def database_connection_path(
+        project: str,
+        location: str,
+        database_connection: str,
+    ) -> str:
+        """Returns a fully-qualified database_connection string."""
+        return "projects/{project}/locations/{location}/databaseConnections/{database_connection}".format(
+            project=project,
+            location=location,
+            database_connection=database_connection,
+        )
+
+    @staticmethod
+    def parse_database_connection_path(path: str) -> Dict[str, str]:
+        """Parses a database_connection path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/databaseConnections/(?P<database_connection>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def db_node_path(
         project: str,
         location: str,
@@ -537,6 +527,28 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         """Parses a db_system path into its component segments."""
         m = re.match(
             r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/dbSystems/(?P<db_system>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def db_system_compute_performance_path(
+        project: str,
+        location: str,
+        db_system_compute_performance: str,
+    ) -> str:
+        """Returns a fully-qualified db_system_compute_performance string."""
+        return "projects/{project}/locations/{location}/dbSystemComputePerformances/{db_system_compute_performance}".format(
+            project=project,
+            location=location,
+            db_system_compute_performance=db_system_compute_performance,
+        )
+
+    @staticmethod
+    def parse_db_system_compute_performance_path(path: str) -> Dict[str, str]:
+        """Parses a db_system_compute_performance path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/dbSystemComputePerformances/(?P<db_system_compute_performance>.+?)$",
             path,
         )
         return m.groupdict() if m else {}
@@ -676,6 +688,28 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def flex_component_path(
+        project: str,
+        location: str,
+        flex_component: str,
+    ) -> str:
+        """Returns a fully-qualified flex_component string."""
+        return "projects/{project}/locations/{location}/flexComponents/{flex_component}".format(
+            project=project,
+            location=location,
+            flex_component=flex_component,
+        )
+
+    @staticmethod
+    def parse_flex_component_path(path: str) -> Dict[str, str]:
+        """Parses a flex_component path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/flexComponents/(?P<flex_component>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def gi_version_path(
         project: str,
         location: str,
@@ -693,6 +727,160 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         """Parses a gi_version path into its component segments."""
         m = re.match(
             r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/giVersions/(?P<gi_version>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def goldengate_connection_path(
+        project: str,
+        location: str,
+        goldengate_connection: str,
+    ) -> str:
+        """Returns a fully-qualified goldengate_connection string."""
+        return "projects/{project}/locations/{location}/goldengateConnections/{goldengate_connection}".format(
+            project=project,
+            location=location,
+            goldengate_connection=goldengate_connection,
+        )
+
+    @staticmethod
+    def parse_goldengate_connection_path(path: str) -> Dict[str, str]:
+        """Parses a goldengate_connection path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/goldengateConnections/(?P<goldengate_connection>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def goldengate_connection_assignment_path(
+        project: str,
+        location: str,
+        goldengate_connection_assignment: str,
+    ) -> str:
+        """Returns a fully-qualified goldengate_connection_assignment string."""
+        return "projects/{project}/locations/{location}/goldengateConnectionAssignments/{goldengate_connection_assignment}".format(
+            project=project,
+            location=location,
+            goldengate_connection_assignment=goldengate_connection_assignment,
+        )
+
+    @staticmethod
+    def parse_goldengate_connection_assignment_path(path: str) -> Dict[str, str]:
+        """Parses a goldengate_connection_assignment path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/goldengateConnectionAssignments/(?P<goldengate_connection_assignment>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def goldengate_connection_type_path(
+        project: str,
+        location: str,
+        goldengate_connection_type: str,
+    ) -> str:
+        """Returns a fully-qualified goldengate_connection_type string."""
+        return "projects/{project}/locations/{location}/goldengateConnectionTypes/{goldengate_connection_type}".format(
+            project=project,
+            location=location,
+            goldengate_connection_type=goldengate_connection_type,
+        )
+
+    @staticmethod
+    def parse_goldengate_connection_type_path(path: str) -> Dict[str, str]:
+        """Parses a goldengate_connection_type path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/goldengateConnectionTypes/(?P<goldengate_connection_type>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def goldengate_deployment_path(
+        project: str,
+        location: str,
+        goldengate_deployment: str,
+    ) -> str:
+        """Returns a fully-qualified goldengate_deployment string."""
+        return "projects/{project}/locations/{location}/goldengateDeployments/{goldengate_deployment}".format(
+            project=project,
+            location=location,
+            goldengate_deployment=goldengate_deployment,
+        )
+
+    @staticmethod
+    def parse_goldengate_deployment_path(path: str) -> Dict[str, str]:
+        """Parses a goldengate_deployment path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/goldengateDeployments/(?P<goldengate_deployment>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def goldengate_deployment_environment_path(
+        project: str,
+        location: str,
+        goldengate_deployment_environment: str,
+    ) -> str:
+        """Returns a fully-qualified goldengate_deployment_environment string."""
+        return "projects/{project}/locations/{location}/goldengateDeploymentEnvironments/{goldengate_deployment_environment}".format(
+            project=project,
+            location=location,
+            goldengate_deployment_environment=goldengate_deployment_environment,
+        )
+
+    @staticmethod
+    def parse_goldengate_deployment_environment_path(path: str) -> Dict[str, str]:
+        """Parses a goldengate_deployment_environment path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/goldengateDeploymentEnvironments/(?P<goldengate_deployment_environment>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def goldengate_deployment_type_path(
+        project: str,
+        location: str,
+        goldengate_deployment_type: str,
+    ) -> str:
+        """Returns a fully-qualified goldengate_deployment_type string."""
+        return "projects/{project}/locations/{location}/goldengateDeploymentTypes/{goldengate_deployment_type}".format(
+            project=project,
+            location=location,
+            goldengate_deployment_type=goldengate_deployment_type,
+        )
+
+    @staticmethod
+    def parse_goldengate_deployment_type_path(path: str) -> Dict[str, str]:
+        """Parses a goldengate_deployment_type path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/goldengateDeploymentTypes/(?P<goldengate_deployment_type>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def goldengate_deployment_version_path(
+        project: str,
+        location: str,
+        goldengate_deployment_version: str,
+    ) -> str:
+        """Returns a fully-qualified goldengate_deployment_version string."""
+        return "projects/{project}/locations/{location}/goldengateDeploymentVersions/{goldengate_deployment_version}".format(
+            project=project,
+            location=location,
+            goldengate_deployment_version=goldengate_deployment_version,
+        )
+
+    @staticmethod
+    def parse_goldengate_deployment_version_path(path: str) -> Dict[str, str]:
+        """Parses a goldengate_deployment_version path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/goldengateDeploymentVersions/(?P<goldengate_deployment_version>.+?)$",
             path,
         )
         return m.groupdict() if m else {}
@@ -737,6 +925,52 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         """Parses a network path into its component segments."""
         m = re.match(
             r"^projects/(?P<project>.+?)/global/networks/(?P<network>.+?)$", path
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def network_attachment_path(
+        project: str,
+        region: str,
+        network_attachment: str,
+    ) -> str:
+        """Returns a fully-qualified network_attachment string."""
+        return "projects/{project}/regions/{region}/networkAttachments/{network_attachment}".format(
+            project=project,
+            region=region,
+            network_attachment=network_attachment,
+        )
+
+    @staticmethod
+    def parse_network_attachment_path(path: str) -> Dict[str, str]:
+        """Parses a network_attachment path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/regions/(?P<region>.+?)/networkAttachments/(?P<network_attachment>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def odb_dns_zone_path(
+        project: str,
+        location: str,
+        odb_network: str,
+        odb_dns_zone: str,
+    ) -> str:
+        """Returns a fully-qualified odb_dns_zone string."""
+        return "projects/{project}/locations/{location}/odbNetworks/{odb_network}/odbDnsZones/{odb_dns_zone}".format(
+            project=project,
+            location=location,
+            odb_network=odb_network,
+            odb_dns_zone=odb_dns_zone,
+        )
+
+    @staticmethod
+    def parse_odb_dns_zone_path(path: str) -> Dict[str, str]:
+        """Parses a odb_dns_zone path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/odbNetworks/(?P<odb_network>.+?)/odbDnsZones/(?P<odb_dns_zone>.+?)$",
+            path,
         )
         return m.groupdict() if m else {}
 
@@ -806,6 +1040,50 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         """Parses a pluggable_database path into its component segments."""
         m = re.match(
             r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/pluggableDatabases/(?P<pluggable_database>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def secret_version_path(
+        project: str,
+        secret: str,
+        secret_version: str,
+    ) -> str:
+        """Returns a fully-qualified secret_version string."""
+        return "projects/{project}/secrets/{secret}/versions/{secret_version}".format(
+            project=project,
+            secret=secret,
+            secret_version=secret_version,
+        )
+
+    @staticmethod
+    def parse_secret_version_path(path: str) -> Dict[str, str]:
+        """Parses a secret_version path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/secrets/(?P<secret>.+?)/versions/(?P<secret_version>.+?)$",
+            path,
+        )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def workload_identity_pool_path(
+        project: str,
+        location: str,
+        workload_identity_pool: str,
+    ) -> str:
+        """Returns a fully-qualified workload_identity_pool string."""
+        return "projects/{project}/locations/{location}/workloadIdentityPools/{workload_identity_pool}".format(
+            project=project,
+            location=location,
+            workload_identity_pool=workload_identity_pool,
+        )
+
+    @staticmethod
+    def parse_workload_identity_pool_path(path: str) -> Dict[str, str]:
+        """Parses a workload_identity_pool path into its component segments."""
+        m = re.match(
+            r"^projects/(?P<project>.+?)/locations/(?P<location>.+?)/workloadIdentityPools/(?P<workload_identity_pool>.+?)$",
             path,
         )
         return m.groupdict() if m else {}
@@ -928,7 +1206,7 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         )
         if client_options is None:
             client_options = client_options_lib.ClientOptions()
-        use_client_cert = OracleDatabaseClient._use_client_cert_effective()
+        use_client_cert = should_use_client_cert()
         use_mtls_endpoint = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto")
         if use_mtls_endpoint not in ("auto", "never", "always"):
             raise MutualTLSChannelError(
@@ -949,34 +1227,11 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         elif use_mtls_endpoint == "always" or (
             use_mtls_endpoint == "auto" and client_cert_source
         ):
-            api_endpoint = cls.DEFAULT_MTLS_ENDPOINT
+            api_endpoint = cls.DEFAULT_MTLS_ENDPOINT  # type: ignore
         else:
             api_endpoint = cls.DEFAULT_ENDPOINT
 
         return api_endpoint, client_cert_source
-
-    @staticmethod
-    def _read_environment_variables():
-        """Returns the environment variables used by the client.
-
-        Returns:
-            Tuple[bool, str, str]: returns the GOOGLE_API_USE_CLIENT_CERTIFICATE,
-            GOOGLE_API_USE_MTLS_ENDPOINT, and GOOGLE_CLOUD_UNIVERSE_DOMAIN environment variables.
-
-        Raises:
-            ValueError: If GOOGLE_API_USE_CLIENT_CERTIFICATE is not
-                any of ["true", "false"].
-            google.auth.exceptions.MutualTLSChannelError: If GOOGLE_API_USE_MTLS_ENDPOINT
-                is not any of ["auto", "never", "always"].
-        """
-        use_client_cert = OracleDatabaseClient._use_client_cert_effective()
-        use_mtls_endpoint = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto").lower()
-        universe_domain_env = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
-        if use_mtls_endpoint not in ("auto", "never", "always"):
-            raise MutualTLSChannelError(
-                "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-            )
-        return use_client_cert, use_mtls_endpoint, universe_domain_env
 
     @staticmethod
     def _get_client_cert_source(provided_cert_source, use_cert_flag):
@@ -996,65 +1251,6 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
             elif mtls.has_default_client_cert_source():
                 client_cert_source = mtls.default_client_cert_source()
         return client_cert_source
-
-    @staticmethod
-    def _get_api_endpoint(
-        api_override, client_cert_source, universe_domain, use_mtls_endpoint
-    ) -> str:
-        """Return the API endpoint used by the client.
-
-        Args:
-            api_override (str): The API endpoint override. If specified, this is always
-                the return value of this function and the other arguments are not used.
-            client_cert_source (bytes): The client certificate source used by the client.
-            universe_domain (str): The universe domain used by the client.
-            use_mtls_endpoint (str): How to use the mTLS endpoint, which depends also on the other parameters.
-                Possible values are "always", "auto", or "never".
-
-        Returns:
-            str: The API endpoint to be used by the client.
-        """
-        if api_override is not None:
-            api_endpoint = api_override
-        elif use_mtls_endpoint == "always" or (
-            use_mtls_endpoint == "auto" and client_cert_source
-        ):
-            _default_universe = OracleDatabaseClient._DEFAULT_UNIVERSE
-            if universe_domain != _default_universe:
-                raise MutualTLSChannelError(
-                    f"mTLS is not supported in any universe other than {_default_universe}."
-                )
-            api_endpoint = OracleDatabaseClient.DEFAULT_MTLS_ENDPOINT
-        else:
-            api_endpoint = OracleDatabaseClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-                UNIVERSE_DOMAIN=universe_domain
-            )
-        return api_endpoint
-
-    @staticmethod
-    def _get_universe_domain(
-        client_universe_domain: Optional[str], universe_domain_env: Optional[str]
-    ) -> str:
-        """Return the universe domain used by the client.
-
-        Args:
-            client_universe_domain (Optional[str]): The universe domain configured via the client options.
-            universe_domain_env (Optional[str]): The universe domain configured via the "GOOGLE_CLOUD_UNIVERSE_DOMAIN" environment variable.
-
-        Returns:
-            str: The universe domain to be used by the client.
-
-        Raises:
-            ValueError: If the universe domain is an empty string.
-        """
-        universe_domain = OracleDatabaseClient._DEFAULT_UNIVERSE
-        if client_universe_domain is not None:
-            universe_domain = client_universe_domain
-        elif universe_domain_env is not None:
-            universe_domain = universe_domain_env
-        if len(universe_domain.strip()) == 0:
-            raise ValueError("Universe Domain cannot be an empty string.")
-        return universe_domain
 
     def _validate_universe_domain(self):
         """Validates client's and credentials' universe domains are consistent.
@@ -1185,13 +1381,15 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         universe_domain_opt = getattr(self._client_options, "universe_domain", None)
 
         self._use_client_cert, self._use_mtls_endpoint, self._universe_domain_env = (
-            OracleDatabaseClient._read_environment_variables()
+            read_environment_variables()
         )
         self._client_cert_source = OracleDatabaseClient._get_client_cert_source(
             self._client_options.client_cert_source, self._use_client_cert
         )
-        self._universe_domain = OracleDatabaseClient._get_universe_domain(
-            universe_domain_opt, self._universe_domain_env
+        self._universe_domain = get_universe_domain(
+            universe_domain_opt,
+            self._universe_domain_env,
+            default_universe=OracleDatabaseClient._DEFAULT_UNIVERSE,
         )
         self._api_endpoint: str = ""  # updated below, depending on `transport`
 
@@ -1226,14 +1424,14 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
             self._transport = cast(OracleDatabaseTransport, transport)
             self._api_endpoint = self._transport.host
 
-        self._api_endpoint = (
-            self._api_endpoint
-            or OracleDatabaseClient._get_api_endpoint(
-                self._client_options.api_endpoint,
-                self._client_cert_source,
-                self._universe_domain,
-                self._use_mtls_endpoint,
-            )
+        self._api_endpoint = self._api_endpoint or get_api_endpoint(
+            api_override=self._client_options.api_endpoint,
+            universe_domain=self._universe_domain,
+            default_universe=OracleDatabaseClient._DEFAULT_UNIVERSE,
+            default_mtls_endpoint=OracleDatabaseClient.DEFAULT_MTLS_ENDPOINT,
+            default_endpoint_template=OracleDatabaseClient._DEFAULT_ENDPOINT_TEMPLATE,
+            use_mtls=self._use_mtls_endpoint == "always"
+            or (self._use_mtls_endpoint == "auto" and self._client_cert_source),
         )
 
         if not transport_provided:
@@ -1694,6 +1892,167 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         # Done; return the response.
         return response
 
+    def update_cloud_exadata_infrastructure(
+        self,
+        request: Optional[
+            Union[oracledatabase.UpdateCloudExadataInfrastructureRequest, dict]
+        ] = None,
+        *,
+        cloud_exadata_infrastructure: Optional[
+            exadata_infra.CloudExadataInfrastructure
+        ] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates the parameters of a single Exadata
+        Infrastructure.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_update_cloud_exadata_infrastructure():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.UpdateCloudExadataInfrastructureRequest(
+                )
+
+                # Make the request
+                operation = client.update_cloud_exadata_infrastructure(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.UpdateCloudExadataInfrastructureRequest, dict]):
+                The request object. The request for ``CloudExadataInfrastructure.Update``.
+            cloud_exadata_infrastructure (google.cloud.oracledatabase_v1.types.CloudExadataInfrastructure):
+                Required. The resource being updated. Note only
+                ``labels`` can be updated. The provided ``labels`` will
+                completely replace the existing labels. Any existing
+                label keys that are not included in the update request
+                will be deleted. Not providing ``labels`` and
+                ``update_mask`` will not update the labels. To clear all
+                labels, specify ``labels`` in the ``update_mask`` and
+                omit or leave the ``labels`` field empty in the update
+                request.
+
+                This corresponds to the ``cloud_exadata_infrastructure`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. Field mask is used to specify the fields to be
+                overwritten in the Exadata resource by the update. The
+                fields specified in the ``update_mask`` are relative to
+                the resource, not the full request. A field will be
+                overwritten if it is in the mask. If the user does not
+                provide a mask then the service treats this as an
+                implied field mask equivalent to all fields that are
+                populated (have a non-empty value). To clear or unset a
+                field, the field must be explicitly specified in the
+                ``update_mask``.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.oracledatabase_v1.types.CloudExadataInfrastructure` Represents CloudExadataInfrastructure resource.
+                   https://docs.oracle.com/en-us/iaas/api/#/en/database/20160918/CloudExadataInfrastructure/
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [cloud_exadata_infrastructure, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, oracledatabase.UpdateCloudExadataInfrastructureRequest
+        ):
+            request = oracledatabase.UpdateCloudExadataInfrastructureRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if cloud_exadata_infrastructure is not None:
+                request.cloud_exadata_infrastructure = cloud_exadata_infrastructure
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.update_cloud_exadata_infrastructure
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    (
+                        "cloud_exadata_infrastructure.name",
+                        request.cloud_exadata_infrastructure.name,
+                    ),
+                )
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            exadata_infra.CloudExadataInfrastructure,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
     def delete_cloud_exadata_infrastructure(
         self,
         request: Optional[
@@ -1824,6 +2183,151 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
             response,
             self._transport.operations_client,
             empty_pb2.Empty,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def configure_exascale_cloud_exadata_infrastructure(
+        self,
+        request: Optional[
+            Union[
+                exadata_infra.ConfigureExascaleCloudExadataInfrastructureRequest, dict
+            ]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        total_storage_size_gb: Optional[int] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Configures Exascale for a single Exadata
+        Infrastructure.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_configure_exascale_cloud_exadata_infrastructure():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.ConfigureExascaleCloudExadataInfrastructureRequest(
+                    name="name_value",
+                    total_storage_size_gb=2234,
+                )
+
+                # Make the request
+                operation = client.configure_exascale_cloud_exadata_infrastructure(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.ConfigureExascaleCloudExadataInfrastructureRequest, dict]):
+                The request object. The request for
+                ``CloudExadataInfrastructure.ConfigureExascale``.
+            name (str):
+                Required. The name of the Cloud Exadata Infrastructure
+                in the following format:
+                projects/{project}/locations/{location}/cloudExadataInfrastructures/{cloud_exadata_infrastructure}.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            total_storage_size_gb (int):
+                Required. The total storage to be
+                allocated to Exascale in GBs.
+
+                This corresponds to the ``total_storage_size_gb`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.oracledatabase_v1.types.CloudExadataInfrastructure` Represents CloudExadataInfrastructure resource.
+                   https://docs.oracle.com/en-us/iaas/api/#/en/database/20160918/CloudExadataInfrastructure/
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, total_storage_size_gb]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, exadata_infra.ConfigureExascaleCloudExadataInfrastructureRequest
+        ):
+            request = exadata_infra.ConfigureExascaleCloudExadataInfrastructureRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+            if total_storage_size_gb is not None:
+                request.total_storage_size_gb = total_storage_size_gb
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.configure_exascale_cloud_exadata_infrastructure
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            exadata_infra.CloudExadataInfrastructure,
             metadata_type=oracledatabase.OperationMetadata,
         )
 
@@ -2215,6 +2719,156 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         # Done; return the response.
         return response
 
+    def update_cloud_vm_cluster(
+        self,
+        request: Optional[
+            Union[oracledatabase.UpdateCloudVmClusterRequest, dict]
+        ] = None,
+        *,
+        cloud_vm_cluster: Optional[vm_cluster.CloudVmCluster] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates the parameters of a single Vm Cluster.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_update_cloud_vm_cluster():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                cloud_vm_cluster = oracledatabase_v1.CloudVmCluster()
+                cloud_vm_cluster.exadata_infrastructure = "exadata_infrastructure_value"
+
+                request = oracledatabase_v1.UpdateCloudVmClusterRequest(
+                    cloud_vm_cluster=cloud_vm_cluster,
+                )
+
+                # Make the request
+                operation = client.update_cloud_vm_cluster(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.UpdateCloudVmClusterRequest, dict]):
+                The request object. The request for ``CloudVmCluster.Update``.
+            cloud_vm_cluster (google.cloud.oracledatabase_v1.types.CloudVmCluster):
+                Required. The resource being updated. Note only
+                ``labels`` can be updated. The provided ``labels`` will
+                completely replace the existing labels. Any existing
+                label keys that are not included in the update request
+                will be deleted. Not providing ``labels`` and
+                ``update_mask`` will not update the labels. To clear all
+                labels, specify ``labels`` in the ``update_mask`` and
+                omit or leave the ``labels`` field empty in the update
+                request.
+
+                This corresponds to the ``cloud_vm_cluster`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. A mask specifying which fields in the VM
+                Cluster should be updated. A field specified in the mask
+                is overwritten. If a mask isn't provided, the service
+                treats this as an implied field mask equivalent to all
+                fields that are populated (have a non-empty value). To
+                clear or unset a field, the field must be explicitly
+                specified in the ``update_mask``.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.oracledatabase_v1.types.CloudVmCluster` Details of the Cloud VM Cluster resource.
+                   https://docs.oracle.com/en-us/iaas/api/#/en/database/20160918/CloudVmCluster/
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [cloud_vm_cluster, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, oracledatabase.UpdateCloudVmClusterRequest):
+            request = oracledatabase.UpdateCloudVmClusterRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if cloud_vm_cluster is not None:
+                request.cloud_vm_cluster = cloud_vm_cluster
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.update_cloud_vm_cluster]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("cloud_vm_cluster.name", request.cloud_vm_cluster.name),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            vm_cluster.CloudVmCluster,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
     def delete_cloud_vm_cluster(
         self,
         request: Optional[
@@ -2347,6 +3001,536 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         # Done; return the response.
         return response
 
+    def enable_cloud_vm_cluster_identity_connector(
+        self,
+        request: Optional[
+            Union[oracledatabase.EnableCloudVmClusterIdentityConnectorRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Enables the Workload Identity Connector for a Cloud
+        VM Cluster.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_enable_cloud_vm_cluster_identity_connector():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.EnableCloudVmClusterIdentityConnectorRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.enable_cloud_vm_cluster_identity_connector(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.EnableCloudVmClusterIdentityConnectorRequest, dict]):
+                The request object. The request for
+                ``CloudVmCluster.EnableCloudVmClusterIdentityConnector``.
+            name (str):
+                Required. The name of the Cloud VM Cluster in the
+                following format:
+                projects/{project}/locations/{location}/cloudVmClusters/{cloud_vm_cluster}
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.oracledatabase_v1.types.CloudVmCluster` Details of the Cloud VM Cluster resource.
+                   https://docs.oracle.com/en-us/iaas/api/#/en/database/20160918/CloudVmCluster/
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, oracledatabase.EnableCloudVmClusterIdentityConnectorRequest
+        ):
+            request = oracledatabase.EnableCloudVmClusterIdentityConnectorRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.enable_cloud_vm_cluster_identity_connector
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            vm_cluster.CloudVmCluster,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def disable_cloud_vm_cluster_identity_connector(
+        self,
+        request: Optional[
+            Union[oracledatabase.DisableCloudVmClusterIdentityConnectorRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Disables the Workload Identity Connector for a Cloud
+        VM Cluster.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_disable_cloud_vm_cluster_identity_connector():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.DisableCloudVmClusterIdentityConnectorRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.disable_cloud_vm_cluster_identity_connector(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.DisableCloudVmClusterIdentityConnectorRequest, dict]):
+                The request object. The request for
+                ``CloudVmCluster.DisableCloudVmClusterIdentityConnector``.
+            name (str):
+                Required. The name of the Cloud VM Cluster in the
+                following format:
+                projects/{project}/locations/{location}/cloudVmClusters/{cloud_vm_cluster}
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.oracledatabase_v1.types.CloudVmCluster` Details of the Cloud VM Cluster resource.
+                   https://docs.oracle.com/en-us/iaas/api/#/en/database/20160918/CloudVmCluster/
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, oracledatabase.DisableCloudVmClusterIdentityConnectorRequest
+        ):
+            request = oracledatabase.DisableCloudVmClusterIdentityConnectorRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.disable_cloud_vm_cluster_identity_connector
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            vm_cluster.CloudVmCluster,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def enable_exadb_vm_cluster_identity_connector(
+        self,
+        request: Optional[
+            Union[oracledatabase.EnableExadbVmClusterIdentityConnectorRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Enables the Workload Identity Connector for an Exadb
+        VM Cluster.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_enable_exadb_vm_cluster_identity_connector():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.EnableExadbVmClusterIdentityConnectorRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.enable_exadb_vm_cluster_identity_connector(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.EnableExadbVmClusterIdentityConnectorRequest, dict]):
+                The request object. The request for
+                ``ExadbVmCluster.EnableExadbVmClusterIdentityConnector``.
+            name (str):
+                Required. The name of the Exadb VM Cluster in the
+                following format:
+                projects/{project}/locations/{location}/exadbVmClusters/{exadb_vm_cluster}
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.oracledatabase_v1.types.ExadbVmCluster` ExadbVmCluster represents a cluster of VMs that are used to run Exadata
+                   workloads.
+                   https://docs.oracle.com/en-us/iaas/api/#/en/database/20160918/ExadbVmCluster/
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, oracledatabase.EnableExadbVmClusterIdentityConnectorRequest
+        ):
+            request = oracledatabase.EnableExadbVmClusterIdentityConnectorRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.enable_exadb_vm_cluster_identity_connector
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            exadb_vm_cluster.ExadbVmCluster,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def disable_exadb_vm_cluster_identity_connector(
+        self,
+        request: Optional[
+            Union[oracledatabase.DisableExadbVmClusterIdentityConnectorRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Disables the Workload Identity Connector for an Exadb
+        VM Cluster.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_disable_exadb_vm_cluster_identity_connector():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.DisableExadbVmClusterIdentityConnectorRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.disable_exadb_vm_cluster_identity_connector(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.DisableExadbVmClusterIdentityConnectorRequest, dict]):
+                The request object. The request for
+                ``ExadbVmCluster.DisableExadbVmClusterIdentityConnector``.
+            name (str):
+                Required. The name of the Exadb VM Cluster in the
+                following format:
+                projects/{project}/locations/{location}/exadbVmClusters/{exadb_vm_cluster}
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.oracledatabase_v1.types.ExadbVmCluster` ExadbVmCluster represents a cluster of VMs that are used to run Exadata
+                   workloads.
+                   https://docs.oracle.com/en-us/iaas/api/#/en/database/20160918/ExadbVmCluster/
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, oracledatabase.DisableExadbVmClusterIdentityConnectorRequest
+        ):
+            request = oracledatabase.DisableExadbVmClusterIdentityConnectorRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.disable_exadb_vm_cluster_identity_connector
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            exadb_vm_cluster.ExadbVmCluster,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
     def list_entitlements(
         self,
         request: Optional[Union[oracledatabase.ListEntitlementsRequest, dict]] = None,
@@ -2458,6 +3642,130 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         # This method is paged; wrap the response in a pager, which provides
         # an `__iter__` convenience method.
         response = pagers.ListEntitlementsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_flex_components(
+        self,
+        request: Optional[Union[flex_component.ListFlexComponentsRequest, dict]] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListFlexComponentsPager:
+        r"""Lists Flex Components in a given project and
+        location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_list_flex_components():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.ListFlexComponentsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_flex_components(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.ListFlexComponentsRequest, dict]):
+                The request object. Message for listing FlexComponents.
+            parent (str):
+                Required. Parent value for
+                ListFlexComponentsRequest Format:
+                projects/{project}/locations/{location}
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.services.oracle_database.pagers.ListFlexComponentsPager:
+                Message for response to listing
+                FlexComponents
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, flex_component.ListFlexComponentsRequest):
+            request = flex_component.ListFlexComponentsRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.list_flex_components]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListFlexComponentsPager(
             method=rpc,
             request=request,
             response=response,
@@ -3528,17 +4836,27 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
             request (Union[google.cloud.oracledatabase_v1.types.UpdateAutonomousDatabaseRequest, dict]):
                 The request object. The request for ``AutonomousDatabase.Update``.
             autonomous_database (google.cloud.oracledatabase_v1.types.AutonomousDatabase):
-                Required. The resource being updated
+                Required. The Autonomous Database resource being
+                updated. For ``labels``, the provided map completely
+                replaces existing labels; any existing keys not included
+                will be deleted. To clear all labels, specify ``labels``
+                in the ``update_mask`` and omit or leave the ``labels``
+                field empty in the update request.
+
                 This corresponds to the ``autonomous_database`` field
                 on the ``request`` instance; if ``request`` is provided, this
                 should not be set.
             update_mask (google.protobuf.field_mask_pb2.FieldMask):
                 Optional. Field mask is used to specify the fields to be
                 overwritten in the Exadata resource by the update. The
-                fields specified in the update_mask are relative to the
-                resource, not the full request. A field will be
+                fields specified in the ``update_mask`` are relative to
+                the resource, not the full request. A field will be
                 overwritten if it is in the mask. If the user does not
-                provide a mask then all fields will be overwritten.
+                provide a mask then the service treats this as an
+                implied field mask equivalent to all fields that are
+                populated (have a non-empty value). To clear or unset a
+                field, the field must be explicitly specified in the
+                ``update_mask``.
 
                 This corresponds to the ``update_mask`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -4832,7 +6150,6 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
                 # Initialize request argument(s)
                 request = oracledatabase_v1.SwitchoverAutonomousDatabaseRequest(
                     name="name_value",
-                    peer_autonomous_database="peer_autonomous_database_value",
                 )
 
                 # Make the request
@@ -4858,8 +6175,10 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
                 on the ``request`` instance; if ``request`` is provided, this
                 should not be set.
             peer_autonomous_database (str):
-                Required. The peer database name to
-                switch over to.
+                Optional. The peer database name to
+                switch over to. Required for
+                cross-region standby, and must be
+                omitted for in-region Data Guard.
 
                 This corresponds to the ``peer_autonomous_database`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -4971,7 +6290,6 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
                 # Initialize request argument(s)
                 request = oracledatabase_v1.FailoverAutonomousDatabaseRequest(
                     name="name_value",
-                    peer_autonomous_database="peer_autonomous_database_value",
                 )
 
                 # Make the request
@@ -4997,8 +6315,10 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
                 on the ``request`` instance; if ``request`` is provided, this
                 should not be set.
             peer_autonomous_database (str):
-                Required. The peer database name to
-                fail over to.
+                Optional. The peer database name to
+                fail over to. Required for cross-region
+                standby, and must be omitted for
+                in-region Data Guard.
 
                 This corresponds to the ``peer_autonomous_database`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -5072,6 +6392,266 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
             self._transport.operations_client,
             autonomous_database.AutonomousDatabase,
             metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def refresh_autonomous_database(
+        self,
+        request: Optional[
+            Union[oracledatabase.RefreshAutonomousDatabaseRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        refresh_cutoff_time: Optional[timestamp_pb2.Timestamp] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Refreshes the refreshable clone of an Autonomous
+        Database.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_refresh_autonomous_database():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.RefreshAutonomousDatabaseRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.refresh_autonomous_database(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.RefreshAutonomousDatabaseRequest, dict]):
+                The request object. Request message for
+                RefreshAutonomousDatabase method.
+            name (str):
+                Required. The name of the AutonomousDatabase resource.
+                Format:
+                projects/{project}/location/{location}/autonomousDatabases/{autonomous_database}
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            refresh_cutoff_time (google.protobuf.timestamp_pb2.Timestamp):
+                Required. The timestamp to which the
+                Autonomous Database refreshable clone
+                will be refreshed. Changes made in the
+                primary database after this timestamp
+                are not part of the data refresh.
+
+                This corresponds to the ``refresh_cutoff_time`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.oracledatabase_v1.types.AutonomousDatabase` Details of the Autonomous Database resource.
+                   https://docs.oracle.com/en-us/iaas/api/#/en/database/20160918/AutonomousDatabase/
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, refresh_cutoff_time]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, oracledatabase.RefreshAutonomousDatabaseRequest):
+            request = oracledatabase.RefreshAutonomousDatabaseRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+            if refresh_cutoff_time is not None:
+                request.refresh_cutoff_time = refresh_cutoff_time
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.refresh_autonomous_database
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            autonomous_database.AutonomousDatabase,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_autonomous_database_refreshable_clones(
+        self,
+        request: Optional[
+            Union[oracledatabase.GetAutonomousDatabaseRefreshableClonesRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> oracledatabase.AutonomousDatabaseRefreshableClones:
+        r"""Gets the refreshable clones for a given Autonomous
+        Database.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_get_autonomous_database_refreshable_clones():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.GetAutonomousDatabaseRefreshableClonesRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_autonomous_database_refreshable_clones(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.GetAutonomousDatabaseRefreshableClonesRequest, dict]):
+                The request object. Request message for getting
+                refreshable clones for an Autonomous
+                Database.
+            name (str):
+                Required. The Autonomous Database resource whose
+                refreshable clones are to be listed. Format:
+                projects/{project}/locations/{location}/autonomousDatabases/{autonomous_database}
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.types.AutonomousDatabaseRefreshableClones:
+                Response message for getting the
+                Autonomous Database refreshable clones.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, oracledatabase.GetAutonomousDatabaseRefreshableClonesRequest
+        ):
+            request = oracledatabase.GetAutonomousDatabaseRefreshableClonesRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.get_autonomous_database_refreshable_clones
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
         )
 
         # Done; return the response.
@@ -5434,6 +7014,156 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         # add these here.
         metadata = tuple(metadata) + (
             gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_odb_network.OdbNetwork,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def update_odb_network(
+        self,
+        request: Optional[Union[gco_odb_network.UpdateOdbNetworkRequest, dict]] = None,
+        *,
+        odb_network: Optional[gco_odb_network.OdbNetwork] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates the ``labels`` and ``service_connectivity_config`` of a
+        single OdbNetwork.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_update_odb_network():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                odb_network = oracledatabase_v1.OdbNetwork()
+                odb_network.network = "network_value"
+
+                request = oracledatabase_v1.UpdateOdbNetworkRequest(
+                    odb_network=odb_network,
+                )
+
+                # Make the request
+                operation = client.update_odb_network(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.UpdateOdbNetworkRequest, dict]):
+                The request object. The request for ``OdbNetwork.Update``.
+            odb_network (google.cloud.oracledatabase_v1.types.OdbNetwork):
+                Required. The resource being updated. Note only
+                ``labels`` and ``service_connectivity_config`` can be
+                updated. The provided labels will completely replace the
+                existing labels. Any existing label keys that are not
+                included in the update request will be deleted. Not
+                providing labels and update_mask will not update the
+                labels. To clear all labels, specify ``labels`` in the
+                ``update_mask`` and omit or leave the ``labels`` field
+                empty in the update request.
+
+                This corresponds to the ``odb_network`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. A mask specifying which fields in the
+                OdbNetwork should be updated. A field specified in the
+                mask is updated. If a mask isn't provided, the service
+                treats this as an implied field mask equivalent to all
+                fields that are populated (have a non-empty value). To
+                clear or unset a field, the field must be explicitly
+                specified in the ``update_mask``.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.OdbNetwork`
+                Represents OdbNetwork resource.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [odb_network, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, gco_odb_network.UpdateOdbNetworkRequest):
+            request = gco_odb_network.UpdateOdbNetworkRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if odb_network is not None:
+                request.odb_network = odb_network
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.update_odb_network]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("odb_network.name", request.odb_network.name),)
+            ),
         )
 
         # Validate the universe domain.
@@ -5968,6 +7698,155 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         # Done; return the response.
         return response
 
+    def update_odb_subnet(
+        self,
+        request: Optional[Union[gco_odb_subnet.UpdateOdbSubnetRequest, dict]] = None,
+        *,
+        odb_subnet: Optional[gco_odb_subnet.OdbSubnet] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates the ``labels`` of a single ODB Subnet.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_update_odb_subnet():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                odb_subnet = oracledatabase_v1.OdbSubnet()
+                odb_subnet.cidr_range = "cidr_range_value"
+                odb_subnet.purpose = "BACKUP_SUBNET"
+
+                request = oracledatabase_v1.UpdateOdbSubnetRequest(
+                    odb_subnet=odb_subnet,
+                )
+
+                # Make the request
+                operation = client.update_odb_subnet(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.UpdateOdbSubnetRequest, dict]):
+                The request object. The request for ``OdbSubnet.Update``.
+            odb_subnet (google.cloud.oracledatabase_v1.types.OdbSubnet):
+                Required. The resource being updated. Note only labels
+                can be updated. The provided labels will completely
+                replace the existing labels. Any existing label keys
+                that are not included in the update request will be
+                deleted. Not providing labels and update_mask will not
+                update the labels. To clear all labels, specify
+                ``labels`` in the ``update_mask`` and omit or leave the
+                ``labels`` field empty in the update request.
+
+                This corresponds to the ``odb_subnet`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. A mask specifying which fields in the
+                OdbSubnet should be updated. A field specified in the
+                mask is updated. If a mask isn't provided, the service
+                treats this as an implied field mask equivalent to all
+                fields that are populated (have a non-empty value). To
+                clear or unset a field, the field must be explicitly
+                specified in the ``update_mask``.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.OdbSubnet`
+                Represents OdbSubnet resource.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [odb_subnet, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, gco_odb_subnet.UpdateOdbSubnetRequest):
+            request = gco_odb_subnet.UpdateOdbSubnetRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if odb_subnet is not None:
+                request.odb_subnet = odb_subnet
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.update_odb_subnet]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("odb_subnet.name", request.odb_subnet.name),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_odb_subnet.OdbSubnet,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
     def delete_odb_subnet(
         self,
         request: Optional[Union[odb_subnet.DeleteOdbSubnetRequest, dict]] = None,
@@ -6069,6 +7948,663 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         # Wrap the RPC method; this adds retry and timeout information,
         # and friendly error handling.
         rpc = self._transport._wrapped_methods[self._transport.delete_odb_subnet]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            empty_pb2.Empty,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_odb_dns_zones(
+        self,
+        request: Optional[Union[odb_dns_zone.ListOdbDnsZonesRequest, dict]] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListOdbDnsZonesPager:
+        r"""Lists all the ODB DNS Zones in a given ODB Network.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_list_odb_dns_zones():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.ListOdbDnsZonesRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_odb_dns_zones(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.ListOdbDnsZonesRequest, dict]):
+                The request object. The request for ``OdbDnsZone.List``.
+            parent (str):
+                Required. The parent value for the OdbDnsZone in the
+                following format:
+                projects/{project}/locations/{location}/odbNetworks/{odb_network}.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.services.oracle_database.pagers.ListOdbDnsZonesPager:
+                The response for OdbDnsZone.List.
+
+                Iterating over this object will yield results and
+                resolve additional pages automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, odb_dns_zone.ListOdbDnsZonesRequest):
+            request = odb_dns_zone.ListOdbDnsZonesRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.list_odb_dns_zones]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListOdbDnsZonesPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_odb_dns_zone(
+        self,
+        request: Optional[Union[odb_dns_zone.GetOdbDnsZoneRequest, dict]] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> odb_dns_zone.OdbDnsZone:
+        r"""Gets details of a single ODB DNS Zone.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_get_odb_dns_zone():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.GetOdbDnsZoneRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_odb_dns_zone(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.GetOdbDnsZoneRequest, dict]):
+                The request object. The request for ``OdbDnsZone.Get``.
+            name (str):
+                Required. The name of the OdbDnsZone in the following
+                format:
+                projects/{project}/locations/{location}/odbNetworks/{odb_network}/odbDnsZones/{odb_dns_zone}.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.types.OdbDnsZone:
+                Represents OdbDnsZone resource.
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, odb_dns_zone.GetOdbDnsZoneRequest):
+            request = odb_dns_zone.GetOdbDnsZoneRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.get_odb_dns_zone]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def create_odb_dns_zone(
+        self,
+        request: Optional[Union[gco_odb_dns_zone.CreateOdbDnsZoneRequest, dict]] = None,
+        *,
+        parent: Optional[str] = None,
+        odb_dns_zone: Optional[gco_odb_dns_zone.OdbDnsZone] = None,
+        odb_dns_zone_id: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Creates a new ODB DNS Zone in a given ODB Network.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_create_odb_dns_zone():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                odb_dns_zone = oracledatabase_v1.OdbDnsZone()
+                odb_dns_zone.domain = "domain_value"
+
+                request = oracledatabase_v1.CreateOdbDnsZoneRequest(
+                    parent="parent_value",
+                    odb_dns_zone_id="odb_dns_zone_id_value",
+                    odb_dns_zone=odb_dns_zone,
+                )
+
+                # Make the request
+                operation = client.create_odb_dns_zone(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.CreateOdbDnsZoneRequest, dict]):
+                The request object. The request for ``OdbDnsZone.Create``.
+            parent (str):
+                Required. The parent value for the OdbDnsZone in the
+                following format:
+                projects/{project}/locations/{location}/odbNetworks/{odb_network}.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            odb_dns_zone (google.cloud.oracledatabase_v1.types.OdbDnsZone):
+                Required. Details of the OdbDnsZone
+                instance to create.
+
+                This corresponds to the ``odb_dns_zone`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            odb_dns_zone_id (str):
+                Required. The ID of the OdbDnsZone to create. This value
+                is restricted to
+                (^\ `a-z <[a-z0-9-]{0,61}[a-z0-9]>`__?$) and must be a
+                maximum of 63 characters in length. The value must start
+                with a letter and end with a letter or a number.
+
+                This corresponds to the ``odb_dns_zone_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.OdbDnsZone`
+                Represents OdbDnsZone resource.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent, odb_dns_zone, odb_dns_zone_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, gco_odb_dns_zone.CreateOdbDnsZoneRequest):
+            request = gco_odb_dns_zone.CreateOdbDnsZoneRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+            if odb_dns_zone is not None:
+                request.odb_dns_zone = odb_dns_zone
+            if odb_dns_zone_id is not None:
+                request.odb_dns_zone_id = odb_dns_zone_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.create_odb_dns_zone]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_odb_dns_zone.OdbDnsZone,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def update_odb_dns_zone(
+        self,
+        request: Optional[Union[gco_odb_dns_zone.UpdateOdbDnsZoneRequest, dict]] = None,
+        *,
+        odb_dns_zone: Optional[gco_odb_dns_zone.OdbDnsZone] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates the ``labels`` of a single ODB DNS Zone.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_update_odb_dns_zone():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                odb_dns_zone = oracledatabase_v1.OdbDnsZone()
+                odb_dns_zone.domain = "domain_value"
+
+                request = oracledatabase_v1.UpdateOdbDnsZoneRequest(
+                    odb_dns_zone=odb_dns_zone,
+                )
+
+                # Make the request
+                operation = client.update_odb_dns_zone(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.UpdateOdbDnsZoneRequest, dict]):
+                The request object. The request for ``OdbDnsZone.Update``.
+            odb_dns_zone (google.cloud.oracledatabase_v1.types.OdbDnsZone):
+                Required. The resource being updated. Note only labels
+                can be updated. The provided labels will completely
+                replace the existing labels. Any existing label keys
+                that are not included in the update request will be
+                deleted. Not providing labels and update_mask will not
+                update the labels. To clear all labels, specify
+                ``labels`` in the ``update_mask`` and omit or leave the
+                ``labels`` field empty in the update request.
+
+                This corresponds to the ``odb_dns_zone`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. A mask specifying which fields in the
+                OdbDnsZone should be updated. A field specified in the
+                mask is updated. If a mask isn't provided, the service
+                treats this as an implied field mask equivalent to all
+                fields that are populated (have a non-empty value). To
+                clear or unset a field, the field must be explicitly
+                specified in the ``update_mask``.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.OdbDnsZone`
+                Represents OdbDnsZone resource.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [odb_dns_zone, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, gco_odb_dns_zone.UpdateOdbDnsZoneRequest):
+            request = gco_odb_dns_zone.UpdateOdbDnsZoneRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if odb_dns_zone is not None:
+                request.odb_dns_zone = odb_dns_zone
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.update_odb_dns_zone]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("odb_dns_zone.name", request.odb_dns_zone.name),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_odb_dns_zone.OdbDnsZone,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def delete_odb_dns_zone(
+        self,
+        request: Optional[Union[odb_dns_zone.DeleteOdbDnsZoneRequest, dict]] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Deletes a single ODB DNS Zone.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_delete_odb_dns_zone():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.DeleteOdbDnsZoneRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.delete_odb_dns_zone(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.DeleteOdbDnsZoneRequest, dict]):
+                The request object. The request for ``OdbDnsZone.Delete``.
+            name (str):
+                Required. The name of the resource in the following
+                format:
+                projects/{project}/locations/{location}/odbNetworks/{odb_network}/odbDnsZones/{odb_dns_zone}.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.protobuf.empty_pb2.Empty` A generic empty message that you can re-use to avoid defining duplicated
+                   empty messages in your APIs. A typical example is to
+                   use it as the request or the response type of an API
+                   method. For instance:
+
+                      service Foo {
+                         rpc Bar(google.protobuf.Empty) returns
+                         (google.protobuf.Empty);
+
+                      }
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, odb_dns_zone.DeleteOdbDnsZoneRequest):
+            request = odb_dns_zone.DeleteOdbDnsZoneRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.delete_odb_dns_zone]
 
         # Certain fields should be provided within the metadata header;
         # add these here.
@@ -6688,21 +9224,30 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         Args:
             request (Union[google.cloud.oracledatabase_v1.types.UpdateExadbVmClusterRequest, dict]):
                 The request object. The request for ``ExadbVmCluster.Update``. We only
-                support adding the Virtual Machine to the
-                ExadbVmCluster. Rest of the fields in ExadbVmCluster are
-                immutable.
+                support adding the Virtual Machine to the ExadbVmCluster
+                and updating labels. Rest of the fields in
+                ExadbVmCluster are immutable.
             exadb_vm_cluster (google.cloud.oracledatabase_v1.types.ExadbVmCluster):
-                Required. The resource being updated.
+                Required. The ExadbVmCluster resource being updated.
+                Mutable fields that can be updated include ``labels``
+                and ``properties.node_count``. For ``labels``, the
+                provided map completely replaces existing labels; any
+                existing keys not included will be deleted. To clear all
+                labels, specify ``labels`` in the ``update_mask`` and
+                omit or leave the ``labels`` field empty in the update
+                request.
+
                 This corresponds to the ``exadb_vm_cluster`` field
                 on the ``request`` instance; if ``request`` is provided, this
                 should not be set.
             update_mask (google.protobuf.field_mask_pb2.FieldMask):
-                Optional. A mask specifying which
-                fields in th VM Cluster should be
-                updated. A field specified in the mask
-                is overwritten. If a mask isn't provided
-                then all the fields in the VM Cluster
-                are overwritten.
+                Optional. A mask specifying which fields in th VM
+                Cluster should be updated. A field specified in the mask
+                is overwritten. If a mask isn't provided then the
+                service treats this as an implied field mask equivalent
+                to all fields that are populated (have a non-empty
+                value). To clear or unset a field, the field must be
+                explicitly specified in the ``update_mask``.
 
                 This corresponds to the ``update_mask`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -7339,6 +9884,171 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         # Done; return the response.
         return response
 
+    def update_exascale_db_storage_vault(
+        self,
+        request: Optional[
+            Union[
+                gco_exascale_db_storage_vault.UpdateExascaleDbStorageVaultRequest, dict
+            ]
+        ] = None,
+        *,
+        exascale_db_storage_vault: Optional[
+            gco_exascale_db_storage_vault.ExascaleDbStorageVault
+        ] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates the ``labels`` of a single ExascaleDbStorageVault.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_update_exascale_db_storage_vault():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                exascale_db_storage_vault = oracledatabase_v1.ExascaleDbStorageVault()
+                exascale_db_storage_vault.display_name = "display_name_value"
+                exascale_db_storage_vault.properties.exascale_db_storage_details.total_size_gbs = 1497
+
+                request = oracledatabase_v1.UpdateExascaleDbStorageVaultRequest(
+                    exascale_db_storage_vault=exascale_db_storage_vault,
+                )
+
+                # Make the request
+                operation = client.update_exascale_db_storage_vault(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.UpdateExascaleDbStorageVaultRequest, dict]):
+                The request object. The request for ``ExascaleDbStorageVault.Update``.
+            exascale_db_storage_vault (google.cloud.oracledatabase_v1.types.ExascaleDbStorageVault):
+                Required. The resource being updated. Note only labels
+                can be updated. The provided labels will completely
+                replace the existing labels. Any existing label keys
+                that are not included in the update request will be
+                deleted. Not providing labels and update_mask will not
+                update the labels. To clear all labels, specify
+                ``labels`` in the ``update_mask`` and omit or leave the
+                ``labels`` field empty in the update request.
+
+                This corresponds to the ``exascale_db_storage_vault`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. A mask specifying which fields in the
+                ExascaleDbStorageVault should be updated. A field
+                specified in the mask is updated. If a mask isn't
+                provided, the service treats this as an implied field
+                mask equivalent to all fields that are populated (have a
+                non-empty value). To clear or unset a field, the field
+                must be explicitly specified in the ``update_mask``.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.oracledatabase_v1.types.ExascaleDbStorageVault` ExascaleDbStorageVault represents a storage vault exadb vm cluster resource.
+                   https://docs.oracle.com/en-us/iaas/api/#/en/database/20160918/ExascaleDbStorageVault/
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [exascale_db_storage_vault, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, gco_exascale_db_storage_vault.UpdateExascaleDbStorageVaultRequest
+        ):
+            request = gco_exascale_db_storage_vault.UpdateExascaleDbStorageVaultRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if exascale_db_storage_vault is not None:
+                request.exascale_db_storage_vault = exascale_db_storage_vault
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.update_exascale_db_storage_vault
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    (
+                        "exascale_db_storage_vault.name",
+                        request.exascale_db_storage_vault.name,
+                    ),
+                )
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_exascale_db_storage_vault.ExascaleDbStorageVault,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
     def delete_exascale_db_storage_vault(
         self,
         request: Optional[
@@ -7605,6 +10315,146 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         # This method is paged; wrap the response in a pager, which provides
         # an `__iter__` convenience method.
         response = pagers.ListDbSystemInitialStorageSizesPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_db_system_compute_performances(
+        self,
+        request: Optional[
+            Union[
+                db_system_compute_performance.ListDbSystemComputePerformancesRequest,
+                dict,
+            ]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListDbSystemComputePerformancesPager:
+        r"""Lists all the DbSystemComputePerformances for the
+        given project and location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_list_db_system_compute_performances():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.ListDbSystemComputePerformancesRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_db_system_compute_performances(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.ListDbSystemComputePerformancesRequest, dict]):
+                The request object. Message for listing
+                DbSystemComputePerformances.
+            parent (str):
+                Required. Parent value for
+                ListDbSystemComputePerformancesRequest
+                Format:
+                projects/{project}/locations/{location}
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.services.oracle_database.pagers.ListDbSystemComputePerformancesPager:
+                Message for response to listing
+                DbSystemComputePerformances
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request,
+            db_system_compute_performance.ListDbSystemComputePerformancesRequest,
+        ):
+            request = (
+                db_system_compute_performance.ListDbSystemComputePerformancesRequest(
+                    request
+                )
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_db_system_compute_performances
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListDbSystemComputePerformancesPager(
             method=rpc,
             request=request,
             response=response,
@@ -8465,6 +11315,156 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
         # Done; return the response.
         return response
 
+    def update_db_system(
+        self,
+        request: Optional[Union[gco_db_system.UpdateDbSystemRequest, dict]] = None,
+        *,
+        db_system: Optional[gco_db_system.DbSystem] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates the ``labels`` of a single DbSystem.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_update_db_system():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                db_system = oracledatabase_v1.DbSystem()
+                db_system.odb_subnet = "odb_subnet_value"
+                db_system.display_name = "display_name_value"
+
+                request = oracledatabase_v1.UpdateDbSystemRequest(
+                    db_system=db_system,
+                )
+
+                # Make the request
+                operation = client.update_db_system(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.UpdateDbSystemRequest, dict]):
+                The request object. The request for ``DbSystem.Update``.
+            db_system (google.cloud.oracledatabase_v1.types.DbSystem):
+                Required. The resource being updated. Note only labels
+                can be updated. The provided labels will completely
+                replace the existing labels. Any existing label keys
+                that are not included in the update request will be
+                deleted. Not providing labels and update_mask will not
+                update the labels. To clear all labels, specify
+                ``labels`` in the ``update_mask`` and omit or leave the
+                ``labels`` field empty in the update request. To clear
+                or unset a field, the field must be explicitly specified
+                in the ``update_mask``.
+
+                This corresponds to the ``db_system`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. A mask specifying which
+                fields in the DbSystem should be
+                updated. A field specified in the mask
+                is updated. If a mask isn't provided,
+                the service treats this as an implied
+                field mask equivalent to all fields that
+                are populated (have a non-empty value).
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.cloud.oracledatabase_v1.types.DbSystem` Details of the DbSystem (BaseDB) resource.
+                   https://docs.oracle.com/en-us/iaas/api/#/en/database/20160918/DbSystem/
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [db_system, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, gco_db_system.UpdateDbSystemRequest):
+            request = gco_db_system.UpdateDbSystemRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if db_system is not None:
+                request.db_system = db_system
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.update_db_system]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("db_system.name", request.db_system.name),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_db_system.DbSystem,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
     def delete_db_system(
         self,
         request: Optional[Union[db_system.DeleteDbSystemRequest, dict]] = None,
@@ -8590,6 +11590,2227 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
             self._transport.operations_client,
             empty_pb2.Empty,
             metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_goldengate_deployments(
+        self,
+        request: Optional[
+            Union[goldengate_deployment.ListGoldengateDeploymentsRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListGoldengateDeploymentsPager:
+        r"""Lists all the GoldengateDeployments for the given
+        project and location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_list_goldengate_deployments():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.ListGoldengateDeploymentsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_goldengate_deployments(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.ListGoldengateDeploymentsRequest, dict]):
+                The request object. The request for ``GoldengateDeployment.List``.
+            parent (str):
+                Required. The parent value for
+                GoldengateDeployments in the following
+                format:
+                projects/{project}/locations/{location}.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.services.oracle_database.pagers.ListGoldengateDeploymentsPager:
+                The response for GoldengateDeployment.List.
+
+                Iterating over this object will yield results and
+                resolve additional pages automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, goldengate_deployment.ListGoldengateDeploymentsRequest
+        ):
+            request = goldengate_deployment.ListGoldengateDeploymentsRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_goldengate_deployments
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListGoldengateDeploymentsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_goldengate_deployment(
+        self,
+        request: Optional[
+            Union[goldengate_deployment.GetGoldengateDeploymentRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> goldengate_deployment.GoldengateDeployment:
+        r"""Gets details of a single GoldengateDeployment.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_get_goldengate_deployment():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.GetGoldengateDeploymentRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_goldengate_deployment(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.GetGoldengateDeploymentRequest, dict]):
+                The request object. The request for ``GoldengateDeployment.Get``.
+            name (str):
+                Required. The name of the GoldengateDeployment in the
+                following format:
+                projects/{project}/locations/{location}/goldengateDeployments/{goldengate_deployment}.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.types.GoldengateDeployment:
+                GoldengateDeployment Goldengate
+                Deployment resource model.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, goldengate_deployment.GetGoldengateDeploymentRequest
+        ):
+            request = goldengate_deployment.GetGoldengateDeploymentRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.get_goldengate_deployment
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def create_goldengate_deployment(
+        self,
+        request: Optional[
+            Union[gco_goldengate_deployment.CreateGoldengateDeploymentRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        goldengate_deployment: Optional[
+            gco_goldengate_deployment.GoldengateDeployment
+        ] = None,
+        goldengate_deployment_id: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Creates a new GoldengateDeployment in a given project
+        and location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_create_goldengate_deployment():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                goldengate_deployment = oracledatabase_v1.GoldengateDeployment()
+                goldengate_deployment.properties.deployment_type = "deployment_type_value"
+                goldengate_deployment.properties.ogg_data.admin_password = "admin_password_value"
+                goldengate_deployment.properties.ogg_data.deployment = "deployment_value"
+                goldengate_deployment.properties.ogg_data.admin_username = "admin_username_value"
+                goldengate_deployment.odb_subnet = "odb_subnet_value"
+                goldengate_deployment.display_name = "display_name_value"
+
+                request = oracledatabase_v1.CreateGoldengateDeploymentRequest(
+                    parent="parent_value",
+                    goldengate_deployment_id="goldengate_deployment_id_value",
+                    goldengate_deployment=goldengate_deployment,
+                )
+
+                # Make the request
+                operation = client.create_goldengate_deployment(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.CreateGoldengateDeploymentRequest, dict]):
+                The request object. The request for ``GoldengateDeployment.Create``.
+            parent (str):
+                Required. The value for parent of the
+                GoldengateDeployment in the following
+                format:
+                projects/{project}/locations/{location}.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            goldengate_deployment (google.cloud.oracledatabase_v1.types.GoldengateDeployment):
+                Required. The resource being created.
+                This corresponds to the ``goldengate_deployment`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            goldengate_deployment_id (str):
+                Required. The ID of the GoldengateDeployment to create.
+                This value is restricted to
+                (^\ `a-z <[a-z0-9-]{0,61}[a-z0-9]>`__?$) and must be a
+                maximum of 63 characters in length. The value must start
+                with a letter and end with a letter or a number.
+
+                This corresponds to the ``goldengate_deployment_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.GoldengateDeployment`
+                GoldengateDeployment Goldengate Deployment resource
+                model.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent, goldengate_deployment, goldengate_deployment_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, gco_goldengate_deployment.CreateGoldengateDeploymentRequest
+        ):
+            request = gco_goldengate_deployment.CreateGoldengateDeploymentRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+            if goldengate_deployment is not None:
+                request.goldengate_deployment = goldengate_deployment
+            if goldengate_deployment_id is not None:
+                request.goldengate_deployment_id = goldengate_deployment_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.create_goldengate_deployment
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_goldengate_deployment.GoldengateDeployment,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def update_goldengate_deployment(
+        self,
+        request: Optional[
+            Union[gco_goldengate_deployment.UpdateGoldengateDeploymentRequest, dict]
+        ] = None,
+        *,
+        goldengate_deployment: Optional[
+            gco_goldengate_deployment.GoldengateDeployment
+        ] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates the ``labels`` of a single GoldengateDeployment.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_update_goldengate_deployment():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                goldengate_deployment = oracledatabase_v1.GoldengateDeployment()
+                goldengate_deployment.properties.deployment_type = "deployment_type_value"
+                goldengate_deployment.properties.ogg_data.admin_password = "admin_password_value"
+                goldengate_deployment.properties.ogg_data.deployment = "deployment_value"
+                goldengate_deployment.properties.ogg_data.admin_username = "admin_username_value"
+                goldengate_deployment.odb_subnet = "odb_subnet_value"
+                goldengate_deployment.display_name = "display_name_value"
+
+                request = oracledatabase_v1.UpdateGoldengateDeploymentRequest(
+                    goldengate_deployment=goldengate_deployment,
+                )
+
+                # Make the request
+                operation = client.update_goldengate_deployment(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.UpdateGoldengateDeploymentRequest, dict]):
+                The request object. The request for ``GoldengateDeployment.Update``.
+            goldengate_deployment (google.cloud.oracledatabase_v1.types.GoldengateDeployment):
+                Required. The resource being updated. Note only labels
+                can be updated. The provided labels will completely
+                replace the existing labels. Any existing label keys
+                that are not included in the update request will be
+                deleted. Not providing labels and update_mask will not
+                update the labels. To clear all labels, specify
+                ``labels`` in the ``update_mask`` and omit or leave the
+                ``labels`` field empty in the update request.
+
+                This corresponds to the ``goldengate_deployment`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. A mask specifying which fields in the
+                GoldengateDeployment should be updated. A field
+                specified in the mask is updated. If a mask isn't
+                provided, the service treats this as an implied field
+                mask equivalent to all fields that are populated (have a
+                non-empty value). To clear or unset a field, the field
+                must be explicitly specified in the ``update_mask``.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.GoldengateDeployment`
+                GoldengateDeployment Goldengate Deployment resource
+                model.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [goldengate_deployment, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, gco_goldengate_deployment.UpdateGoldengateDeploymentRequest
+        ):
+            request = gco_goldengate_deployment.UpdateGoldengateDeploymentRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if goldengate_deployment is not None:
+                request.goldengate_deployment = goldengate_deployment
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.update_goldengate_deployment
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("goldengate_deployment.name", request.goldengate_deployment.name),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_goldengate_deployment.GoldengateDeployment,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def delete_goldengate_deployment(
+        self,
+        request: Optional[
+            Union[goldengate_deployment.DeleteGoldengateDeploymentRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Deletes a single GoldengateDeployment.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_delete_goldengate_deployment():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.DeleteGoldengateDeploymentRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.delete_goldengate_deployment(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.DeleteGoldengateDeploymentRequest, dict]):
+                The request object. The request for ``GoldengateDeployment.Delete``.
+            name (str):
+                Required. The name of the GoldengateDeployment in the
+                following format:
+                projects/{project}/locations/{location}/goldengateDeployments/{goldengate_deployment}.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.protobuf.empty_pb2.Empty` A generic empty message that you can re-use to avoid defining duplicated
+                   empty messages in your APIs. A typical example is to
+                   use it as the request or the response type of an API
+                   method. For instance:
+
+                      service Foo {
+                         rpc Bar(google.protobuf.Empty) returns
+                         (google.protobuf.Empty);
+
+                      }
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, goldengate_deployment.DeleteGoldengateDeploymentRequest
+        ):
+            request = goldengate_deployment.DeleteGoldengateDeploymentRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.delete_goldengate_deployment
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            empty_pb2.Empty,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def stop_goldengate_deployment(
+        self,
+        request: Optional[
+            Union[goldengate_deployment.StopGoldengateDeploymentRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Stops a single GoldengateDeployment.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_stop_goldengate_deployment():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.StopGoldengateDeploymentRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.stop_goldengate_deployment(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.StopGoldengateDeploymentRequest, dict]):
+                The request object. The request for ``GoldengateDeployment.Stop``.
+            name (str):
+                Required. The name of the Goldengate Deployment in the
+                following format:
+                projects/{project}/locations/{location}/goldengateDeployments/{goldengate_deployment}.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.GoldengateDeployment`
+                GoldengateDeployment Goldengate Deployment resource
+                model.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, goldengate_deployment.StopGoldengateDeploymentRequest
+        ):
+            request = goldengate_deployment.StopGoldengateDeploymentRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.stop_goldengate_deployment
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            goldengate_deployment.GoldengateDeployment,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def start_goldengate_deployment(
+        self,
+        request: Optional[
+            Union[goldengate_deployment.StartGoldengateDeploymentRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Starts a single GoldengateDeployment.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_start_goldengate_deployment():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.StartGoldengateDeploymentRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.start_goldengate_deployment(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.StartGoldengateDeploymentRequest, dict]):
+                The request object. The request for ``GoldengateDeployment.Start``.
+            name (str):
+                Required. The name of the Goldengate Deployment in the
+                following format:
+                projects/{project}/locations/{location}/goldengateDeployments/{goldengate_deployment}.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.GoldengateDeployment`
+                GoldengateDeployment Goldengate Deployment resource
+                model.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, goldengate_deployment.StartGoldengateDeploymentRequest
+        ):
+            request = goldengate_deployment.StartGoldengateDeploymentRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.start_goldengate_deployment
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            goldengate_deployment.GoldengateDeployment,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_goldengate_connections(
+        self,
+        request: Optional[
+            Union[goldengate_connection.ListGoldengateConnectionsRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListGoldengateConnectionsPager:
+        r"""Lists all the GoldengateConnections for the given
+        project and location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_list_goldengate_connections():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.ListGoldengateConnectionsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_goldengate_connections(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.ListGoldengateConnectionsRequest, dict]):
+                The request object. The request for ``GoldengateConnection.List``.
+            parent (str):
+                Required. The parent value for
+                GoldengateConnections in the following
+                format:
+                projects/{project}/locations/{location}.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.services.oracle_database.pagers.ListGoldengateConnectionsPager:
+                The response for GoldengateConnection.List.
+
+                Iterating over this object will yield results and
+                resolve additional pages automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, goldengate_connection.ListGoldengateConnectionsRequest
+        ):
+            request = goldengate_connection.ListGoldengateConnectionsRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_goldengate_connections
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListGoldengateConnectionsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_goldengate_connection(
+        self,
+        request: Optional[
+            Union[goldengate_connection.GetGoldengateConnectionRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> goldengate_connection.GoldengateConnection:
+        r"""Gets details of a single GoldengateConnection.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_get_goldengate_connection():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.GetGoldengateConnectionRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_goldengate_connection(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.GetGoldengateConnectionRequest, dict]):
+                The request object. The request for ``GoldengateConnection.Get``.
+            name (str):
+                Required. The name of the GoldengateConnection in the
+                following format:
+                projects/{project}/locations/{location}/goldengateConnections/{goldengate_connection}.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.types.GoldengateConnection:
+                Details of the GoldengateConnection
+                resource.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, goldengate_connection.GetGoldengateConnectionRequest
+        ):
+            request = goldengate_connection.GetGoldengateConnectionRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.get_goldengate_connection
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def create_goldengate_connection(
+        self,
+        request: Optional[
+            Union[gco_goldengate_connection.CreateGoldengateConnectionRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        goldengate_connection: Optional[
+            gco_goldengate_connection.GoldengateConnection
+        ] = None,
+        goldengate_connection_id: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Creates a new GoldengateConnection in a given project
+        and location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_create_goldengate_connection():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                goldengate_connection = oracledatabase_v1.GoldengateConnection()
+                goldengate_connection.properties.oracle_connection_properties.password = "password_value"
+                goldengate_connection.properties.connection_type = "ICEBERG"
+                goldengate_connection.properties.display_name = "display_name_value"
+
+                request = oracledatabase_v1.CreateGoldengateConnectionRequest(
+                    parent="parent_value",
+                    goldengate_connection_id="goldengate_connection_id_value",
+                    goldengate_connection=goldengate_connection,
+                )
+
+                # Make the request
+                operation = client.create_goldengate_connection(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.CreateGoldengateConnectionRequest, dict]):
+                The request object. The request for ``GoldengateConnection.Create``.
+            parent (str):
+                Required. The value for parent of the
+                GoldengateConnection in the following
+                format:
+                projects/{project}/locations/{location}.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            goldengate_connection (google.cloud.oracledatabase_v1.types.GoldengateConnection):
+                Required. The resource being created.
+                This corresponds to the ``goldengate_connection`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            goldengate_connection_id (str):
+                Required. The ID of the GoldengateConnection to create.
+                This value is restricted to
+                (^\ `a-z <[a-z0-9-]{0,61}[a-z0-9]>`__?$) and must be a
+                maximum of 63 characters in length. The value must start
+                with a letter and end with a letter or a number.
+
+                This corresponds to the ``goldengate_connection_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.GoldengateConnection`
+                Details of the GoldengateConnection resource.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent, goldengate_connection, goldengate_connection_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, gco_goldengate_connection.CreateGoldengateConnectionRequest
+        ):
+            request = gco_goldengate_connection.CreateGoldengateConnectionRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+            if goldengate_connection is not None:
+                request.goldengate_connection = goldengate_connection
+            if goldengate_connection_id is not None:
+                request.goldengate_connection_id = goldengate_connection_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.create_goldengate_connection
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_goldengate_connection.GoldengateConnection,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def update_goldengate_connection(
+        self,
+        request: Optional[
+            Union[gco_goldengate_connection.UpdateGoldengateConnectionRequest, dict]
+        ] = None,
+        *,
+        goldengate_connection: Optional[
+            gco_goldengate_connection.GoldengateConnection
+        ] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates the ``labels`` of a single GoldengateConnection.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_update_goldengate_connection():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                goldengate_connection = oracledatabase_v1.GoldengateConnection()
+                goldengate_connection.properties.oracle_connection_properties.password = "password_value"
+                goldengate_connection.properties.connection_type = "ICEBERG"
+                goldengate_connection.properties.display_name = "display_name_value"
+
+                request = oracledatabase_v1.UpdateGoldengateConnectionRequest(
+                    goldengate_connection=goldengate_connection,
+                )
+
+                # Make the request
+                operation = client.update_goldengate_connection(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.UpdateGoldengateConnectionRequest, dict]):
+                The request object. The request for ``GoldengateConnection.Update``.
+            goldengate_connection (google.cloud.oracledatabase_v1.types.GoldengateConnection):
+                Required. The resource being updated. Note only labels
+                can be updated. The provided labels will completely
+                replace the existing labels. Any existing label keys
+                that are not included in the update request will be
+                deleted. Not providing labels and update_mask will not
+                update the labels. To clear all labels, specify
+                ``labels`` in the ``update_mask`` and omit or leave the
+                ``labels`` field empty in the update request.
+
+                This corresponds to the ``goldengate_connection`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. A mask specifying which fields in the
+                GoldengateConnection should be updated. A field
+                specified in the mask is updated. If a mask isn't
+                provided, the service treats this as an implied field
+                mask equivalent to all fields that are populated (have a
+                non-empty value). To clear or unset a field, the field
+                must be explicitly specified in the ``update_mask``.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.GoldengateConnection`
+                Details of the GoldengateConnection resource.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [goldengate_connection, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, gco_goldengate_connection.UpdateGoldengateConnectionRequest
+        ):
+            request = gco_goldengate_connection.UpdateGoldengateConnectionRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if goldengate_connection is not None:
+                request.goldengate_connection = goldengate_connection
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.update_goldengate_connection
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("goldengate_connection.name", request.goldengate_connection.name),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_goldengate_connection.GoldengateConnection,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def delete_goldengate_connection(
+        self,
+        request: Optional[
+            Union[goldengate_connection.DeleteGoldengateConnectionRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Deletes a single GoldengateConnection.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_delete_goldengate_connection():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.DeleteGoldengateConnectionRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.delete_goldengate_connection(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.DeleteGoldengateConnectionRequest, dict]):
+                The request object. The request for ``GoldengateConnection.Delete``.
+            name (str):
+                Required. The name of the GoldengateConnection in the
+                following format:
+                projects/{project}/locations/{location}/goldengateConnections/{goldengate_connection}.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.protobuf.empty_pb2.Empty` A generic empty message that you can re-use to avoid defining duplicated
+                   empty messages in your APIs. A typical example is to
+                   use it as the request or the response type of an API
+                   method. For instance:
+
+                      service Foo {
+                         rpc Bar(google.protobuf.Empty) returns
+                         (google.protobuf.Empty);
+
+                      }
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, goldengate_connection.DeleteGoldengateConnectionRequest
+        ):
+            request = goldengate_connection.DeleteGoldengateConnectionRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.delete_goldengate_connection
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            empty_pb2.Empty,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_goldengate_deployment_versions(
+        self,
+        request: Optional[
+            Union[
+                goldengate_deployment_version.ListGoldengateDeploymentVersionsRequest,
+                dict,
+            ]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListGoldengateDeploymentVersionsPager:
+        r"""Lists GoldengateDeploymentVersions in a given project
+        and location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_list_goldengate_deployment_versions():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.ListGoldengateDeploymentVersionsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_goldengate_deployment_versions(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.ListGoldengateDeploymentVersionsRequest, dict]):
+                The request object. Message for listing
+                GoldengateDeploymentVersions.
+            parent (str):
+                Required. Parent value for
+                ListGoldengateDeploymentVersionsRequest
+                Format:
+                projects/{project}/locations/{location}
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.services.oracle_database.pagers.ListGoldengateDeploymentVersionsPager:
+                Message for response to listing
+                GoldengateDeploymentVersions
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request,
+            goldengate_deployment_version.ListGoldengateDeploymentVersionsRequest,
+        ):
+            request = (
+                goldengate_deployment_version.ListGoldengateDeploymentVersionsRequest(
+                    request
+                )
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_goldengate_deployment_versions
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListGoldengateDeploymentVersionsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_goldengate_deployment_types(
+        self,
+        request: Optional[
+            Union[goldengate_deployment_type.ListGoldengateDeploymentTypesRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListGoldengateDeploymentTypesPager:
+        r"""Lists GoldenGateDeploymentTypes in a given project
+        and location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_list_goldengate_deployment_types():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.ListGoldengateDeploymentTypesRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_goldengate_deployment_types(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.ListGoldengateDeploymentTypesRequest, dict]):
+                The request object. Message for listing
+                GoldengateDeploymentTypes.
+            parent (str):
+                Required. The parent resource.
+                Format:
+                projects/{project}/locations/{location}
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.services.oracle_database.pagers.ListGoldengateDeploymentTypesPager:
+                Message for response to listing
+                GoldengateDeploymentTypes
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, goldengate_deployment_type.ListGoldengateDeploymentTypesRequest
+        ):
+            request = goldengate_deployment_type.ListGoldengateDeploymentTypesRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_goldengate_deployment_types
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListGoldengateDeploymentTypesPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_goldengate_deployment_environments(
+        self,
+        request: Optional[
+            Union[
+                goldengate_deployment_environment.ListGoldengateDeploymentEnvironmentsRequest,
+                dict,
+            ]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListGoldengateDeploymentEnvironmentsPager:
+        r"""Lists GoldengateDeploymentEnvironments in a given
+        project and location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_list_goldengate_deployment_environments():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.ListGoldengateDeploymentEnvironmentsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_goldengate_deployment_environments(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.ListGoldengateDeploymentEnvironmentsRequest, dict]):
+                The request object. Message for listing
+                GoldengateDeploymentEnvironments.
+            parent (str):
+                Required. The parent, which owns this
+                collection of
+                GoldengateDeploymentEnvironments.
+                Format:
+
+                projects/{project}/locations/{location}
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.services.oracle_database.pagers.ListGoldengateDeploymentEnvironmentsPager:
+                Message for response to listing
+                GoldengateDeploymentEnvironments
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request,
+            goldengate_deployment_environment.ListGoldengateDeploymentEnvironmentsRequest,
+        ):
+            request = goldengate_deployment_environment.ListGoldengateDeploymentEnvironmentsRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_goldengate_deployment_environments
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListGoldengateDeploymentEnvironmentsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_goldengate_connection_types(
+        self,
+        request: Optional[
+            Union[goldengate_connection_type.ListGoldengateConnectionTypesRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListGoldengateConnectionTypesPager:
+        r"""Lists GoldengateConnectionTypes in a given project
+        and location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_list_goldengate_connection_types():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.ListGoldengateConnectionTypesRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_goldengate_connection_types(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.ListGoldengateConnectionTypesRequest, dict]):
+                The request object. Message for listing
+                GoldengateConnectionTypes.
+            parent (str):
+                Required. Parent value for
+                ListGoldengateConnectionTypesRequest
+                Format:
+                projects/{project}/locations/{location}
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.services.oracle_database.pagers.ListGoldengateConnectionTypesPager:
+                Message for response to listing
+                GoldengateConnectionTypes
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, goldengate_connection_type.ListGoldengateConnectionTypesRequest
+        ):
+            request = goldengate_connection_type.ListGoldengateConnectionTypesRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_goldengate_connection_types
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListGoldengateConnectionTypesPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
         )
 
         # Done; return the response.
@@ -8839,6 +14060,1794 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
             method=rpc,
             request=request,
             response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_goldengate_connection_assignments(
+        self,
+        request: Optional[
+            Union[
+                goldengate_connection_assignment.ListGoldengateConnectionAssignmentsRequest,
+                dict,
+            ]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListGoldengateConnectionAssignmentsPager:
+        r"""Lists GoldengateConnectionAssignments in a given
+        project and location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_list_goldengate_connection_assignments():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.ListGoldengateConnectionAssignmentsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_goldengate_connection_assignments(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.ListGoldengateConnectionAssignmentsRequest, dict]):
+                The request object. Request message for listing
+                GoldengateConnectionAssignments.
+            parent (str):
+                Required. The parent value for the
+                GoldengateConnectionAssignments. Format:
+                projects/{project}/locations/{location}
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.services.oracle_database.pagers.ListGoldengateConnectionAssignmentsPager:
+                Response message for listing
+                GoldengateConnectionAssignments.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request,
+            goldengate_connection_assignment.ListGoldengateConnectionAssignmentsRequest,
+        ):
+            request = goldengate_connection_assignment.ListGoldengateConnectionAssignmentsRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_goldengate_connection_assignments
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListGoldengateConnectionAssignmentsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_goldengate_connection_assignment(
+        self,
+        request: Optional[
+            Union[
+                goldengate_connection_assignment.GetGoldengateConnectionAssignmentRequest,
+                dict,
+            ]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> goldengate_connection_assignment.GoldengateConnectionAssignment:
+        r"""Gets details of a single
+        GoldengateConnectionAssignment.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_get_goldengate_connection_assignment():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.GetGoldengateConnectionAssignmentRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_goldengate_connection_assignment(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.GetGoldengateConnectionAssignmentRequest, dict]):
+                The request object. Request message for getting a
+                GoldengateConnectionAssignment.
+            name (str):
+                Required. The name of the GoldengateConnectionAssignment
+                to retrieve. Format:
+                projects/{project}/locations/{location}/goldengateConnectionAssignments/{goldengate_connection_assignment}
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.types.GoldengateConnectionAssignment:
+                Represents the metadata of a
+                Goldengate Connection Assignment.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request,
+            goldengate_connection_assignment.GetGoldengateConnectionAssignmentRequest,
+        ):
+            request = goldengate_connection_assignment.GetGoldengateConnectionAssignmentRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.get_goldengate_connection_assignment
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def create_goldengate_connection_assignment(
+        self,
+        request: Optional[
+            Union[
+                gco_goldengate_connection_assignment.CreateGoldengateConnectionAssignmentRequest,
+                dict,
+            ]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        goldengate_connection_assignment: Optional[
+            gco_goldengate_connection_assignment.GoldengateConnectionAssignment
+        ] = None,
+        goldengate_connection_assignment_id: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Creates a new GoldengateConnectionAssignment in a
+        given project and location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_create_goldengate_connection_assignment():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                goldengate_connection_assignment = oracledatabase_v1.GoldengateConnectionAssignment()
+                goldengate_connection_assignment.properties.goldengate_connection = "goldengate_connection_value"
+                goldengate_connection_assignment.properties.goldengate_deployment = "goldengate_deployment_value"
+
+                request = oracledatabase_v1.CreateGoldengateConnectionAssignmentRequest(
+                    parent="parent_value",
+                    goldengate_connection_assignment_id="goldengate_connection_assignment_id_value",
+                    goldengate_connection_assignment=goldengate_connection_assignment,
+                )
+
+                # Make the request
+                operation = client.create_goldengate_connection_assignment(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.CreateGoldengateConnectionAssignmentRequest, dict]):
+                The request object. Request message for creating a
+                GoldengateConnectionAssignment.
+            parent (str):
+                Required. The parent resource where
+                this GoldengateConnectionAssignment will
+                be created. Format:
+                projects/{project}/locations/{location}
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            goldengate_connection_assignment (google.cloud.oracledatabase_v1.types.GoldengateConnectionAssignment):
+                Required. The
+                GoldengateConnectionAssignment to
+                create.
+
+                This corresponds to the ``goldengate_connection_assignment`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            goldengate_connection_assignment_id (str):
+                Required. The ID of the
+                GoldengateConnectionAssignment to
+                create.
+
+                This corresponds to the ``goldengate_connection_assignment_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.GoldengateConnectionAssignment`
+                Represents the metadata of a Goldengate Connection
+                Assignment.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [
+            parent,
+            goldengate_connection_assignment,
+            goldengate_connection_assignment_id,
+        ]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request,
+            gco_goldengate_connection_assignment.CreateGoldengateConnectionAssignmentRequest,
+        ):
+            request = gco_goldengate_connection_assignment.CreateGoldengateConnectionAssignmentRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+            if goldengate_connection_assignment is not None:
+                request.goldengate_connection_assignment = (
+                    goldengate_connection_assignment
+                )
+            if goldengate_connection_assignment_id is not None:
+                request.goldengate_connection_assignment_id = (
+                    goldengate_connection_assignment_id
+                )
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.create_goldengate_connection_assignment
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_goldengate_connection_assignment.GoldengateConnectionAssignment,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def update_goldengate_connection_assignment(
+        self,
+        request: Optional[
+            Union[
+                gco_goldengate_connection_assignment.UpdateGoldengateConnectionAssignmentRequest,
+                dict,
+            ]
+        ] = None,
+        *,
+        goldengate_connection_assignment: Optional[
+            gco_goldengate_connection_assignment.GoldengateConnectionAssignment
+        ] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates the ``labels`` of a single
+        GoldengateConnectionAssignment.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_update_goldengate_connection_assignment():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                goldengate_connection_assignment = oracledatabase_v1.GoldengateConnectionAssignment()
+                goldengate_connection_assignment.properties.goldengate_connection = "goldengate_connection_value"
+                goldengate_connection_assignment.properties.goldengate_deployment = "goldengate_deployment_value"
+
+                request = oracledatabase_v1.UpdateGoldengateConnectionAssignmentRequest(
+                    goldengate_connection_assignment=goldengate_connection_assignment,
+                )
+
+                # Make the request
+                operation = client.update_goldengate_connection_assignment(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.UpdateGoldengateConnectionAssignmentRequest, dict]):
+                The request object. Request message for updating a
+                GoldengateConnectionAssignment.
+            goldengate_connection_assignment (google.cloud.oracledatabase_v1.types.GoldengateConnectionAssignment):
+                Required. The resource being updated. Note only labels
+                can be updated. The provided labels will completely
+                replace the existing labels. Any existing label keys
+                that are not included in the update request will be
+                deleted. Not providing labels and update_mask will not
+                update the labels. To clear all labels, specify
+                ``labels`` in the ``update_mask`` and omit or leave the
+                ``labels`` field empty in the update request.
+
+                This corresponds to the ``goldengate_connection_assignment`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. A mask specifying which fields in the
+                GoldengateConnectionAssignment should be updated. A
+                field specified in the mask is updated. If a mask isn't
+                provided, the service treats this as an implied field
+                mask equivalent to all fields that are populated (have a
+                non-empty value). To clear or unset a field, the field
+                must be explicitly specified in the ``update_mask``.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.GoldengateConnectionAssignment`
+                Represents the metadata of a Goldengate Connection
+                Assignment.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [goldengate_connection_assignment, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request,
+            gco_goldengate_connection_assignment.UpdateGoldengateConnectionAssignmentRequest,
+        ):
+            request = gco_goldengate_connection_assignment.UpdateGoldengateConnectionAssignmentRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if goldengate_connection_assignment is not None:
+                request.goldengate_connection_assignment = (
+                    goldengate_connection_assignment
+                )
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.update_goldengate_connection_assignment
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (
+                    (
+                        "goldengate_connection_assignment.name",
+                        request.goldengate_connection_assignment.name,
+                    ),
+                )
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_goldengate_connection_assignment.GoldengateConnectionAssignment,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def delete_goldengate_connection_assignment(
+        self,
+        request: Optional[
+            Union[
+                goldengate_connection_assignment.DeleteGoldengateConnectionAssignmentRequest,
+                dict,
+            ]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Deletes a single GoldengateConnectionAssignment.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_delete_goldengate_connection_assignment():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.DeleteGoldengateConnectionAssignmentRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.delete_goldengate_connection_assignment(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.DeleteGoldengateConnectionAssignmentRequest, dict]):
+                The request object. Request message for deleting a
+                GoldengateConnectionAssignment.
+            name (str):
+                Required. The name of the GoldengateConnectionAssignment
+                to delete. Format:
+                projects/{project}/locations/{location}/goldengateConnectionAssignments/{goldengate_connection_assignment}
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.protobuf.empty_pb2.Empty` A generic empty message that you can re-use to avoid defining duplicated
+                   empty messages in your APIs. A typical example is to
+                   use it as the request or the response type of an API
+                   method. For instance:
+
+                      service Foo {
+                         rpc Bar(google.protobuf.Empty) returns
+                         (google.protobuf.Empty);
+
+                      }
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request,
+            goldengate_connection_assignment.DeleteGoldengateConnectionAssignmentRequest,
+        ):
+            request = goldengate_connection_assignment.DeleteGoldengateConnectionAssignmentRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.delete_goldengate_connection_assignment
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            empty_pb2.Empty,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def test_goldengate_connection_assignment(
+        self,
+        request: Optional[
+            Union[
+                goldengate_connection_assignment.TestGoldengateConnectionAssignmentRequest,
+                dict,
+            ]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> goldengate_connection_assignment.TestGoldengateConnectionAssignmentResponse:
+        r"""Tests a single GoldengateConnectionAssignment.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_test_goldengate_connection_assignment():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.TestGoldengateConnectionAssignmentRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.test_goldengate_connection_assignment(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.TestGoldengateConnectionAssignmentRequest, dict]):
+                The request object. Request message for
+                TestGoldengateConnectionAssignment.
+            name (str):
+                Required. Name of the connection assignment for which to
+                test connection.
+                projects/{project}/locations/{region}/goldengateConnectionAssignments/{goldengate_connection_assignment}
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.types.TestGoldengateConnectionAssignmentResponse:
+                The result of the connectivity test
+                performed between the Goldengate
+                deployment and the associated database /
+                service.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request,
+            goldengate_connection_assignment.TestGoldengateConnectionAssignmentRequest,
+        ):
+            request = goldengate_connection_assignment.TestGoldengateConnectionAssignmentRequest(
+                request
+            )
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.test_goldengate_connection_assignment
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def list_database_connections(
+        self,
+        request: Optional[
+            Union[database_connection.ListDatabaseConnectionsRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListDatabaseConnectionsPager:
+        r"""Lists DatabaseConnections in a given project and
+        location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_list_database_connections():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.ListDatabaseConnectionsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_database_connections(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.ListDatabaseConnectionsRequest, dict]):
+                The request object. The request for ``DatabaseConnection.List``.
+            parent (str):
+                Required. The parent value for the
+                DatabaseConnection in the following
+                format:
+                projects/{project}/locations/{location}.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.services.oracle_database.pagers.ListDatabaseConnectionsPager:
+                The response for DatabaseConnection.List.
+
+                Iterating over this object will yield results and
+                resolve additional pages automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, database_connection.ListDatabaseConnectionsRequest):
+            request = database_connection.ListDatabaseConnectionsRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.list_database_connections
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListDatabaseConnectionsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_database_connection(
+        self,
+        request: Optional[
+            Union[database_connection.GetDatabaseConnectionRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> database_connection.DatabaseConnection:
+        r"""Gets details of a single DatabaseConnection.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_get_database_connection():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.GetDatabaseConnectionRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_database_connection(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.GetDatabaseConnectionRequest, dict]):
+                The request object. The request for ``DatabaseConnection.Get``.
+            name (str):
+                Required. The name of the DatabaseConnection in the
+                following format:
+                projects/{project}/locations/{location}/databaseConnections/{database_connection}.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.types.DatabaseConnection:
+                Represents DatabaseConnection
+                resource.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, database_connection.GetDatabaseConnectionRequest):
+            request = database_connection.GetDatabaseConnectionRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.get_database_connection]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def create_database_connection(
+        self,
+        request: Optional[
+            Union[gco_database_connection.CreateDatabaseConnectionRequest, dict]
+        ] = None,
+        *,
+        parent: Optional[str] = None,
+        database_connection: Optional[
+            gco_database_connection.DatabaseConnection
+        ] = None,
+        database_connection_id: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Creates a new DatabaseConnection in a given project
+        and location.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_create_database_connection():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                database_connection = oracledatabase_v1.DatabaseConnection()
+                database_connection.wallet_secret_version = "wallet_secret_version_value"
+                database_connection.odb_network = "odb_network_value"
+                database_connection.connection_string = "connection_string_value"
+
+                request = oracledatabase_v1.CreateDatabaseConnectionRequest(
+                    parent="parent_value",
+                    database_connection_id="database_connection_id_value",
+                    database_connection=database_connection,
+                )
+
+                # Make the request
+                operation = client.create_database_connection(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.CreateDatabaseConnectionRequest, dict]):
+                The request object. The request for ``DatabaseConnection.Create``.
+            parent (str):
+                Required. The parent value for the
+                DatabaseConnection in the following
+                format:
+                projects/{project}/locations/{location}.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            database_connection (google.cloud.oracledatabase_v1.types.DatabaseConnection):
+                Required. Details of the
+                DatabaseConnection instance to create.
+
+                This corresponds to the ``database_connection`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            database_connection_id (str):
+                Required. The ID of the DatabaseConnection to create.
+                This value is restricted to
+                (^\ `a-z <[a-z0-9-]{0,61}[a-z0-9]>`__?$) and must be a
+                maximum of 63 characters in length. The value must start
+                with a letter and end with a letter or a number.
+
+                This corresponds to the ``database_connection_id`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.DatabaseConnection`
+                Represents DatabaseConnection resource.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent, database_connection, database_connection_id]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, gco_database_connection.CreateDatabaseConnectionRequest
+        ):
+            request = gco_database_connection.CreateDatabaseConnectionRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+            if database_connection is not None:
+                request.database_connection = database_connection
+            if database_connection_id is not None:
+                request.database_connection_id = database_connection_id
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.create_database_connection
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_database_connection.DatabaseConnection,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def update_database_connection(
+        self,
+        request: Optional[
+            Union[gco_database_connection.UpdateDatabaseConnectionRequest, dict]
+        ] = None,
+        *,
+        database_connection: Optional[
+            gco_database_connection.DatabaseConnection
+        ] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Updates the parameters of a single
+        DatabaseConnection.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_update_database_connection():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                database_connection = oracledatabase_v1.DatabaseConnection()
+                database_connection.wallet_secret_version = "wallet_secret_version_value"
+                database_connection.odb_network = "odb_network_value"
+                database_connection.connection_string = "connection_string_value"
+
+                request = oracledatabase_v1.UpdateDatabaseConnectionRequest(
+                    database_connection=database_connection,
+                )
+
+                # Make the request
+                operation = client.update_database_connection(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.UpdateDatabaseConnectionRequest, dict]):
+                The request object. The request for ``DatabaseConnection.Update``.
+            database_connection (google.cloud.oracledatabase_v1.types.DatabaseConnection):
+                Required. The resource being updated.
+                This corresponds to the ``database_connection`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. A mask specifying which
+                fields in the DatabaseConnection should
+                be updated. A field specified in the
+                mask is overwritten. If a mask isn't
+                provided then all the fields in the
+                DatabaseConnection are overwritten.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be
+                :class:`google.cloud.oracledatabase_v1.types.DatabaseConnection`
+                Represents DatabaseConnection resource.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [database_connection, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(
+            request, gco_database_connection.UpdateDatabaseConnectionRequest
+        ):
+            request = gco_database_connection.UpdateDatabaseConnectionRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if database_connection is not None:
+                request.database_connection = database_connection
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.update_database_connection
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("database_connection.name", request.database_connection.name),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            gco_database_connection.DatabaseConnection,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def delete_database_connection(
+        self,
+        request: Optional[
+            Union[database_connection.DeleteDatabaseConnectionRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> operation.Operation:
+        r"""Deletes a single DatabaseConnection.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_delete_database_connection():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.DeleteDatabaseConnectionRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                operation = client.delete_database_connection(request=request)
+
+                print("Waiting for operation to complete...")
+
+                response = operation.result()
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.DeleteDatabaseConnectionRequest, dict]):
+                The request object. The request for ``DatabaseConnection.Delete``.
+            name (str):
+                Required. The name of the resource in the following
+                format:
+                projects/{project}/locations/{location}/databaseConnections/{database_connection}.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.api_core.operation.Operation:
+                An object representing a long-running operation.
+
+                The result type for the operation will be :class:`google.protobuf.empty_pb2.Empty` A generic empty message that you can re-use to avoid defining duplicated
+                   empty messages in your APIs. A typical example is to
+                   use it as the request or the response type of an API
+                   method. For instance:
+
+                      service Foo {
+                         rpc Bar(google.protobuf.Empty) returns
+                         (google.protobuf.Empty);
+
+                      }
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, database_connection.DeleteDatabaseConnectionRequest):
+            request = database_connection.DeleteDatabaseConnectionRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[
+            self._transport.delete_database_connection
+        ]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Wrap the response in an operation future.
+        response = operation.from_gapic(
+            response,
+            self._transport.operations_client,
+            empty_pb2.Empty,
+            metadata_type=oracledatabase.OperationMetadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def test_database_connection(
+        self,
+        request: Optional[
+            Union[database_connection.TestDatabaseConnectionRequest, dict]
+        ] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> database_connection.TestDatabaseConnectionResponse:
+        r"""Tests connectivity of a DatabaseConnection.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_test_database_connection():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.TestDatabaseConnectionRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.test_database_connection(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.TestDatabaseConnectionRequest, dict]):
+                The request object. Request message for
+                ``DatabaseConnection.TestDatabaseConnection``.
+            name (str):
+                Required. The name of the DatabaseConnection to test.
+                Format:
+                projects/{project}/locations/{location}/databaseConnections/{database_connection}
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.types.TestDatabaseConnectionResponse:
+                Response message for
+                DatabaseConnection.TestDatabaseConnection.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, database_connection.TestDatabaseConnectionRequest):
+            request = database_connection.TestDatabaseConnectionRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.test_database_connection]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def execute_sql(
+        self,
+        request: Optional[Union[gco_execute_sql.ExecuteSqlRequest, dict]] = None,
+        *,
+        name: Optional[str] = None,
+        sql_statement: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> gco_execute_sql.ExecuteSqlResponse:
+        r"""Executes a SQL statement on a DatabaseConnection.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import oracledatabase_v1
+
+            def sample_execute_sql():
+                # Create a client
+                client = oracledatabase_v1.OracleDatabaseClient()
+
+                # Initialize request argument(s)
+                request = oracledatabase_v1.ExecuteSqlRequest(
+                    name="name_value",
+                    sql_statement="sql_statement_value",
+                )
+
+                # Make the request
+                response = client.execute_sql(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.oracledatabase_v1.types.ExecuteSqlRequest, dict]):
+                The request object. The request for ``DatabaseConnection.ExecuteSql``.
+            name (str):
+                Required. The name of the DatabaseConnection in the
+                following format:
+                projects/{project}/locations/{location}/databaseConnections/{database_connection}.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            sql_statement (str):
+                Required. The SQL statement to
+                execute.
+
+                This corresponds to the ``sql_statement`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.oracledatabase_v1.types.ExecuteSqlResponse:
+                Execute a SQL statement response.
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name, sql_statement]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, gco_execute_sql.ExecuteSqlRequest):
+            request = gco_execute_sql.ExecuteSqlRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+            if sql_statement is not None:
+                request.sql_statement = sql_statement
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.execute_sql]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
             retry=retry,
             timeout=timeout,
             metadata=metadata,
@@ -9235,8 +16244,6 @@ class OracleDatabaseClient(metaclass=OracleDatabaseClientMeta):
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 __all__ = ("OracleDatabaseClient",)

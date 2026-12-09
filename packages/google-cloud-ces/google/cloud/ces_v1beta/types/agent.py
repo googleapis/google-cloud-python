@@ -20,7 +20,7 @@ from typing import MutableMapping, MutableSequence
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 import proto  # type: ignore
 
-from google.cloud.ces_v1beta.types import agent_transfers, common
+from google.cloud.ces_v1beta.types import agent_card, agent_transfers, common
 
 __protobuf__ = proto.module(
     package="google.cloud.ces.v1beta",
@@ -57,6 +57,12 @@ class Agent(proto.Message):
             the app, you should grant ``roles/dialogflow.client`` to the
             CES service agent
             ``service-<PROJECT-NUMBER>@gcp-sa-ces.iam.gserviceaccount.com``.
+
+            This field is a member of `oneof`_ ``agent_type``.
+        remote_a2a_agent (google.cloud.ces_v1beta.types.Agent.RemoteA2aAgent):
+            Optional. The remote
+            `A2A <https://github.com/a2aproject/A2A>`__ agent to be used
+            for the agent execution.
 
             This field is a member of `oneof`_ ``agent_type``.
         name (str):
@@ -152,6 +158,9 @@ class Agent(proto.Message):
             Optional. Agent transfer rules.
             If multiple rules match, the first one in the
             list will be used.
+        validation_errors (MutableSequence[str]):
+            Output only. Misconfigurations or errors in
+            the agent that may affect agent quality.
     """
 
     class LlmAgent(proto.Message):
@@ -201,6 +210,12 @@ class Agent(proto.Message):
                   ```allow_playback_interruption`` <https://docs.cloud.google.com/dialogflow/cx/docs/reference/rpc/google.cloud.dialogflow.cx.v3#text>`__
                   set to true will be interruptable, all other messages
                   follow the app-level barge-in settings.
+            language_code_variable (str):
+                Optional. The name of the variable that
+                contains the language code to be used for the
+                Dialogflow session. If unspecified, the default
+                language code of the Dialogflow agent will be
+                used.
         """
 
         agent: str = proto.Field(
@@ -228,6 +243,25 @@ class Agent(proto.Message):
         respect_response_interruption_settings: bool = proto.Field(
             proto.BOOL,
             number=6,
+        )
+        language_code_variable: str = proto.Field(
+            proto.STRING,
+            number=7,
+        )
+
+    class RemoteA2aAgent(proto.Message):
+        r"""The agent which will transfer execution to a remote
+        `A2A <https://github.com/a2aproject/A2A>`__ agent.
+
+        Attributes:
+            a2a_config (google.cloud.ces_v1beta.types.RemoteA2aConfig):
+                Required. The A2A connection configuration.
+        """
+
+        a2a_config: agent_card.RemoteA2aConfig = proto.Field(
+            proto.MESSAGE,
+            number=1,
+            message=agent_card.RemoteA2aConfig,
         )
 
     class AgentToolset(proto.Message):
@@ -262,6 +296,12 @@ class Agent(proto.Message):
         number=27,
         oneof="agent_type",
         message=RemoteDialogflowAgent,
+    )
+    remote_a2a_agent: RemoteA2aAgent = proto.Field(
+        proto.MESSAGE,
+        number=41,
+        oneof="agent_type",
+        message=RemoteA2aAgent,
     )
     name: str = proto.Field(
         proto.STRING,
@@ -353,6 +393,10 @@ class Agent(proto.Message):
         proto.MESSAGE,
         number=30,
         message=agent_transfers.TransferRule,
+    )
+    validation_errors: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=32,
     )
 
 

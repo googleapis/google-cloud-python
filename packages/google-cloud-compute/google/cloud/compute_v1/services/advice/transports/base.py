@@ -31,9 +31,7 @@ from google.cloud.compute_v1.types import compute
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class AdviceTransport(abc.ABC):
@@ -150,6 +148,16 @@ class AdviceTransport(abc.ABC):
                 default_timeout=600.0,
                 client_info=client_info,
             ),
+            self.capacity: gapic_v1.method.wrap_method(
+                self.capacity,
+                default_timeout=600.0,
+                client_info=client_info,
+            ),
+            self.capacity_history: gapic_v1.method.wrap_method(
+                self.capacity_history,
+                default_timeout=600.0,
+                client_info=client_info,
+            ),
         }
 
     def close(self):
@@ -169,6 +177,28 @@ class AdviceTransport(abc.ABC):
         Union[
             compute.CalendarModeAdviceResponse,
             Awaitable[compute.CalendarModeAdviceResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def capacity(
+        self,
+    ) -> Callable[
+        [compute.CapacityAdviceRpcRequest],
+        Union[
+            compute.CapacityAdviceResponse, Awaitable[compute.CapacityAdviceResponse]
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def capacity_history(
+        self,
+    ) -> Callable[
+        [compute.CapacityHistoryAdviceRequest],
+        Union[
+            compute.CapacityHistoryResponse, Awaitable[compute.CapacityHistoryResponse]
         ],
     ]:
         raise NotImplementedError()

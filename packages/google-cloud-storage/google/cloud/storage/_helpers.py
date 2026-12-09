@@ -23,15 +23,23 @@ import logging
 import os
 import secrets
 import sys
+from collections.abc import Mapping
 from contextlib import contextmanager
 from hashlib import md5
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
+import google.auth.credentials
+from google.api_core import client_options as client_options_lib
 from google.api_core import exceptions as api_exceptions
+from google.api_core import universe
 from google.auth import environment_vars
 from google.cloud.exceptions import NotFound
 
+from google.cloud.storage._opentelemetry_tracing import (
+    _is_bucket_metadata_disabled,
+)
 from google.cloud.storage._opentelemetry_tracing import (
     create_trace_span as _base_create_trace_span,
 )
@@ -53,6 +61,9 @@ _API_VERSION_OVERRIDE_ENV_VAR = "API_VERSION_OVERRIDE"
 """This is an experimental configuration variable used for internal testing."""
 
 _DEFAULT_UNIVERSE_DOMAIN = "googleapis.com"
+
+_UNIVERSE_DOMAIN_ENV_VAR = "GOOGLE_CLOUD_UNIVERSE_DOMAIN"
+"""Environment variable defining the universe domain."""
 
 _STORAGE_HOST_TEMPLATE = "storage.{universe_domain}"
 
@@ -107,6 +118,112 @@ def _get_api_endpoint_override():
     return None
 
 
+# TODO(universe-domain): Replace with google.api_core.universe.resolve_client_universe
+# once minimum allowed google-api-core version exceeds 2.44.0.
+# Tracked in b/592414616 and
+# https://github.com/googleapis/google-cloud-python/issues/19297.
+def _resolve_client_universe(
+    client_options: client_options_lib.ClientOptions | Mapping[str, Any] | None = None,
+) -> str:
+    """Resolve a client's universe domain from ``client_options`` or the environment.
+
+    Follows AIP-4113 precedence: ``client_options.universe_domain``, then
+    ``GOOGLE_CLOUD_UNIVERSE_DOMAIN``, then ``"googleapis.com"``.
+
+    Args:
+        client_options: Optional ``ClientOptions`` instance or mapping passed to
+            ``Client.__init__``. If ``None``, falls back to
+            ``GOOGLE_CLOUD_UNIVERSE_DOMAIN`` and then ``"googleapis.com"``.
+
+    Returns:
+        The resolved universe domain string, without surrounding whitespace.
+
+    Raises:
+        google.api_core.universe.EmptyUniverseError: If the configured universe
+            domain is empty or contains only whitespace.
+        TypeError: If ``client_options`` is not a ``ClientOptions`` instance,
+            ``Mapping``, or ``None``.
+    """
+    if client_options is None:
+        options_universe = None
+    elif isinstance(client_options, Mapping):
+        options_universe = client_options.get("universe_domain")
+    elif isinstance(client_options, client_options_lib.ClientOptions):
+        options_universe = client_options.universe_domain
+    else:
+        raise TypeError(
+            "client_options must be a ClientOptions instance, Mapping, or None; "
+            f"got {type(client_options).__name__}"
+        )
+    # Older google-api-core releases return the value with its surrounding
+    # whitespace, so strip it here.
+    return universe.determine_domain(
+        options_universe,
+        os.getenv(_UNIVERSE_DOMAIN_ENV_VAR),
+    ).strip()
+
+
+def _validate_signing_credentials_universe_domain(client, credentials, api_endpoint):
+    """Checks per-call signing credentials against the client's universe domain.
+
+    The default Storage endpoint of a universe domain accepts a signed URL or
+    POST policy only from an identity in that universe domain. This function
+    raises when the result targets the default endpoint of the client's
+    universe domain and ``credentials`` report a different, non-default
+    universe domain.
+
+    It does nothing when the two cannot be compared:
+
+    - ``credentials`` cannot sign, or do not report a universe domain.
+    - ``credentials`` report the default universe domain. Credentials also
+      report that value when no universe domain was set on them.
+    - ``api_endpoint`` is not the default Storage endpoint of the client's
+      universe domain, for example a custom endpoint or an emulator.
+
+    :type client: :class:`~google.cloud.storage.client.Client`
+    :param client: The client used for the signing call.
+
+    :type credentials: :class:`google.auth.credentials.Signing` or ``NoneType``
+    :param credentials: The credentials passed for a single signing call.
+
+    :type api_endpoint: str
+    :param api_endpoint: The endpoint used in the signed URL or POST policy.
+
+    :raises ValueError: If ``credentials`` report a non-default universe domain
+        that differs from the universe domain of ``client``.
+    """
+    if not isinstance(credentials, google.auth.credentials.Signing):
+        return
+
+    credentials_universe_domain = getattr(credentials, "universe_domain", None)
+    if not isinstance(credentials_universe_domain, str):
+        return
+
+    if credentials_universe_domain == _DEFAULT_UNIVERSE_DOMAIN:
+        return
+
+    client_universe_domain = getattr(client, "universe_domain", None)
+    if not isinstance(client_universe_domain, str):
+        return
+
+    default_api_endpoint = _DEFAULT_SCHEME + _STORAGE_HOST_TEMPLATE.format(
+        universe_domain=client_universe_domain
+    )
+    if api_endpoint != default_api_endpoint:
+        return
+
+    if credentials_universe_domain != client_universe_domain:
+        raise ValueError(
+            "The universe domain of the signing credentials ({cred_ud}) does "
+            "not match the universe domain of the client ({client_ud}). Pass "
+            "credentials from the client's universe domain, or configure the "
+            "client for the universe domain of the credentials.".format(
+                cred_ud=credentials_universe_domain,
+                client_ud=client_universe_domain,
+            )
+        )
+
+
 def _virtual_hosted_style_base_url(url, bucket, trailing_slash=False):
     """Returns the scheme and netloc sections of the url, with the bucket
     prepended to the netloc.
@@ -156,6 +273,7 @@ def create_trace_span_helper(client, bucket_name, name, attributes=None, **kwarg
         and client
         and hasattr(client, "_bucket_metadata_cache")
         and client._bucket_metadata_cache
+        and not _is_bucket_metadata_disabled()
     ):
         try:
             if name in (
@@ -763,7 +881,7 @@ def _get_default_headers(
         "Accept": "application/json",
         "Accept-Encoding": "gzip, deflate",
         "User-Agent": user_agent,
-        "X-Goog-API-Client": x_goog_api_client,
+        "x-goog-api-client": x_goog_api_client,
         "content-type": content_type,
         "x-upload-content-type": x_upload_content_type or content_type,
     }
@@ -784,3 +902,23 @@ def generate_random_56_bit_integer():
     random_bytes = secrets.token_bytes(7)
     # Convert bytes to an integer
     return int.from_bytes(random_bytes, "big")
+
+
+def _parse_bool_env(name, default=False):
+    """Parses a boolean environment variable.
+
+    Raises ValueError if the environment variable is set to an invalid, empty,
+    or unrecognized boolean value.
+    """
+    env_val = os.getenv(name)
+    if env_val is None:
+        return default
+    cleaned = env_val.strip().lower()
+    if not cleaned:
+        raise ValueError(f"{name} cannot be empty or whitespace-only")
+    if cleaned in ("true", "1", "yes", "on"):
+        return True
+    elif cleaned in ("false", "0", "no", "off"):
+        return False
+    else:
+        raise ValueError(f"Invalid value for {name}: {env_val}")

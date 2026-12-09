@@ -39,6 +39,7 @@ from typing import (
 from google.api_core import gapic_v1
 from google.api_core import retry_async as retries
 
+from google.cloud.firestore_v1 import _helpers
 from google.cloud.firestore_v1.async_batch import AsyncWriteBatch
 from google.cloud.firestore_v1.async_collection import AsyncCollectionReference
 from google.cloud.firestore_v1.async_document import (
@@ -118,12 +119,16 @@ class AsyncClient(BaseClient):
         from google.cloud.firestore_v1.client import Client
 
         if not getattr(self, "_sync_copy", None):
+            client_options = _helpers._inherit_universe_in_client_options(
+                self.universe_domain,
+                self._client_options,
+            )
             self._sync_copy = Client(
                 project=self.project,
                 credentials=self._credentials,
                 database=self._database,
                 client_info=self._client_info,
-                client_options=self._client_options,
+                client_options=client_options,
             )
         return self._sync_copy
 
@@ -247,7 +252,7 @@ class AsyncClient(BaseClient):
         timeout: float | None = None,
         *,
         read_time: datetime.datetime | None = None,
-    ) -> AsyncGenerator[DocumentSnapshot, Any]:
+    ) -> AsyncGenerator[DocumentSnapshot[AsyncDocumentReference], Any]:
         """Retrieve a batch of documents.
 
         .. note::
@@ -385,13 +390,13 @@ class AsyncClient(BaseClient):
         num_deleted: int = 0
 
         if isinstance(reference, AsyncCollectionReference):
-            chunk: List[DocumentSnapshot]
+            chunk: List[DocumentSnapshot[AsyncDocumentReference]]
             async for chunk in (
                 reference.recursive()
                 .select([FieldPath.document_id()])
                 ._chunkify(chunk_size)
             ):
-                doc_snap: DocumentSnapshot
+                doc_snap: DocumentSnapshot[AsyncDocumentReference]
                 for doc_snap in chunk:
                     num_deleted += 1
                     bulk_writer.delete(doc_snap.reference)

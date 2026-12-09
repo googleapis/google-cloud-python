@@ -33,15 +33,17 @@ from google.cloud.memorystore_v1beta.types import memorystore
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class MemorystoreTransport(abc.ABC):
     """Abstract transport class for Memorystore."""
 
-    AUTH_SCOPES = ("https://www.googleapis.com/auth/cloud-platform",)
+    AUTH_SCOPES = (
+        "https://www.googleapis.com/auth/cloud-platform",
+        "https://www.googleapis.com/auth/memorystore.read-only",
+        "https://www.googleapis.com/auth/memorystore.read-write",
+    )
 
     DEFAULT_HOST: str = "memorystore.googleapis.com"
 
@@ -144,8 +146,36 @@ class MemorystoreTransport(abc.ABC):
     def _prep_wrapped_messages(self, client_info):
         # Precompute the wrapped methods.
         self._wrapped_methods = {
+            self.list_acl_policies: gapic_v1.method.wrap_method(
+                self.list_acl_policies,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
             self.list_instances: gapic_v1.method.wrap_method(
                 self.list_instances,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_acl_policy: gapic_v1.method.wrap_method(
+                self.get_acl_policy,
                 default_retry=retries.Retry(
                     initial=1.0,
                     maximum=10.0,
@@ -172,14 +202,57 @@ class MemorystoreTransport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
             ),
+            self.create_acl_policy: gapic_v1.method.wrap_method(
+                self.create_acl_policy,
+                default_timeout=600.0,
+                client_info=client_info,
+            ),
             self.create_instance: gapic_v1.method.wrap_method(
                 self.create_instance,
+                default_timeout=600.0,
+                client_info=client_info,
+            ),
+            self.update_acl_policy: gapic_v1.method.wrap_method(
+                self.update_acl_policy,
                 default_timeout=600.0,
                 client_info=client_info,
             ),
             self.update_instance: gapic_v1.method.wrap_method(
                 self.update_instance,
                 default_timeout=600.0,
+                client_info=client_info,
+            ),
+            self.delete_acl_policy: gapic_v1.method.wrap_method(
+                self.delete_acl_policy,
+                default_timeout=600.0,
+                client_info=client_info,
+            ),
+            self.get_acl_policy_revision: gapic_v1.method.wrap_method(
+                self.get_acl_policy_revision,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_acl_policy_revisions: gapic_v1.method.wrap_method(
+                self.list_acl_policy_revisions,
+                default_retry=retries.Retry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
                 client_info=client_info,
             ),
             self.delete_instance: gapic_v1.method.wrap_method(
@@ -203,6 +276,96 @@ class MemorystoreTransport(abc.ABC):
             ),
             self.get_shared_regional_certificate_authority: gapic_v1.method.wrap_method(
                 self.get_shared_regional_certificate_authority,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.reschedule_maintenance: gapic_v1.method.wrap_method(
+                self.reschedule_maintenance,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_backup_collections: gapic_v1.method.wrap_method(
+                self.list_backup_collections,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_backup_collection: gapic_v1.method.wrap_method(
+                self.get_backup_collection,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_backups: gapic_v1.method.wrap_method(
+                self.list_backups,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_backup: gapic_v1.method.wrap_method(
+                self.get_backup,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_backup: gapic_v1.method.wrap_method(
+                self.delete_backup,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.export_backup: gapic_v1.method.wrap_method(
+                self.export_backup,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.backup_instance: gapic_v1.method.wrap_method(
+                self.backup_instance,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.start_migration: gapic_v1.method.wrap_method(
+                self.start_migration,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.finish_migration: gapic_v1.method.wrap_method(
+                self.finish_migration,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_token_auth_users: gapic_v1.method.wrap_method(
+                self.list_token_auth_users,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_token_auth_user: gapic_v1.method.wrap_method(
+                self.get_token_auth_user,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_auth_tokens: gapic_v1.method.wrap_method(
+                self.list_auth_tokens,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_auth_token: gapic_v1.method.wrap_method(
+                self.get_auth_token,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.add_token_auth_user: gapic_v1.method.wrap_method(
+                self.add_token_auth_user,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_token_auth_user: gapic_v1.method.wrap_method(
+                self.delete_token_auth_user,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.add_auth_token: gapic_v1.method.wrap_method(
+                self.add_auth_token,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_auth_token: gapic_v1.method.wrap_method(
+                self.delete_auth_token,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -253,6 +416,18 @@ class MemorystoreTransport(abc.ABC):
         raise NotImplementedError()
 
     @property
+    def list_acl_policies(
+        self,
+    ) -> Callable[
+        [memorystore.ListAclPoliciesRequest],
+        Union[
+            memorystore.ListAclPoliciesResponse,
+            Awaitable[memorystore.ListAclPoliciesResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
     def list_instances(
         self,
     ) -> Callable[
@@ -261,6 +436,15 @@ class MemorystoreTransport(abc.ABC):
             memorystore.ListInstancesResponse,
             Awaitable[memorystore.ListInstancesResponse],
         ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_acl_policy(
+        self,
+    ) -> Callable[
+        [memorystore.GetAclPolicyRequest],
+        Union[memorystore.AclPolicy, Awaitable[memorystore.AclPolicy]],
     ]:
         raise NotImplementedError()
 
@@ -274,10 +458,28 @@ class MemorystoreTransport(abc.ABC):
         raise NotImplementedError()
 
     @property
+    def create_acl_policy(
+        self,
+    ) -> Callable[
+        [memorystore.CreateAclPolicyRequest],
+        Union[memorystore.AclPolicy, Awaitable[memorystore.AclPolicy]],
+    ]:
+        raise NotImplementedError()
+
+    @property
     def create_instance(
         self,
     ) -> Callable[
         [memorystore.CreateInstanceRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_acl_policy(
+        self,
+    ) -> Callable[
+        [memorystore.UpdateAclPolicyRequest],
         Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
     ]:
         raise NotImplementedError()
@@ -288,6 +490,36 @@ class MemorystoreTransport(abc.ABC):
     ) -> Callable[
         [memorystore.UpdateInstanceRequest],
         Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def delete_acl_policy(
+        self,
+    ) -> Callable[
+        [memorystore.DeleteAclPolicyRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_acl_policy_revision(
+        self,
+    ) -> Callable[
+        [memorystore.GetAclPolicyRevisionRequest],
+        Union[memorystore.AclPolicyRevision, Awaitable[memorystore.AclPolicyRevision]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_acl_policy_revisions(
+        self,
+    ) -> Callable[
+        [memorystore.ListAclPolicyRevisionsRequest],
+        Union[
+            memorystore.ListAclPolicyRevisionsResponse,
+            Awaitable[memorystore.ListAclPolicyRevisionsResponse],
+        ],
     ]:
         raise NotImplementedError()
 
@@ -321,6 +553,179 @@ class MemorystoreTransport(abc.ABC):
             memorystore.SharedRegionalCertificateAuthority,
             Awaitable[memorystore.SharedRegionalCertificateAuthority],
         ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def reschedule_maintenance(
+        self,
+    ) -> Callable[
+        [memorystore.RescheduleMaintenanceRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_backup_collections(
+        self,
+    ) -> Callable[
+        [memorystore.ListBackupCollectionsRequest],
+        Union[
+            memorystore.ListBackupCollectionsResponse,
+            Awaitable[memorystore.ListBackupCollectionsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_backup_collection(
+        self,
+    ) -> Callable[
+        [memorystore.GetBackupCollectionRequest],
+        Union[memorystore.BackupCollection, Awaitable[memorystore.BackupCollection]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_backups(
+        self,
+    ) -> Callable[
+        [memorystore.ListBackupsRequest],
+        Union[
+            memorystore.ListBackupsResponse, Awaitable[memorystore.ListBackupsResponse]
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_backup(
+        self,
+    ) -> Callable[
+        [memorystore.GetBackupRequest],
+        Union[memorystore.Backup, Awaitable[memorystore.Backup]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def delete_backup(
+        self,
+    ) -> Callable[
+        [memorystore.DeleteBackupRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def export_backup(
+        self,
+    ) -> Callable[
+        [memorystore.ExportBackupRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def backup_instance(
+        self,
+    ) -> Callable[
+        [memorystore.BackupInstanceRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def start_migration(
+        self,
+    ) -> Callable[
+        [memorystore.StartMigrationRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def finish_migration(
+        self,
+    ) -> Callable[
+        [memorystore.FinishMigrationRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_token_auth_users(
+        self,
+    ) -> Callable[
+        [memorystore.ListTokenAuthUsersRequest],
+        Union[
+            memorystore.ListTokenAuthUsersResponse,
+            Awaitable[memorystore.ListTokenAuthUsersResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_token_auth_user(
+        self,
+    ) -> Callable[
+        [memorystore.GetTokenAuthUserRequest],
+        Union[memorystore.TokenAuthUser, Awaitable[memorystore.TokenAuthUser]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_auth_tokens(
+        self,
+    ) -> Callable[
+        [memorystore.ListAuthTokensRequest],
+        Union[
+            memorystore.ListAuthTokensResponse,
+            Awaitable[memorystore.ListAuthTokensResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_auth_token(
+        self,
+    ) -> Callable[
+        [memorystore.GetAuthTokenRequest],
+        Union[memorystore.AuthToken, Awaitable[memorystore.AuthToken]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def add_token_auth_user(
+        self,
+    ) -> Callable[
+        [memorystore.AddTokenAuthUserRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def delete_token_auth_user(
+        self,
+    ) -> Callable[
+        [memorystore.DeleteTokenAuthUserRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def add_auth_token(
+        self,
+    ) -> Callable[
+        [memorystore.AddAuthTokenRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def delete_auth_token(
+        self,
+    ) -> Callable[
+        [memorystore.DeleteAuthTokenRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
     ]:
         raise NotImplementedError()
 

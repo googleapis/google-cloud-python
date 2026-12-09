@@ -12,12 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import asyncio
 import datetime
 import unittest.mock as mock
 from unittest.mock import AsyncMock, MagicMock
 
 import grpc
 import pytest
+from google.api_core import exceptions
 
 from google.cloud import _storage_v2
 from google.cloud.storage import Blob, Bucket
@@ -63,6 +65,25 @@ class TestAsyncWriteObjectStream:
             ("x-goog-request-params", f"bucket={FULL_BUCKET_PATH}"),
         )
         assert not stream.is_stream_open
+        assert stream.storage_class is None
+
+    @pytest.mark.parametrize("storage_class", ["STANDARD", "RAPID"])
+    def test_init_with_storage_class(self, mock_client, storage_class):
+        stream = _AsyncWriteObjectStream(
+            mock_client, BUCKET, OBJECT, storage_class=storage_class
+        )
+        assert stream.storage_class == storage_class
+
+    @pytest.mark.parametrize("storage_class", ["STANDARD", "RAPID"])
+    def test_init_with_blob_storage_class(self, mock_client, storage_class):
+        mock_blob = mock.Mock(spec=Blob)
+        mock_blob.name = OBJECT
+        mock_blob.bucket = mock.Mock(spec=Bucket)
+        mock_blob.bucket.name = BUCKET
+        mock_blob.storage_class = storage_class
+
+        stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT, blob=mock_blob)
+        assert stream.blob.storage_class == storage_class
 
     def test_init_raises_value_error(self, mock_client):
         with pytest.raises(ValueError, match="client must be provided"):
@@ -96,8 +117,42 @@ class TestAsyncWriteObjectStream:
         # Check if BidiRpc was initialized with WriteObjectSpec
         call_args = mock_rpc_cls.call_args
         initial_request = call_args.kwargs["initial_request"]
+        # In proto3, string fields default to "" rather than None
+        resource = initial_request.write_object_spec.resource
+        assert "storage_class" not in resource
+        assert resource.storage_class == ""
+        assert initial_request.write_object_spec.appendable
+
+        assert stream.is_stream_open
+        assert stream.write_handle == WRITE_HANDLE
+        assert stream.generation_number == GENERATION
+
+    @mock.patch("google.cloud.storage.asyncio.async_write_object_stream.AsyncBidiRpc")
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("storage_class", ["STANDARD", "RAPID"])
+    async def test_open_new_object_with_storage_class(
+        self, mock_rpc_cls, mock_client, storage_class
+    ):
+        mock_rpc = mock_rpc_cls.return_value
+        mock_rpc.open = AsyncMock()
+
+        mock_response = MagicMock()
+        mock_response.persisted_size = 0
+        mock_response.resource.generation = GENERATION
+        mock_response.resource.size = 0
+        mock_response.write_handle = WRITE_HANDLE
+        mock_rpc.recv = AsyncMock(return_value=mock_response)
+
+        stream = _AsyncWriteObjectStream(
+            mock_client, BUCKET, OBJECT, storage_class=storage_class
+        )
+        await stream.open()
+
+        call_args = mock_rpc_cls.call_args
+        initial_request = call_args.kwargs["initial_request"]
         assert initial_request.write_object_spec is not None
         assert initial_request.write_object_spec.resource.name == OBJECT
+        assert initial_request.write_object_spec.resource.storage_class == storage_class
         assert initial_request.write_object_spec.appendable
 
         assert stream.is_stream_open
@@ -178,6 +233,7 @@ class TestAsyncWriteObjectStream:
         mock_blob.content_language = "content-language"
         mock_blob.temporary_hold = True
         mock_blob.event_based_hold = True
+        mock_blob.storage_class = "RAPID"
 
         custom_time = datetime.datetime(
             2025, 1, 1, 12, 0, 0, tzinfo=datetime.timezone.utc
@@ -202,6 +258,7 @@ class TestAsyncWriteObjectStream:
         mock_blob.contexts = ObjectContexts(mock_blob, custom={"context-key": payload})
 
         stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT, blob=mock_blob)
+        assert stream.blob.storage_class == "RAPID"
         await stream.open()
 
         # Verify initial request contains synced attributes from blob
@@ -217,6 +274,7 @@ class TestAsyncWriteObjectStream:
         assert resource.content_language == "content-language"
         assert resource.temporary_hold is True
         assert resource.event_based_hold is True
+        assert resource.storage_class == "RAPID"
 
         assert int(resource.custom_time.timestamp()) == int(custom_time.timestamp())
 
@@ -237,6 +295,53 @@ class TestAsyncWriteObjectStream:
         stream._is_stream_open = True
         with pytest.raises(ValueError, match="already open"):
             await stream.open()
+
+    @mock.patch("google.cloud.storage.asyncio.async_write_object_stream.AsyncBidiRpc")
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("failing_call", ["open", "recv"])
+    @pytest.mark.parametrize(
+        "error",
+        [
+            exceptions.Aborted("redirect"),
+            exceptions.FailedPrecondition("generation mismatch"),
+            asyncio.CancelledError(),
+        ],
+        ids=["aborted", "failed_precondition", "cancelled"],
+    )
+    async def test_open_failure_closes_rpc(
+        self, mock_rpc_cls, mock_client, failing_call, error
+    ):
+        mock_rpc = mock_rpc_cls.return_value
+        mock_rpc.open = AsyncMock()
+        mock_rpc.recv = AsyncMock()
+        mock_rpc.close = AsyncMock()
+        getattr(mock_rpc, failing_call).side_effect = error
+
+        stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT)
+        with pytest.raises(type(error)):
+            await stream.open()
+
+        mock_rpc.close.assert_awaited_once()
+        assert not stream.is_stream_open
+        if failing_call == "open":
+            mock_rpc.recv.assert_not_awaited()
+
+    @mock.patch("google.cloud.storage.asyncio.async_write_object_stream.AsyncBidiRpc")
+    @pytest.mark.asyncio
+    async def test_open_failure_keeps_error_when_close_fails(
+        self, mock_rpc_cls, mock_client
+    ):
+        mock_rpc = mock_rpc_cls.return_value
+        mock_rpc.open = AsyncMock()
+        mock_rpc.recv = AsyncMock(side_effect=exceptions.Aborted("redirect"))
+        mock_rpc.close = AsyncMock(side_effect=RuntimeError("close failed"))
+
+        stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT)
+        with pytest.raises(exceptions.Aborted, match="redirect"):
+            await stream.open()
+
+        mock_rpc.close.assert_awaited_once()
+        assert not stream.is_stream_open
 
     # -------------------------------------------------------------------------
     # Send & Recv & Close Tests
@@ -326,6 +431,48 @@ class TestAsyncWriteObjectStream:
 
         # Verify only one recv call (grpc.aio.EOF=EOF, so don't read second)
         assert stream.socket_like_rpc.recv.await_count == 1
+        assert not stream.is_stream_open
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "error",
+        [
+            exceptions.InvalidArgument("checksum mismatch"),
+            exceptions.FailedPrecondition("stream ended"),
+        ],
+        ids=["invalid_argument", "failed_precondition"],
+    )
+    async def test_close_closes_rpc_when_requests_done_fails(self, mock_client, error):
+        stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT)
+        stream._is_stream_open = True
+        stream.socket_like_rpc = AsyncMock()
+        stream.socket_like_rpc.send = AsyncMock()
+        stream.socket_like_rpc.recv = AsyncMock(side_effect=error)
+        stream.socket_like_rpc.close = AsyncMock()
+
+        with pytest.raises(type(error)):
+            await stream.close()
+
+        stream.socket_like_rpc.close.assert_awaited_once()
+        assert not stream.is_stream_open
+
+    @pytest.mark.asyncio
+    async def test_close_keeps_error_when_rpc_close_fails(self, mock_client):
+        stream = _AsyncWriteObjectStream(mock_client, BUCKET, OBJECT)
+        stream._is_stream_open = True
+        stream.socket_like_rpc = AsyncMock()
+        stream.socket_like_rpc.send = AsyncMock()
+        stream.socket_like_rpc.recv = AsyncMock(
+            side_effect=exceptions.InvalidArgument("checksum mismatch")
+        )
+        stream.socket_like_rpc.close = AsyncMock(
+            side_effect=RuntimeError("close failed")
+        )
+
+        with pytest.raises(exceptions.InvalidArgument, match="checksum mismatch"):
+            await stream.close()
+
+        stream.socket_like_rpc.close.assert_awaited_once()
         assert not stream.is_stream_open
 
     @pytest.mark.asyncio

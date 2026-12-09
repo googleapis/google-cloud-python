@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -108,6 +108,26 @@ class RestoreTableRequest(proto.Message):
             ``projects/<project>/instances/<instance>/clusters/<cluster>/backups/<backup>``.
 
             This field is a member of `oneof`_ ``source``.
+        table (google.cloud.bigtable_admin_v2.types.Table):
+            Optional. Properties of the table to be restored. Only the
+            fields specified in update_mask will be used to set the
+            restored table's properties.
+        update_mask (google.protobuf.field_mask_pb2.FieldMask):
+            Optional. The list of fields to set on the new table. A mask
+            specifying which fields (e.g. ``deletion_protection``) in
+            the ``table`` field should be set. This mask is relative to
+            the ``table`` field, not to the request message. The
+            wildcard (\*) path is currently not supported. Currently
+            RestoreTable only supports the following fields for
+            modification:
+
+            - ``deletion_protection``: Defaults to ``false`` if not set.
+            - ``automated_backup_policy``: Defaults to no automated
+              backup policy if not set.
+
+            Output-only fields in the mask will be ignored. If any other
+            field not listed above is included in ``update_mask``, it
+            will result in an INVALID_ARGUMENT error.
     """
 
     parent: str = proto.Field(
@@ -122,6 +142,16 @@ class RestoreTableRequest(proto.Message):
         proto.STRING,
         number=3,
         oneof="source",
+    )
+    table: gba_table.Table = proto.Field(
+        proto.MESSAGE,
+        number=5,
+        message=gba_table.Table,
+    )
+    update_mask: field_mask_pb2.FieldMask = proto.Field(
+        proto.MESSAGE,
+        number=6,
+        message=field_mask_pb2.FieldMask,
     )
 
 

@@ -19,17 +19,14 @@ modules.
 """
 
 import os
-
-from google.cloud import environment_vars
-from google.cloud.ndb import context as context_module
-from google.cloud.ndb import _eventloop
-from google.cloud.ndb import global_cache as global_cache_module
-from google.cloud.ndb import model
-from google.cloud.ndb import utils
+from unittest import mock
 
 import pytest
 
-from unittest import mock
+from google.cloud import environment_vars
+from google.cloud.ndb import _eventloop, model, utils
+from google.cloud.ndb import context as context_module
+from google.cloud.ndb import global_cache as global_cache_module
 
 utils.DEBUG = True
 
@@ -77,10 +74,11 @@ def initialize_environment(request, environ):
     the current request, determines whether it's in a unit test, or not, and
     does the right thing.
     """
-    if request.module.__name__.startswith("tests.unit"):  # pragma: NO COVER
+    if request.module.__name__.startswith(("tests.unit", "unit.")):  # pragma: NO COVER
         environ.pop(environment_vars.GCD_DATASET, None)
         environ.pop(environment_vars.GCD_HOST, None)
         environ.pop("GOOGLE_APPLICATION_CREDENTIALS", None)
+        environ.pop("GOOGLE_CLOUD_UNIVERSE_DOMAIN", None)
 
 
 @pytest.fixture
@@ -98,7 +96,7 @@ def context_factory():
             eventloop=TestingEventLoop(),
             datastore_policy=True,
             legacy_data=False,
-            **kwargs
+            **kwargs,
         )
         return context
 

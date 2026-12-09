@@ -33,9 +33,7 @@ from google.cloud.hypercomputecluster_v1beta.types import hypercompute_cluster
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class HypercomputeClusterTransport(abc.ABC):
@@ -187,6 +185,11 @@ class HypercomputeClusterTransport(abc.ABC):
                 default_timeout=3600.0,
                 client_info=client_info,
             ),
+            self.list_nodes: gapic_v1.method.wrap_method(
+                self.list_nodes,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.get_location: gapic_v1.method.wrap_method(
                 self.get_location,
                 default_timeout=None,
@@ -278,6 +281,18 @@ class HypercomputeClusterTransport(abc.ABC):
     ) -> Callable[
         [hypercompute_cluster.DeleteClusterRequest],
         Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_nodes(
+        self,
+    ) -> Callable[
+        [hypercompute_cluster.ListNodesRequest],
+        Union[
+            hypercompute_cluster.ListNodesResponse,
+            Awaitable[hypercompute_cluster.ListNodesResponse],
+        ],
     ]:
         raise NotImplementedError()
 

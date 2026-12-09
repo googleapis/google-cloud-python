@@ -36,13 +36,13 @@ Preview
 -------
 
 **Preview** indicates that the client library for a particular service is
-under development—either in **Beta** or **Alpha**—and is being prepared for 
-release. 
+under development—either in **Beta** or **Alpha**—and is being prepared for
+release.
 
-* **Beta** indicates the library is mostly stable. Issues and requests 
-  against beta libraries are addressed with a higher priority. 
+* **Beta** indicates the library is mostly stable. Issues and requests
+  against beta libraries are addressed with a higher priority.
   (``Development Status :: 4 - Beta``)
-* **Alpha** indicates the library is still a work-in-progress and is more 
+* **Alpha** indicates the library is still a work-in-progress and is more
   likely to get backwards-incompatible updates. (``Development Status :: 3 - Alpha``)
 
 If you need support for other Google APIs, check out the
@@ -73,12 +73,12 @@ Libraries
      -
      -
      - `Client Library Issues <https://github.com/googleapis/google-cloud-python/issues>`_
-   * - `A unified Python API in BigQuery <https://github.com/googleapis/google-cloud-python/tree/main/packages/bigframes>`_
+   * - `A unified Python API in BigQuery <https://github.com/google/bigframes>`_
      - stable
      - |PyPI-bigframes|
      -
      -
-     - `Client Library Issues <https://github.com/googleapis/google-cloud-python/issues>`_
+     - `Client Library Issues <https://github.com/google/bigframes/issues>`_
    * - `AI Platform <https://github.com/googleapis/python-aiplatform>`_
      - stable
      - |PyPI-google-cloud-aiplatform|
@@ -973,12 +973,6 @@ Libraries
      -
      -
      - `Client Library Issues <https://github.com/googleapis/google-cloud-python/issues>`_
-   * - `Apigee Registry API <https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-apigee-registry>`_
-     - preview
-     - |PyPI-google-cloud-apigee-registry|
-     -
-     -
-     - `Client Library Issues <https://github.com/googleapis/google-cloud-python/issues>`_
    * - `App Hub API <https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-apphub>`_
      - preview
      - |PyPI-google-cloud-apphub|
@@ -1000,12 +994,6 @@ Libraries
    * - `Apps Script Type Protos <https://github.com/googleapis/google-cloud-python/tree/main/packages/google-apps-script-type>`_
      - preview
      - |PyPI-google-apps-script-type|
-     -
-     -
-     - `Client Library Issues <https://github.com/googleapis/google-cloud-python/issues>`_
-   * - `Area 120 Tables <https://github.com/googleapis/google-cloud-python/tree/main/packages/google-area120-tables>`_
-     - preview
-     - |PyPI-google-area120-tables|
      -
      -
      - `Client Library Issues <https://github.com/googleapis/google-cloud-python/issues>`_
@@ -1042,36 +1030,6 @@ Libraries
    * - `Batch <https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-batch>`_
      - preview
      - |PyPI-google-cloud-batch|
-     -
-     -
-     - `Client Library Issues <https://github.com/googleapis/google-cloud-python/issues>`_
-   * - `BeyondCorp AppConnections <https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-beyondcorp-appconnections>`_
-     - preview
-     - |PyPI-google-cloud-beyondcorp-appconnections|
-     -
-     -
-     - `Client Library Issues <https://github.com/googleapis/google-cloud-python/issues>`_
-   * - `BeyondCorp AppConnectors <https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-beyondcorp-appconnectors>`_
-     - preview
-     - |PyPI-google-cloud-beyondcorp-appconnectors|
-     -
-     -
-     - `Client Library Issues <https://github.com/googleapis/google-cloud-python/issues>`_
-   * - `BeyondCorp AppGateways <https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-beyondcorp-appgateways>`_
-     - preview
-     - |PyPI-google-cloud-beyondcorp-appgateways|
-     -
-     -
-     - `Client Library Issues <https://github.com/googleapis/google-cloud-python/issues>`_
-   * - `BeyondCorp ClientConnectorServices <https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-beyondcorp-clientconnectorservices>`_
-     - preview
-     - |PyPI-google-cloud-beyondcorp-clientconnectorservices|
-     -
-     -
-     - `Client Library Issues <https://github.com/googleapis/google-cloud-python/issues>`_
-   * - `BeyondCorp ClientGateways <https://github.com/googleapis/google-cloud-python/tree/main/packages/google-cloud-beyondcorp-clientgateways>`_
-     - preview
-     - |PyPI-google-cloud-beyondcorp-clientgateways|
      -
      -
      - `Client Library Issues <https://github.com/googleapis/google-cloud-python/issues>`_
@@ -2038,8 +1996,6 @@ Libraries
      :target: https://pypi.org/project/google-cloud-gke-multicloud
 .. |PyPI-google-cloud-financialservices| image:: https://img.shields.io/pypi/v/google-cloud-financialservices.svg
      :target: https://pypi.org/project/google-cloud-financialservices
-.. |PyPI-google-cloud-apigee-registry| image:: https://img.shields.io/pypi/v/google-cloud-apigee-registry.svg
-     :target: https://pypi.org/project/google-cloud-apigee-registry
 .. |PyPI-google-cloud-apphub| image:: https://img.shields.io/pypi/v/google-cloud-apphub.svg
      :target: https://pypi.org/project/google-cloud-apphub
 .. |PyPI-google-cloud-appoptimize| image:: https://img.shields.io/pypi/v/google-cloud-appoptimize.svg
@@ -2048,8 +2004,6 @@ Libraries
      :target: https://pypi.org/project/google-apps-card
 .. |PyPI-google-apps-script-type| image:: https://img.shields.io/pypi/v/google-apps-script-type.svg
      :target: https://pypi.org/project/google-apps-script-type
-.. |PyPI-google-area120-tables| image:: https://img.shields.io/pypi/v/google-area120-tables.svg
-     :target: https://pypi.org/project/google-area120-tables
 .. |PyPI-google-cloud-audit-log| image:: https://img.shields.io/pypi/v/google-cloud-audit-log.svg
      :target: https://pypi.org/project/google-cloud-audit-log
 .. |PyPI-google-cloud-auditmanager| image:: https://img.shields.io/pypi/v/google-cloud-auditmanager.svg
@@ -2062,16 +2016,6 @@ Libraries
      :target: https://pypi.org/project/google-cloud-gke-backup
 .. |PyPI-google-cloud-batch| image:: https://img.shields.io/pypi/v/google-cloud-batch.svg
      :target: https://pypi.org/project/google-cloud-batch
-.. |PyPI-google-cloud-beyondcorp-appconnections| image:: https://img.shields.io/pypi/v/google-cloud-beyondcorp-appconnections.svg
-     :target: https://pypi.org/project/google-cloud-beyondcorp-appconnections
-.. |PyPI-google-cloud-beyondcorp-appconnectors| image:: https://img.shields.io/pypi/v/google-cloud-beyondcorp-appconnectors.svg
-     :target: https://pypi.org/project/google-cloud-beyondcorp-appconnectors
-.. |PyPI-google-cloud-beyondcorp-appgateways| image:: https://img.shields.io/pypi/v/google-cloud-beyondcorp-appgateways.svg
-     :target: https://pypi.org/project/google-cloud-beyondcorp-appgateways
-.. |PyPI-google-cloud-beyondcorp-clientconnectorservices| image:: https://img.shields.io/pypi/v/google-cloud-beyondcorp-clientconnectorservices.svg
-     :target: https://pypi.org/project/google-cloud-beyondcorp-clientconnectorservices
-.. |PyPI-google-cloud-beyondcorp-clientgateways| image:: https://img.shields.io/pypi/v/google-cloud-beyondcorp-clientgateways.svg
-     :target: https://pypi.org/project/google-cloud-beyondcorp-clientgateways
 .. |PyPI-google-cloud-biglake-hive| image:: https://img.shields.io/pypi/v/google-cloud-biglake-hive.svg
      :target: https://pypi.org/project/google-cloud-biglake-hive
 .. |PyPI-google-cloud-biglake| image:: https://img.shields.io/pypi/v/google-cloud-biglake.svg

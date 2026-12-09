@@ -12,19 +12,16 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from unittest import mock
+
 import pytest
 from google.api_core.exceptions import DeadlineExceeded, Forbidden
 from google.rpc import status_pb2
 
 from google.cloud.bigtable.data._cross_sync import CrossSync
+from google.cloud.bigtable.data._metrics import ActiveOperationMetric
 from google.cloud.bigtable.data.mutations import DeleteAllFromRow, RowMutationEntry
 from google.cloud.bigtable_v2.types import MutateRowsResponse
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-except ImportError:  # pragma: NO COVER
-    import mock  # type: ignore
 
 __CROSS_SYNC_OUTPUT__ = "tests.unit.data._sync_autogen.test__mutate_rows"
 
@@ -45,6 +42,9 @@ class TestMutateRowsOperationAsync:
             kwargs["attempt_timeout"] = kwargs.pop("attempt_timeout", 0.1)
             kwargs["retryable_exceptions"] = kwargs.pop("retryable_exceptions", ())
             kwargs["mutation_entries"] = kwargs.pop("mutation_entries", [])
+            kwargs["metric"] = kwargs.pop(
+                "metric", ActiveOperationMetric("MUTATE_ROWS")
+            )
         return self._target_class()(*args, **kwargs)
 
     def _make_mutation(self, count=1, size=1):
@@ -53,8 +53,13 @@ class TestMutateRowsOperationAsync:
         return mutation
 
     @CrossSync.convert
-    async def _mock_stream(self, mutation_list, error_dict):
+    async def _mock_stream(self, mutation_list, error_dict, omit_indices=None):
+        omit_indices = omit_indices or set()
         for idx, entry in enumerate(mutation_list):
+            if idx in omit_indices:
+                # simulate a server that closes the stream OK without returning
+                # a response entry for this mutation
+                continue
             code = error_dict.get(idx, 0)
             yield MutateRowsResponse(
                 entries=[
@@ -64,12 +69,12 @@ class TestMutateRowsOperationAsync:
                 ]
             )
 
-    def _make_mock_gapic(self, mutation_list, error_dict=None):
+    def _make_mock_gapic(self, mutation_list, error_dict=None, omit_indices=None):
         mock_fn = CrossSync.Mock()
         if error_dict is None:
             error_dict = {}
         mock_fn.side_effect = lambda *args, **kwargs: self._mock_stream(
-            mutation_list, error_dict
+            mutation_list, error_dict, omit_indices
         )
         return mock_fn
 
@@ -87,6 +92,7 @@ class TestMutateRowsOperationAsync:
         entries = [self._make_mutation(), self._make_mutation()]
         operation_timeout = 0.05
         attempt_timeout = 0.01
+        metric = mock.Mock()
         retryable_exceptions = ()
         instance = self._make_one(
             client,
@@ -94,6 +100,7 @@ class TestMutateRowsOperationAsync:
             entries,
             operation_timeout,
             attempt_timeout,
+            metric,
             retryable_exceptions,
         )
         # running gapic_fn should trigger a client call with baked-in args
@@ -113,6 +120,7 @@ class TestMutateRowsOperationAsync:
         assert instance.is_retryable(RuntimeError("")) is False
         assert instance.remaining_indices == list(range(len(entries)))
         assert instance.errors == {}
+        assert instance._operation_metric == metric
 
     def test_ctor_too_many_entries(self):
         """
@@ -136,6 +144,7 @@ class TestMutateRowsOperationAsync:
                 entries,
                 operation_timeout,
                 attempt_timeout,
+                mock.Mock(),
             )
         assert "mutate_rows requests can contain at most 100000 mutations" in str(
             e.value
@@ -149,6 +158,7 @@ class TestMutateRowsOperationAsync:
         """
         client = mock.Mock()
         table = mock.Mock()
+        metric = ActiveOperationMetric("MUTATE_ROWS")
         entries = [self._make_mutation(), self._make_mutation()]
         operation_timeout = 0.05
         cls = self._target_class()
@@ -156,7 +166,7 @@ class TestMutateRowsOperationAsync:
             f"{cls.__module__}.{cls.__name__}._run_attempt", CrossSync.Mock()
         ) as attempt_mock:
             instance = self._make_one(
-                client, table, entries, operation_timeout, operation_timeout
+                client, table, entries, operation_timeout, operation_timeout, metric
             )
             await instance.start()
             assert attempt_mock.call_count == 1
@@ -170,6 +180,7 @@ class TestMutateRowsOperationAsync:
         client = CrossSync.Mock()
         table = mock.Mock()
         table._request_path = {"table_name": "table"}
+        metric = ActiveOperationMetric("MUTATE_ROWS")
         table.app_profile_id = None
         entries = [self._make_mutation(), self._make_mutation()]
         operation_timeout = 0.05
@@ -178,7 +189,7 @@ class TestMutateRowsOperationAsync:
         found_exc = None
         try:
             instance = self._make_one(
-                client, table, entries, operation_timeout, operation_timeout
+                client, table, entries, operation_timeout, operation_timeout, metric
             )
             await instance._run_attempt()
         except Exception as e:
@@ -202,6 +213,7 @@ class TestMutateRowsOperationAsync:
 
         client = mock.Mock()
         table = mock.Mock()
+        metric = ActiveOperationMetric("MUTATE_ROWS")
         entries = [self._make_mutation(), self._make_mutation()]
         operation_timeout = 0.05
         expected_cause = exc_type("abort")
@@ -214,7 +226,7 @@ class TestMutateRowsOperationAsync:
             found_exc = None
             try:
                 instance = self._make_one(
-                    client, table, entries, operation_timeout, operation_timeout
+                    client, table, entries, operation_timeout, operation_timeout, metric
                 )
                 await instance.start()
             except MutationsExceptionGroup as e:
@@ -238,6 +250,7 @@ class TestMutateRowsOperationAsync:
 
         client = mock.Mock()
         table = mock.Mock()
+        metric = ActiveOperationMetric("MUTATE_ROWS")
         entries = [self._make_mutation()]
         operation_timeout = 1
         expected_cause = exc_type("retry")
@@ -254,6 +267,7 @@ class TestMutateRowsOperationAsync:
                 entries,
                 operation_timeout,
                 operation_timeout,
+                metric,
                 retryable_exceptions=(exc_type,),
             )
             await instance.start()
@@ -273,6 +287,7 @@ class TestMutateRowsOperationAsync:
 
         client = mock.Mock()
         table = mock.Mock()
+        metric = ActiveOperationMetric("MUTATE_ROWS")
         entries = [self._make_mutation()]
         operation_timeout = 0.05
         with mock.patch.object(
@@ -284,7 +299,7 @@ class TestMutateRowsOperationAsync:
             found_exc = None
             try:
                 instance = self._make_one(
-                    client, table, entries, operation_timeout, operation_timeout
+                    client, table, entries, operation_timeout, operation_timeout, metric
                 )
                 await instance.start()
             except MutationsExceptionGroup as e:
@@ -364,3 +379,47 @@ class TestMutateRowsOperationAsync:
         assert len(instance.errors[1]) == 1
         assert instance.errors[1][0].grpc_status_code == 300
         assert 2 not in instance.errors
+
+    @CrossSync.pytest
+    async def test_run_attempt_missing_entry_retryable(self):
+        """If the server closes the stream successfully but omits a response
+        entry, the unanswered mutation must not be treated as successful. It
+        should be recorded as a retryable _MutateRowsIncomplete error so
+        idempotent entries are retried."""
+        from google.cloud.bigtable.data.exceptions import _MutateRowsIncomplete
+
+        mutations = [
+            self._make_mutation(),
+            self._make_mutation(),
+            self._make_mutation(),
+        ]
+        # server omits the response entry for index 1
+        mock_gapic_fn = self._make_mock_gapic(mutations, omit_indices={1})
+        instance = self._make_one(mutation_entries=mutations)
+        instance.is_retryable = lambda x: True
+        with mock.patch.object(instance, "_gapic_fn", mock_gapic_fn):
+            with pytest.raises(_MutateRowsIncomplete):
+                await instance._run_attempt()
+        assert instance.remaining_indices == [1]
+        assert 0 not in instance.errors
+        assert len(instance.errors[1]) == 1
+        assert isinstance(instance.errors[1][0], _MutateRowsIncomplete)
+        assert 2 not in instance.errors
+
+    @CrossSync.pytest
+    async def test_run_attempt_missing_entry_non_retryable(self):
+        """A missing response entry for a non-retryable mutation is surfaced as
+        a failure rather than being silently dropped."""
+        from google.cloud.bigtable.data.exceptions import _MutateRowsIncomplete
+
+        mutations = [self._make_mutation(), self._make_mutation()]
+        # server omits the response entry for index 0
+        mock_gapic_fn = self._make_mock_gapic(mutations, omit_indices={0})
+        instance = self._make_one(mutation_entries=mutations)
+        instance.is_retryable = lambda x: False
+        with mock.patch.object(instance, "_gapic_fn", mock_gapic_fn):
+            await instance._run_attempt()
+        assert instance.remaining_indices == []
+        assert len(instance.errors[0]) == 1
+        assert isinstance(instance.errors[0][0], _MutateRowsIncomplete)
+        assert 1 not in instance.errors

@@ -22,10 +22,29 @@ from __future__ import absolute_import
 import calendar
 import datetime
 import http.client
+import inspect
 import os
 import re
 from threading import local as Local
-from typing import Union
+from typing import Set, Union
+
+# PEP 0810: Explicit Lazy Imports
+# Python 3.15+ natively intercepts and defers these imports.
+# Developers can disable this behavior and force eager imports.
+# For more information, see:
+# https://docs.python.org/3.15/library/sys.html#sys.set_lazy_imports_filter
+# Older Python versions safely ignore this variable.
+# NOTE: We statically define all modules here to ensure static analysis tools
+# (mypy, pyright, Ruff) can easily parse them. If support is not present, the
+# imports are ignored, making their presence safe.
+__lazy_modules__: Set[str] = {
+    "google.auth",
+    "google.auth.transport.grpc",
+    "google.auth.transport.requests",
+    "google.protobuf.duration_pb2",
+    "google.protobuf.timestamp_pb2",
+    "grpc",
+}
 
 import google.auth
 import google.auth.transport.requests
@@ -527,8 +546,16 @@ def make_secure_channel(credentials, user_agent, host, extra_options=()):
 
     user_agent_option = ("grpc.primary_user_agent", user_agent)
     options = (user_agent_option,) + extra_options
+    channel_kwargs = {"options": options}
+    if (
+        "default_host"
+        in inspect.signature(
+            google.auth.transport.grpc.secure_authorized_channel
+        ).parameters
+    ):
+        channel_kwargs["default_host"] = host
     return google.auth.transport.grpc.secure_authorized_channel(
-        credentials, http_request, target, options=options
+        credentials, http_request, target, **channel_kwargs
     )
 
 

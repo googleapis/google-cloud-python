@@ -12,37 +12,31 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from sqlalchemy.orm import Session
-from sqlalchemy.testing import eq_, is_instance_of, is_not_none
+import google.cloud.spanner_v1.types.result_set as result_set
+import google.cloud.spanner_v1.types.type as spanner_type
+from google.cloud.spanner_admin_database_v1 import UpdateDatabaseDdlRequest
 from google.cloud.spanner_v1 import (
-    ResultSet,
+    CommitRequest,
     CreateSessionRequest,
     ExecuteSqlRequest,
-    CommitRequest,
     TypeCode,
 )
+from sqlalchemy.orm import Session
+from sqlalchemy.testing import eq_, is_instance_of, is_not_none
+
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
+    add_has_table_result,
     add_result,
     add_update_count,
 )
-from google.cloud.spanner_admin_database_v1 import UpdateDatabaseDdlRequest
-import google.cloud.spanner_v1.types.type as spanner_type
-import google.cloud.spanner_v1.types.result_set as result_set
 
 
 class TestPickleType(MockServerTestBase):
     def test_create_table(self):
         from tests.mockserver_tests.pickle_type_model import Base
 
-        add_result(
-            """SELECT true
-FROM INFORMATION_SCHEMA.TABLES
-WHERE TABLE_SCHEMA="" AND TABLE_NAME="user_preferences"
-LIMIT 1
-""",
-            ResultSet(),
-        )
+        add_has_table_result("user_preferences")
         engine = self.create_engine()
         Base.metadata.create_all(engine)
         requests = self.database_admin_service.requests

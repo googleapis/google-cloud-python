@@ -78,6 +78,11 @@ class RequestStatusPerDestination(proto.Message):
             request.
 
             This field is a member of `oneof`_ ``status``.
+        remove_all_audience_members_status (google.ads.datamanager_v1.types.RequestStatusPerDestination.RemoveAllAudienceMembersStatus):
+            The status of the remove all audience members
+            request.
+
+            This field is a member of `oneof`_ ``status``.
     """
 
     class RequestStatus(proto.Enum):
@@ -113,6 +118,28 @@ class RequestStatusPerDestination(proto.Message):
         PROCESSING = 2
         FAILED = 3
         PARTIAL_SUCCESS = 4
+
+    class DataType(proto.Enum):
+        r"""The type of data.
+
+        Values:
+            DATA_TYPE_UNSPECIFIED (0):
+                The data type is unspecified.
+            EMAIL (1):
+                The data is an email address.
+            PHONE_NUMBER (2):
+                The data is a phone number.
+            ADDRESS (3):
+                The data is a physical address.
+            IP_ADDRESS (4):
+                The data is an IP address.
+        """
+
+        DATA_TYPE_UNSPECIFIED = 0
+        EMAIL = 1
+        PHONE_NUMBER = 2
+        ADDRESS = 3
+        IP_ADDRESS = 4
 
     class IngestAudienceMembersStatus(proto.Message):
         r"""The status of the ingest audience members request.
@@ -150,6 +177,21 @@ class RequestStatusPerDestination(proto.Message):
                 destination.
 
                 This field is a member of `oneof`_ ``status``.
+            composite_data_ingestion_status (google.ads.datamanager_v1.types.RequestStatusPerDestination.IngestCompositeDataStatus):
+                The status of the composite data ingestion to
+                the destination.
+
+                This field is a member of `oneof`_ ``status``.
+            google_user_id_data_ingestion_status (google.ads.datamanager_v1.types.RequestStatusPerDestination.IngestGoogleUserIdDataStatus):
+                The status of the google user id data
+                ingestion to the destination.
+
+                This field is a member of `oneof`_ ``status``.
+            partner_provided_id_data_ingestion_status (google.ads.datamanager_v1.types.RequestStatusPerDestination.IngestPartnerProvidedIdDataStatus):
+                The status of the partner provided id data
+                ingestion to the destination.
+
+                This field is a member of `oneof`_ ``status``.
         """
 
         user_data_ingestion_status: "RequestStatusPerDestination.IngestUserDataStatus" = proto.Field(
@@ -181,6 +223,24 @@ class RequestStatusPerDestination(proto.Message):
             number=5,
             oneof="status",
             message="RequestStatusPerDestination.IngestPpidDataStatus",
+        )
+        composite_data_ingestion_status: "RequestStatusPerDestination.IngestCompositeDataStatus" = proto.Field(
+            proto.MESSAGE,
+            number=6,
+            oneof="status",
+            message="RequestStatusPerDestination.IngestCompositeDataStatus",
+        )
+        google_user_id_data_ingestion_status: "RequestStatusPerDestination.IngestGoogleUserIdDataStatus" = proto.Field(
+            proto.MESSAGE,
+            number=7,
+            oneof="status",
+            message="RequestStatusPerDestination.IngestGoogleUserIdDataStatus",
+        )
+        partner_provided_id_data_ingestion_status: "RequestStatusPerDestination.IngestPartnerProvidedIdDataStatus" = proto.Field(
+            proto.MESSAGE,
+            number=8,
+            oneof="status",
+            message="RequestStatusPerDestination.IngestPartnerProvidedIdDataStatus",
         )
 
     class RemoveAudienceMembersStatus(proto.Message):
@@ -217,6 +277,21 @@ class RequestStatusPerDestination(proto.Message):
             ppid_data_removal_status (google.ads.datamanager_v1.types.RequestStatusPerDestination.RemovePpidDataStatus):
                 The status of the ppid data removal from the
                 destination.
+
+                This field is a member of `oneof`_ ``status``.
+            composite_data_removal_status (google.ads.datamanager_v1.types.RequestStatusPerDestination.RemoveCompositeDataStatus):
+                The status of the composite data removal from
+                the destination.
+
+                This field is a member of `oneof`_ ``status``.
+            google_user_id_data_removal_status (google.ads.datamanager_v1.types.RequestStatusPerDestination.RemoveGoogleUserIdDataStatus):
+                The status of the google user id data removal
+                from the destination.
+
+                This field is a member of `oneof`_ ``status``.
+            partner_provided_id_data_removal_status (google.ads.datamanager_v1.types.RequestStatusPerDestination.RemovePartnerProvidedIdDataStatus):
+                The status of the partner provided id data
+                removal from the destination.
 
                 This field is a member of `oneof`_ ``status``.
         """
@@ -257,6 +332,27 @@ class RequestStatusPerDestination(proto.Message):
                 message="RequestStatusPerDestination.RemovePpidDataStatus",
             )
         )
+        composite_data_removal_status: "RequestStatusPerDestination.RemoveCompositeDataStatus" = proto.Field(
+            proto.MESSAGE,
+            number=6,
+            oneof="status",
+            message="RequestStatusPerDestination.RemoveCompositeDataStatus",
+        )
+        google_user_id_data_removal_status: "RequestStatusPerDestination.RemoveGoogleUserIdDataStatus" = proto.Field(
+            proto.MESSAGE,
+            number=7,
+            oneof="status",
+            message="RequestStatusPerDestination.RemoveGoogleUserIdDataStatus",
+        )
+        partner_provided_id_data_removal_status: "RequestStatusPerDestination.RemovePartnerProvidedIdDataStatus" = proto.Field(
+            proto.MESSAGE,
+            number=8,
+            oneof="status",
+            message="RequestStatusPerDestination.RemovePartnerProvidedIdDataStatus",
+        )
+
+    class RemoveAllAudienceMembersStatus(proto.Message):
+        r"""The status of the remove all audience members request."""
 
     class IngestEventsStatus(proto.Message):
         r"""The status of the events ingestion to the destination.
@@ -542,6 +638,202 @@ class RequestStatusPerDestination(proto.Message):
             number=2,
         )
 
+    class IngestCompositeDataStatus(proto.Message):
+        r"""The status of the composite data ingestion to the destination
+        containing stats related to the ingestion.
+
+        Attributes:
+            record_count (int):
+                The total count of audience members sent in
+                the upload request for the destination. Includes
+                all audience members in the request, regardless
+                of whether they were successfully ingested or
+                not.
+            data_type_counts (MutableSequence[google.ads.datamanager_v1.types.RequestStatusPerDestination.DataTypeCount]):
+                The total count of data types sent in the
+                upload request for the destination, broken down
+                by data type. Includes all data types in the
+                request, regardless of whether they were
+                successfully ingested or not.
+            upload_match_rate_range (google.ads.datamanager_v1.types.MatchRateRange):
+                The match rate range of the upload.
+        """
+
+        record_count: int = proto.Field(
+            proto.INT64,
+            number=1,
+        )
+        data_type_counts: MutableSequence[
+            "RequestStatusPerDestination.DataTypeCount"
+        ] = proto.RepeatedField(
+            proto.MESSAGE,
+            number=2,
+            message="RequestStatusPerDestination.DataTypeCount",
+        )
+        upload_match_rate_range: match_rate.MatchRateRange = proto.Field(
+            proto.ENUM,
+            number=3,
+            enum=match_rate.MatchRateRange,
+        )
+
+    class RemoveCompositeDataStatus(proto.Message):
+        r"""The status of the composite data removal from the
+        destination.
+
+        Attributes:
+            record_count (int):
+                The total count of audience members sent in
+                the removal request. Includes all audience
+                members in the request, regardless of whether
+                they were successfully removed or not.
+            data_type_counts (MutableSequence[google.ads.datamanager_v1.types.RequestStatusPerDestination.DataTypeCount]):
+                The total count of data types sent in the
+                removal request, broken down by data type.
+                Includes all data types in the request,
+                regardless of whether they were successfully
+                removed or not.
+        """
+
+        record_count: int = proto.Field(
+            proto.INT64,
+            number=1,
+        )
+        data_type_counts: MutableSequence[
+            "RequestStatusPerDestination.DataTypeCount"
+        ] = proto.RepeatedField(
+            proto.MESSAGE,
+            number=2,
+            message="RequestStatusPerDestination.DataTypeCount",
+        )
+
+    class IngestGoogleUserIdDataStatus(proto.Message):
+        r"""The status of the google user id data ingestion to the
+        destination containing stats related to the ingestion.
+
+        Attributes:
+            record_count (int):
+                The total count of audience members sent in
+                the upload request for the destination. Includes
+                all audience members in the request, regardless
+                of whether they were successfully ingested or
+                not.
+            google_user_id_count (int):
+                The total count of google user ids sent in
+                the upload request for the destination. Includes
+                all google user ids in the request, regardless
+                of whether they were successfully ingested or
+                not.
+        """
+
+        record_count: int = proto.Field(
+            proto.INT64,
+            number=1,
+        )
+        google_user_id_count: int = proto.Field(
+            proto.INT64,
+            number=2,
+        )
+
+    class RemoveGoogleUserIdDataStatus(proto.Message):
+        r"""The status of the google user id data removal from the
+        destination.
+
+        Attributes:
+            record_count (int):
+                The total count of audience members sent in
+                the removal request. Includes all audience
+                members in the request, regardless of whether
+                they were successfully removed or not.
+            google_user_id_count (int):
+                The total count of google user ids sent in
+                the removal request. Includes all google user
+                ids in the request, regardless of whether they
+                were successfully removed or not.
+        """
+
+        record_count: int = proto.Field(
+            proto.INT64,
+            number=1,
+        )
+        google_user_id_count: int = proto.Field(
+            proto.INT64,
+            number=2,
+        )
+
+    class IngestPartnerProvidedIdDataStatus(proto.Message):
+        r"""The status of the partner provided id data ingestion to the
+        destination containing stats related to the ingestion.
+
+        Attributes:
+            record_count (int):
+                The total count of audience members sent in
+                the upload request for the destination. Includes
+                all audience members in the request, regardless
+                of whether they were successfully ingested or
+                not.
+            partner_provided_id_count (int):
+                The total count of partner provided ids sent
+                in the upload request for the destination.
+                Includes all partner provided ids in the
+                request, regardless of whether they were
+                successfully ingested or not.
+        """
+
+        record_count: int = proto.Field(
+            proto.INT64,
+            number=1,
+        )
+        partner_provided_id_count: int = proto.Field(
+            proto.INT64,
+            number=2,
+        )
+
+    class RemovePartnerProvidedIdDataStatus(proto.Message):
+        r"""The status of the partner provided id data removal from the
+        destination.
+
+        Attributes:
+            record_count (int):
+                The total count of audience members sent in
+                the removal request. Includes all audience
+                members in the request, regardless of whether
+                they were successfully removed or not.
+            partner_provided_id_count (int):
+                The total count of partner provided ids sent
+                in the removal request. Includes all partner
+                provided ids in the request, regardless of
+                whether they were successfully removed or not.
+        """
+
+        record_count: int = proto.Field(
+            proto.INT64,
+            number=1,
+        )
+        partner_provided_id_count: int = proto.Field(
+            proto.INT64,
+            number=2,
+        )
+
+    class DataTypeCount(proto.Message):
+        r"""The count for a specific data type.
+
+        Attributes:
+            type_ (google.ads.datamanager_v1.types.RequestStatusPerDestination.DataType):
+                The type of data.
+            count (int):
+                The count for this data type.
+        """
+
+        type_: "RequestStatusPerDestination.DataType" = proto.Field(
+            proto.ENUM,
+            number=1,
+            enum="RequestStatusPerDestination.DataType",
+        )
+        count: int = proto.Field(
+            proto.INT64,
+            number=2,
+        )
+
     destination: gad_destination.Destination = proto.Field(
         proto.MESSAGE,
         number=1,
@@ -579,6 +871,12 @@ class RequestStatusPerDestination(proto.Message):
         number=6,
         oneof="status",
         message=RemoveAudienceMembersStatus,
+    )
+    remove_all_audience_members_status: RemoveAllAudienceMembersStatus = proto.Field(
+        proto.MESSAGE,
+        number=8,
+        oneof="status",
+        message=RemoveAllAudienceMembersStatus,
     )
 
 

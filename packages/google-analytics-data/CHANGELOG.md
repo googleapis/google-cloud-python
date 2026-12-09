@@ -4,6 +4,35 @@
 
 [1]: https://pypi.org/project/google-analytics-data/#history
 
+## [0.23.3](https://github.com/googleapis/google-cloud-python/compare/google-analytics-data-v0.23.2...google-analytics-data-v0.23.3) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [0.23.2](https://github.com/googleapis/google-cloud-python/compare/google-analytics-data-v0.23.1...google-analytics-data-v0.23.2) (2026-09-24)
+
+
+### Features
+
+* update API sources and regenerate ([#18446](https://github.com/googleapis/google-cloud-python/issues/18446)) ([54f1019](https://github.com/googleapis/google-cloud-python/commit/54f10190a4ab7b3772010bf9006de55266f74da9))
+
+## [0.23.1](https://github.com/googleapis/google-cloud-python/compare/google-analytics-data-v0.23.0...google-analytics-data-v0.23.1) (2026-09-17)
+
+
+### Features
+
+* update API sources and regenerate ([#18396](https://github.com/googleapis/google-cloud-python/issues/18396)) ([e9f8e59](https://github.com/googleapis/google-cloud-python/commit/e9f8e590b7b395e660cc5437535166dfb920d246))
+* update API sources and regenerate. ([e9f8e59](https://github.com/googleapis/google-cloud-python/commit/e9f8e590b7b395e660cc5437535166dfb920d246))
+
+## [0.23.0](https://github.com/googleapis/google-cloud-python/compare/google-analytics-data-v0.22.0...google-analytics-data-v0.23.0) (2026-06-02)
+
+
+### Features
+
+* regenerate remaining packages (#17078) ([cc4f36f65e8b29d28f636e082435801b899cbca0](https://github.com/googleapis/google-cloud-python/commit/cc4f36f65e8b29d28f636e082435801b899cbca0))
+
 ## [0.22.0](https://github.com/googleapis/google-cloud-python/compare/google-analytics-data-v0.21.0...google-analytics-data-v0.22.0) (2026-05-06)
 
 ## [0.21.0](https://github.com/googleapis/google-cloud-python/compare/google-analytics-data-v0.20.0...google-analytics-data-v0.21.0) (2026-03-26)

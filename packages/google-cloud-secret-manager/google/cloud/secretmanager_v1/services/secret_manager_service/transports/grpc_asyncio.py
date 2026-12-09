@@ -32,6 +32,7 @@ from google.api_core import retry_async as retries
 from google.auth import credentials as ga_credentials  # type: ignore
 from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.cloud.location import locations_pb2  # type: ignore
+from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf.json_format import MessageToJson
 from grpc.experimental import aio  # type: ignore
 
@@ -809,6 +810,67 @@ class SecretManagerServiceGrpcAsyncIOTransport(SecretManagerServiceTransport):
             )
         return self._stubs["test_iam_permissions"]
 
+    @property
+    def enable_managed_rotation(
+        self,
+    ) -> Callable[
+        [service.EnableManagedRotationRequest], Awaitable[resources.SecretVersion]
+    ]:
+        r"""Return a callable for the enable managed rotation method over gRPC.
+
+        Enables the managed rotation feature for a
+        [Secret][google.cloud.secretmanager.v1.Secret]. This method can
+        only be triggered once for a secret. In order to do further
+        rotations, RotateSecret should be used. This method will add a
+        secret version and update the password in Cloud SQL.
+
+        Returns:
+            Callable[[~.EnableManagedRotationRequest],
+                    Awaitable[~.SecretVersion]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "enable_managed_rotation" not in self._stubs:
+            self._stubs["enable_managed_rotation"] = self._logged_channel.unary_unary(
+                "/google.cloud.secretmanager.v1.SecretManagerService/EnableManagedRotation",
+                request_serializer=service.EnableManagedRotationRequest.serialize,
+                response_deserializer=resources.SecretVersion.deserialize,
+            )
+        return self._stubs["enable_managed_rotation"]
+
+    @property
+    def rotate_secret(
+        self,
+    ) -> Callable[[service.RotateSecretRequest], Awaitable[resources.SecretVersion]]:
+        r"""Return a callable for the rotate secret method over gRPC.
+
+        Do a managed rotation for a
+        [Secret][google.cloud.secretmanager.v1.Secret]. This can only be
+        triggered after Managed rotation has been enabled. This method
+        will add a secret version and update the password in Cloud SQL.
+
+        Returns:
+            Callable[[~.RotateSecretRequest],
+                    Awaitable[~.SecretVersion]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "rotate_secret" not in self._stubs:
+            self._stubs["rotate_secret"] = self._logged_channel.unary_unary(
+                "/google.cloud.secretmanager.v1.SecretManagerService/RotateSecret",
+                request_serializer=service.RotateSecretRequest.serialize,
+                response_deserializer=resources.SecretVersion.deserialize,
+            )
+        return self._stubs["rotate_secret"]
+
     def _prep_wrapped_messages(self, client_info):
         """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
         self._wrapped_methods = {
@@ -897,6 +959,16 @@ class SecretManagerServiceGrpcAsyncIOTransport(SecretManagerServiceTransport):
                 default_timeout=60.0,
                 client_info=client_info,
             ),
+            self.enable_managed_rotation: self._wrap_method(
+                self.enable_managed_rotation,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.rotate_secret: self._wrap_method(
+                self.rotate_secret,
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
             self.get_location: self._wrap_method(
                 self.get_location,
                 default_timeout=None,
@@ -904,6 +976,21 @@ class SecretManagerServiceGrpcAsyncIOTransport(SecretManagerServiceTransport):
             ),
             self.list_locations: self._wrap_method(
                 self.list_locations,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.cancel_operation: self._wrap_method(
+                self.cancel_operation,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_operation: self._wrap_method(
+                self.get_operation,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_operations: self._wrap_method(
+                self.list_operations,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -920,6 +1007,59 @@ class SecretManagerServiceGrpcAsyncIOTransport(SecretManagerServiceTransport):
     @property
     def kind(self) -> str:
         return "grpc_asyncio"
+
+    @property
+    def cancel_operation(
+        self,
+    ) -> Callable[[operations_pb2.CancelOperationRequest], None]:
+        r"""Return a callable for the cancel_operation method over gRPC."""
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "cancel_operation" not in self._stubs:
+            self._stubs["cancel_operation"] = self._logged_channel.unary_unary(
+                "/google.longrunning.Operations/CancelOperation",
+                request_serializer=operations_pb2.CancelOperationRequest.SerializeToString,
+                response_deserializer=None,
+            )
+        return self._stubs["cancel_operation"]
+
+    @property
+    def get_operation(
+        self,
+    ) -> Callable[[operations_pb2.GetOperationRequest], operations_pb2.Operation]:
+        r"""Return a callable for the get_operation method over gRPC."""
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_operation" not in self._stubs:
+            self._stubs["get_operation"] = self._logged_channel.unary_unary(
+                "/google.longrunning.Operations/GetOperation",
+                request_serializer=operations_pb2.GetOperationRequest.SerializeToString,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["get_operation"]
+
+    @property
+    def list_operations(
+        self,
+    ) -> Callable[
+        [operations_pb2.ListOperationsRequest], operations_pb2.ListOperationsResponse
+    ]:
+        r"""Return a callable for the list_operations method over gRPC."""
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_operations" not in self._stubs:
+            self._stubs["list_operations"] = self._logged_channel.unary_unary(
+                "/google.longrunning.Operations/ListOperations",
+                request_serializer=operations_pb2.ListOperationsRequest.SerializeToString,
+                response_deserializer=operations_pb2.ListOperationsResponse.FromString,
+            )
+        return self._stubs["list_operations"]
 
     @property
     def list_locations(

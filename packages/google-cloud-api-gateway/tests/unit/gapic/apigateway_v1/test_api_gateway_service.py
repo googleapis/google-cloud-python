@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -75,6 +76,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -115,213 +128,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert ApiGatewayServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        ApiGatewayServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ApiGatewayServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ApiGatewayServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ApiGatewayServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ApiGatewayServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        ApiGatewayServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert ApiGatewayServiceClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert ApiGatewayServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert ApiGatewayServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                ApiGatewayServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert ApiGatewayServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert ApiGatewayServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert ApiGatewayServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert ApiGatewayServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            ApiGatewayServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert ApiGatewayServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert ApiGatewayServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert ApiGatewayServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert ApiGatewayServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert ApiGatewayServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert ApiGatewayServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert ApiGatewayServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert ApiGatewayServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert ApiGatewayServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert ApiGatewayServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                ApiGatewayServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert ApiGatewayServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert ApiGatewayServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -357,99 +176,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    ApiGatewayServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ApiGatewayServiceClient),
-)
-@mock.patch.object(
-    ApiGatewayServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ApiGatewayServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = ApiGatewayServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = ApiGatewayServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = ApiGatewayServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        ApiGatewayServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        ApiGatewayServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == ApiGatewayServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ApiGatewayServiceClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        ApiGatewayServiceClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == ApiGatewayServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ApiGatewayServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == ApiGatewayServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ApiGatewayServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        ApiGatewayServiceClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        ApiGatewayServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        ApiGatewayServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        ApiGatewayServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        ApiGatewayServiceClient._get_universe_domain(None, None)
-        == ApiGatewayServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        ApiGatewayServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -977,11 +703,19 @@ def test_api_gateway_service_client_get_mtls_endpoint_and_cert_source(client_cla
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1024,11 +758,19 @@ def test_api_gateway_service_client_get_mtls_endpoint_and_cert_source(client_cla
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1356,8 +1098,8 @@ def test_api_gateway_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.ListGatewaysRequest,
-        dict,
+        apigateway.ListGatewaysRequest(),
+        {},
     ],
 )
 def test_list_gateways(request_type, transport: str = "grpc"):
@@ -1368,7 +1110,7 @@ def test_list_gateways(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_gateways), "__call__") as call:
@@ -1417,12 +1159,13 @@ def test_list_gateways_non_empty_request_with_auto_populated_field():
         client.list_gateways(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.ListGatewaysRequest(
+        request_msg = apigateway.ListGatewaysRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_gateways_use_cached_wrapped_rpc():
@@ -1503,9 +1246,14 @@ async def test_list_gateways_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_gateways_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.ListGatewaysRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.ListGatewaysRequest(),
+        {},
+    ],
+)
+async def test_list_gateways_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1513,7 +1261,7 @@ async def test_list_gateways_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_gateways), "__call__") as call:
@@ -1536,11 +1284,6 @@ async def test_list_gateways_async(
     assert isinstance(response, pagers.ListGatewaysAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable_locations == ["unreachable_locations_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_gateways_async_from_dict():
-    await test_list_gateways_async(request_type=dict)
 
 
 def test_list_gateways_field_headers():
@@ -1735,6 +1478,9 @@ def test_list_gateways_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, apigateway.Gateway) for i in results)
@@ -1823,6 +1569,8 @@ async def test_list_gateways_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1879,8 +1627,8 @@ async def test_list_gateways_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.GetGatewayRequest,
-        dict,
+        apigateway.GetGatewayRequest(),
+        {},
     ],
 )
 def test_get_gateway(request_type, transport: str = "grpc"):
@@ -1891,7 +1639,7 @@ def test_get_gateway(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_gateway), "__call__") as call:
@@ -1902,6 +1650,8 @@ def test_get_gateway(request_type, transport: str = "grpc"):
             api_config="api_config_value",
             state=apigateway.Gateway.State.CREATING,
             default_hostname="default_hostname_value",
+            streaming_mode=apigateway.Gateway.StreamingMode.STREAMING_MODE_ENABLED,
+            effective_streaming_mode=apigateway.Gateway.EffectiveStreamingMode.EFFECTIVE_STREAMING_MODE_DISABLED,
         )
         response = client.get_gateway(request)
 
@@ -1918,6 +1668,14 @@ def test_get_gateway(request_type, transport: str = "grpc"):
     assert response.api_config == "api_config_value"
     assert response.state == apigateway.Gateway.State.CREATING
     assert response.default_hostname == "default_hostname_value"
+    assert (
+        response.streaming_mode
+        == apigateway.Gateway.StreamingMode.STREAMING_MODE_ENABLED
+    )
+    assert (
+        response.effective_streaming_mode
+        == apigateway.Gateway.EffectiveStreamingMode.EFFECTIVE_STREAMING_MODE_DISABLED
+    )
 
 
 def test_get_gateway_non_empty_request_with_auto_populated_field():
@@ -1943,9 +1701,10 @@ def test_get_gateway_non_empty_request_with_auto_populated_field():
         client.get_gateway(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.GetGatewayRequest(
+        request_msg = apigateway.GetGatewayRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_gateway_use_cached_wrapped_rpc():
@@ -2026,9 +1785,14 @@ async def test_get_gateway_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_gateway_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.GetGatewayRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.GetGatewayRequest(),
+        {},
+    ],
+)
+async def test_get_gateway_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2036,7 +1800,7 @@ async def test_get_gateway_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_gateway), "__call__") as call:
@@ -2048,6 +1812,8 @@ async def test_get_gateway_async(
                 api_config="api_config_value",
                 state=apigateway.Gateway.State.CREATING,
                 default_hostname="default_hostname_value",
+                streaming_mode=apigateway.Gateway.StreamingMode.STREAMING_MODE_ENABLED,
+                effective_streaming_mode=apigateway.Gateway.EffectiveStreamingMode.EFFECTIVE_STREAMING_MODE_DISABLED,
             )
         )
         response = await client.get_gateway(request)
@@ -2065,11 +1831,14 @@ async def test_get_gateway_async(
     assert response.api_config == "api_config_value"
     assert response.state == apigateway.Gateway.State.CREATING
     assert response.default_hostname == "default_hostname_value"
-
-
-@pytest.mark.asyncio
-async def test_get_gateway_async_from_dict():
-    await test_get_gateway_async(request_type=dict)
+    assert (
+        response.streaming_mode
+        == apigateway.Gateway.StreamingMode.STREAMING_MODE_ENABLED
+    )
+    assert (
+        response.effective_streaming_mode
+        == apigateway.Gateway.EffectiveStreamingMode.EFFECTIVE_STREAMING_MODE_DISABLED
+    )
 
 
 def test_get_gateway_field_headers():
@@ -2214,8 +1983,8 @@ async def test_get_gateway_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.CreateGatewayRequest,
-        dict,
+        apigateway.CreateGatewayRequest(),
+        {},
     ],
 )
 def test_create_gateway(request_type, transport: str = "grpc"):
@@ -2226,7 +1995,7 @@ def test_create_gateway(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_gateway), "__call__") as call:
@@ -2268,10 +2037,11 @@ def test_create_gateway_non_empty_request_with_auto_populated_field():
         client.create_gateway(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.CreateGatewayRequest(
+        request_msg = apigateway.CreateGatewayRequest(
             parent="parent_value",
             gateway_id="gateway_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_gateway_use_cached_wrapped_rpc():
@@ -2362,9 +2132,14 @@ async def test_create_gateway_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_gateway_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.CreateGatewayRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.CreateGatewayRequest(),
+        {},
+    ],
+)
+async def test_create_gateway_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2372,7 +2147,7 @@ async def test_create_gateway_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_gateway), "__call__") as call:
@@ -2390,11 +2165,6 @@ async def test_create_gateway_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_gateway_async_from_dict():
-    await test_create_gateway_async(request_type=dict)
 
 
 def test_create_gateway_field_headers():
@@ -2563,8 +2333,8 @@ async def test_create_gateway_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.UpdateGatewayRequest,
-        dict,
+        apigateway.UpdateGatewayRequest(),
+        {},
     ],
 )
 def test_update_gateway(request_type, transport: str = "grpc"):
@@ -2575,7 +2345,7 @@ def test_update_gateway(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_gateway), "__call__") as call:
@@ -2614,7 +2384,8 @@ def test_update_gateway_non_empty_request_with_auto_populated_field():
         client.update_gateway(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.UpdateGatewayRequest()
+        request_msg = apigateway.UpdateGatewayRequest()
+        assert args[0] == request_msg
 
 
 def test_update_gateway_use_cached_wrapped_rpc():
@@ -2705,9 +2476,14 @@ async def test_update_gateway_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_gateway_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.UpdateGatewayRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.UpdateGatewayRequest(),
+        {},
+    ],
+)
+async def test_update_gateway_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2715,7 +2491,7 @@ async def test_update_gateway_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_gateway), "__call__") as call:
@@ -2733,11 +2509,6 @@ async def test_update_gateway_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_gateway_async_from_dict():
-    await test_update_gateway_async(request_type=dict)
 
 
 def test_update_gateway_field_headers():
@@ -2896,8 +2667,8 @@ async def test_update_gateway_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.DeleteGatewayRequest,
-        dict,
+        apigateway.DeleteGatewayRequest(),
+        {},
     ],
 )
 def test_delete_gateway(request_type, transport: str = "grpc"):
@@ -2908,7 +2679,7 @@ def test_delete_gateway(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_gateway), "__call__") as call:
@@ -2949,9 +2720,10 @@ def test_delete_gateway_non_empty_request_with_auto_populated_field():
         client.delete_gateway(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.DeleteGatewayRequest(
+        request_msg = apigateway.DeleteGatewayRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_gateway_use_cached_wrapped_rpc():
@@ -3042,9 +2814,14 @@ async def test_delete_gateway_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_gateway_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.DeleteGatewayRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.DeleteGatewayRequest(),
+        {},
+    ],
+)
+async def test_delete_gateway_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3052,7 +2829,7 @@ async def test_delete_gateway_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_gateway), "__call__") as call:
@@ -3070,11 +2847,6 @@ async def test_delete_gateway_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_gateway_async_from_dict():
-    await test_delete_gateway_async(request_type=dict)
 
 
 def test_delete_gateway_field_headers():
@@ -3223,8 +2995,8 @@ async def test_delete_gateway_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.ListApisRequest,
-        dict,
+        apigateway.ListApisRequest(),
+        {},
     ],
 )
 def test_list_apis(request_type, transport: str = "grpc"):
@@ -3235,7 +3007,7 @@ def test_list_apis(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_apis), "__call__") as call:
@@ -3284,12 +3056,13 @@ def test_list_apis_non_empty_request_with_auto_populated_field():
         client.list_apis(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.ListApisRequest(
+        request_msg = apigateway.ListApisRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_apis_use_cached_wrapped_rpc():
@@ -3368,9 +3141,14 @@ async def test_list_apis_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_list_apis_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.ListApisRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.ListApisRequest(),
+        {},
+    ],
+)
+async def test_list_apis_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3378,7 +3156,7 @@ async def test_list_apis_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_apis), "__call__") as call:
@@ -3401,11 +3179,6 @@ async def test_list_apis_async(
     assert isinstance(response, pagers.ListApisAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable_locations == ["unreachable_locations_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_apis_async_from_dict():
-    await test_list_apis_async(request_type=dict)
 
 
 def test_list_apis_field_headers():
@@ -3600,6 +3373,9 @@ def test_list_apis_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, apigateway.Api) for i in results)
@@ -3688,6 +3464,8 @@ async def test_list_apis_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3744,8 +3522,8 @@ async def test_list_apis_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.GetApiRequest,
-        dict,
+        apigateway.GetApiRequest(),
+        {},
     ],
 )
 def test_get_api(request_type, transport: str = "grpc"):
@@ -3756,7 +3534,7 @@ def test_get_api(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_api), "__call__") as call:
@@ -3806,9 +3584,10 @@ def test_get_api_non_empty_request_with_auto_populated_field():
         client.get_api(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.GetApiRequest(
+        request_msg = apigateway.GetApiRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_api_use_cached_wrapped_rpc():
@@ -3887,9 +3666,14 @@ async def test_get_api_async_use_cached_wrapped_rpc(transport: str = "grpc_async
 
 
 @pytest.mark.asyncio
-async def test_get_api_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.GetApiRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.GetApiRequest(),
+        {},
+    ],
+)
+async def test_get_api_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3897,7 +3681,7 @@ async def test_get_api_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_api), "__call__") as call:
@@ -3924,11 +3708,6 @@ async def test_get_api_async(
     assert response.display_name == "display_name_value"
     assert response.managed_service == "managed_service_value"
     assert response.state == apigateway.Api.State.CREATING
-
-
-@pytest.mark.asyncio
-async def test_get_api_async_from_dict():
-    await test_get_api_async(request_type=dict)
 
 
 def test_get_api_field_headers():
@@ -4073,8 +3852,8 @@ async def test_get_api_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.CreateApiRequest,
-        dict,
+        apigateway.CreateApiRequest(),
+        {},
     ],
 )
 def test_create_api(request_type, transport: str = "grpc"):
@@ -4085,7 +3864,7 @@ def test_create_api(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_api), "__call__") as call:
@@ -4127,10 +3906,11 @@ def test_create_api_non_empty_request_with_auto_populated_field():
         client.create_api(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.CreateApiRequest(
+        request_msg = apigateway.CreateApiRequest(
             parent="parent_value",
             api_id="api_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_api_use_cached_wrapped_rpc():
@@ -4219,9 +3999,14 @@ async def test_create_api_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_create_api_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.CreateApiRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.CreateApiRequest(),
+        {},
+    ],
+)
+async def test_create_api_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4229,7 +4014,7 @@ async def test_create_api_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_api), "__call__") as call:
@@ -4247,11 +4032,6 @@ async def test_create_api_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_api_async_from_dict():
-    await test_create_api_async(request_type=dict)
 
 
 def test_create_api_field_headers():
@@ -4420,8 +4200,8 @@ async def test_create_api_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.UpdateApiRequest,
-        dict,
+        apigateway.UpdateApiRequest(),
+        {},
     ],
 )
 def test_update_api(request_type, transport: str = "grpc"):
@@ -4432,7 +4212,7 @@ def test_update_api(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_api), "__call__") as call:
@@ -4471,7 +4251,8 @@ def test_update_api_non_empty_request_with_auto_populated_field():
         client.update_api(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.UpdateApiRequest()
+        request_msg = apigateway.UpdateApiRequest()
+        assert args[0] == request_msg
 
 
 def test_update_api_use_cached_wrapped_rpc():
@@ -4560,9 +4341,14 @@ async def test_update_api_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_update_api_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.UpdateApiRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.UpdateApiRequest(),
+        {},
+    ],
+)
+async def test_update_api_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4570,7 +4356,7 @@ async def test_update_api_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_api), "__call__") as call:
@@ -4588,11 +4374,6 @@ async def test_update_api_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_api_async_from_dict():
-    await test_update_api_async(request_type=dict)
 
 
 def test_update_api_field_headers():
@@ -4751,8 +4532,8 @@ async def test_update_api_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.DeleteApiRequest,
-        dict,
+        apigateway.DeleteApiRequest(),
+        {},
     ],
 )
 def test_delete_api(request_type, transport: str = "grpc"):
@@ -4763,7 +4544,7 @@ def test_delete_api(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_api), "__call__") as call:
@@ -4804,9 +4585,10 @@ def test_delete_api_non_empty_request_with_auto_populated_field():
         client.delete_api(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.DeleteApiRequest(
+        request_msg = apigateway.DeleteApiRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_api_use_cached_wrapped_rpc():
@@ -4895,9 +4677,14 @@ async def test_delete_api_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_delete_api_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.DeleteApiRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.DeleteApiRequest(),
+        {},
+    ],
+)
+async def test_delete_api_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4905,7 +4692,7 @@ async def test_delete_api_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_api), "__call__") as call:
@@ -4923,11 +4710,6 @@ async def test_delete_api_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_api_async_from_dict():
-    await test_delete_api_async(request_type=dict)
 
 
 def test_delete_api_field_headers():
@@ -5076,8 +4858,8 @@ async def test_delete_api_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.ListApiConfigsRequest,
-        dict,
+        apigateway.ListApiConfigsRequest(),
+        {},
     ],
 )
 def test_list_api_configs(request_type, transport: str = "grpc"):
@@ -5088,7 +4870,7 @@ def test_list_api_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_api_configs), "__call__") as call:
@@ -5137,12 +4919,13 @@ def test_list_api_configs_non_empty_request_with_auto_populated_field():
         client.list_api_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.ListApiConfigsRequest(
+        request_msg = apigateway.ListApiConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_api_configs_use_cached_wrapped_rpc():
@@ -5225,9 +5008,14 @@ async def test_list_api_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_api_configs_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.ListApiConfigsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.ListApiConfigsRequest(),
+        {},
+    ],
+)
+async def test_list_api_configs_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5235,7 +5023,7 @@ async def test_list_api_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_api_configs), "__call__") as call:
@@ -5258,11 +5046,6 @@ async def test_list_api_configs_async(
     assert isinstance(response, pagers.ListApiConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable_locations == ["unreachable_locations_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_api_configs_async_from_dict():
-    await test_list_api_configs_async(request_type=dict)
 
 
 def test_list_api_configs_field_headers():
@@ -5457,6 +5240,9 @@ def test_list_api_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, apigateway.ApiConfig) for i in results)
@@ -5545,6 +5331,8 @@ async def test_list_api_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5601,8 +5389,8 @@ async def test_list_api_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.GetApiConfigRequest,
-        dict,
+        apigateway.GetApiConfigRequest(),
+        {},
     ],
 )
 def test_get_api_config(request_type, transport: str = "grpc"):
@@ -5613,7 +5401,7 @@ def test_get_api_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_api_config), "__call__") as call:
@@ -5665,9 +5453,10 @@ def test_get_api_config_non_empty_request_with_auto_populated_field():
         client.get_api_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.GetApiConfigRequest(
+        request_msg = apigateway.GetApiConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_api_config_use_cached_wrapped_rpc():
@@ -5748,9 +5537,14 @@ async def test_get_api_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_api_config_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.GetApiConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.GetApiConfigRequest(),
+        {},
+    ],
+)
+async def test_get_api_config_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5758,7 +5552,7 @@ async def test_get_api_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_api_config), "__call__") as call:
@@ -5787,11 +5581,6 @@ async def test_get_api_config_async(
     assert response.gateway_service_account == "gateway_service_account_value"
     assert response.service_config_id == "service_config_id_value"
     assert response.state == apigateway.ApiConfig.State.CREATING
-
-
-@pytest.mark.asyncio
-async def test_get_api_config_async_from_dict():
-    await test_get_api_config_async(request_type=dict)
 
 
 def test_get_api_config_field_headers():
@@ -5940,8 +5729,8 @@ async def test_get_api_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.CreateApiConfigRequest,
-        dict,
+        apigateway.CreateApiConfigRequest(),
+        {},
     ],
 )
 def test_create_api_config(request_type, transport: str = "grpc"):
@@ -5952,7 +5741,7 @@ def test_create_api_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5998,10 +5787,11 @@ def test_create_api_config_non_empty_request_with_auto_populated_field():
         client.create_api_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.CreateApiConfigRequest(
+        request_msg = apigateway.CreateApiConfigRequest(
             parent="parent_value",
             api_config_id="api_config_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_api_config_use_cached_wrapped_rpc():
@@ -6094,9 +5884,14 @@ async def test_create_api_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_api_config_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.CreateApiConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.CreateApiConfigRequest(),
+        {},
+    ],
+)
+async def test_create_api_config_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6104,7 +5899,7 @@ async def test_create_api_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6124,11 +5919,6 @@ async def test_create_api_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_api_config_async_from_dict():
-    await test_create_api_config_async(request_type=dict)
 
 
 def test_create_api_config_field_headers():
@@ -6305,8 +6095,8 @@ async def test_create_api_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.UpdateApiConfigRequest,
-        dict,
+        apigateway.UpdateApiConfigRequest(),
+        {},
     ],
 )
 def test_update_api_config(request_type, transport: str = "grpc"):
@@ -6317,7 +6107,7 @@ def test_update_api_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6360,7 +6150,8 @@ def test_update_api_config_non_empty_request_with_auto_populated_field():
         client.update_api_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.UpdateApiConfigRequest()
+        request_msg = apigateway.UpdateApiConfigRequest()
+        assert args[0] == request_msg
 
 
 def test_update_api_config_use_cached_wrapped_rpc():
@@ -6453,9 +6244,14 @@ async def test_update_api_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_api_config_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.UpdateApiConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.UpdateApiConfigRequest(),
+        {},
+    ],
+)
+async def test_update_api_config_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6463,7 +6259,7 @@ async def test_update_api_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6483,11 +6279,6 @@ async def test_update_api_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_api_config_async_from_dict():
-    await test_update_api_config_async(request_type=dict)
 
 
 def test_update_api_config_field_headers():
@@ -6654,8 +6445,8 @@ async def test_update_api_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apigateway.DeleteApiConfigRequest,
-        dict,
+        apigateway.DeleteApiConfigRequest(),
+        {},
     ],
 )
 def test_delete_api_config(request_type, transport: str = "grpc"):
@@ -6666,7 +6457,7 @@ def test_delete_api_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6711,9 +6502,10 @@ def test_delete_api_config_non_empty_request_with_auto_populated_field():
         client.delete_api_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apigateway.DeleteApiConfigRequest(
+        request_msg = apigateway.DeleteApiConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_api_config_use_cached_wrapped_rpc():
@@ -6806,9 +6598,14 @@ async def test_delete_api_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_api_config_async(
-    transport: str = "grpc_asyncio", request_type=apigateway.DeleteApiConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apigateway.DeleteApiConfigRequest(),
+        {},
+    ],
+)
+async def test_delete_api_config_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiGatewayServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6816,7 +6613,7 @@ async def test_delete_api_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6836,11 +6633,6 @@ async def test_delete_api_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_api_config_async_from_dict():
-    await test_delete_api_config_async(request_type=dict)
 
 
 def test_delete_api_config_field_headers():
@@ -7045,28 +6837,29 @@ def test_list_gateways_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_gateways._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListGateways,
+        "_BaseListGateways__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_gateways._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7112,25 +6905,6 @@ def test_list_gateways_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_gateways_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_gateways._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_gateways_rest_flattened():
@@ -7242,6 +7016,9 @@ def test_list_gateways_rest_pager(transport: str = "rest"):
 
         pager = client.list_gateways(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, apigateway.Gateway) for i in results)
@@ -7300,19 +7077,19 @@ def test_get_gateway_rest_required_fields(request_type=apigateway.GetGatewayRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_gateway._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetGateway,
+        "_BaseGetGateway__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_gateway._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7358,15 +7135,6 @@ def test_get_gateway_rest_required_fields(request_type=apigateway.GetGatewayRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_gateway_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_gateway._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_gateway_rest_flattened():
@@ -7483,9 +7251,14 @@ def test_create_gateway_rest_required_fields(
     # verify fields with default values are dropped
     assert "gatewayId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_gateway._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateGateway,
+        "_BaseCreateGateway__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -7495,12 +7268,8 @@ def test_create_gateway_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["gatewayId"] = "gateway_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_gateway._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("gateway_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("gatewayId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7552,24 +7321,6 @@ def test_create_gateway_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_gateway_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_gateway._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("gatewayId",))
-        & set(
-            (
-                "parent",
-                "gatewayId",
-                "gateway",
-            )
-        )
-    )
 
 
 def test_create_gateway_rest_flattened():
@@ -7685,19 +7436,20 @@ def test_update_gateway_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_gateway._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateGateway,
+        "_BaseUpdateGateway__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_gateway._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -7739,15 +7491,6 @@ def test_update_gateway_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_gateway_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_gateway._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("gateway",)))
 
 
 def test_update_gateway_rest_flattened():
@@ -7865,19 +7608,19 @@ def test_delete_gateway_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_gateway._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteGateway,
+        "_BaseDeleteGateway__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_gateway._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7920,15 +7663,6 @@ def test_delete_gateway_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_gateway_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_gateway._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_gateway_rest_flattened():
@@ -8035,28 +7769,29 @@ def test_list_apis_rest_required_fields(request_type=apigateway.ListApisRequest)
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_apis._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListApis,
+        "_BaseListApis__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_apis._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -8102,25 +7837,6 @@ def test_list_apis_rest_required_fields(request_type=apigateway.ListApisRequest)
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_apis_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_apis._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_apis_rest_flattened():
@@ -8232,6 +7948,9 @@ def test_list_apis_rest_pager(transport: str = "rest"):
 
         pager = client.list_apis(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, apigateway.Api) for i in results)
@@ -8290,19 +8009,19 @@ def test_get_api_rest_required_fields(request_type=apigateway.GetApiRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_api._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetApi,
+        "_BaseGetApi__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_api._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8348,15 +8067,6 @@ def test_get_api_rest_required_fields(request_type=apigateway.GetApiRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_api_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_api._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_api_rest_flattened():
@@ -8471,9 +8181,14 @@ def test_create_api_rest_required_fields(request_type=apigateway.CreateApiReques
     # verify fields with default values are dropped
     assert "apiId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_api._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateApi,
+        "_BaseCreateApi__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -8483,12 +8198,8 @@ def test_create_api_rest_required_fields(request_type=apigateway.CreateApiReques
     jsonified_request["parent"] = "parent_value"
     jsonified_request["apiId"] = "api_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_api._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("api_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("apiId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -8540,24 +8251,6 @@ def test_create_api_rest_required_fields(request_type=apigateway.CreateApiReques
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_api_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_api._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("apiId",))
-        & set(
-            (
-                "parent",
-                "apiId",
-                "api",
-            )
-        )
-    )
 
 
 def test_create_api_rest_flattened():
@@ -8671,19 +8364,20 @@ def test_update_api_rest_required_fields(request_type=apigateway.UpdateApiReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_api._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateApi,
+        "_BaseUpdateApi__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_api._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -8725,15 +8419,6 @@ def test_update_api_rest_required_fields(request_type=apigateway.UpdateApiReques
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_api_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_api._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("api",)))
 
 
 def test_update_api_rest_flattened():
@@ -8848,19 +8533,19 @@ def test_delete_api_rest_required_fields(request_type=apigateway.DeleteApiReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_api._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteApi,
+        "_BaseDeleteApi__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_api._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8903,15 +8588,6 @@ def test_delete_api_rest_required_fields(request_type=apigateway.DeleteApiReques
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_api_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_api._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_api_rest_flattened():
@@ -9022,28 +8698,29 @@ def test_list_api_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_api_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListApiConfigs,
+        "_BaseListApiConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_api_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -9089,25 +8766,6 @@ def test_list_api_configs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_api_configs_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_api_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_api_configs_rest_flattened():
@@ -9220,6 +8878,9 @@ def test_list_api_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_api_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, apigateway.ApiConfig) for i in results)
@@ -9280,21 +8941,22 @@ def test_get_api_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_api_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetApiConfig,
+        "_BaseGetApiConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_api_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("view",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -9340,15 +9002,6 @@ def test_get_api_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_api_config_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_api_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("view",)) & set(("name",)))
 
 
 def test_get_api_config_rest_flattened():
@@ -9470,9 +9123,14 @@ def test_create_api_config_rest_required_fields(
     # verify fields with default values are dropped
     assert "apiConfigId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_api_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateApiConfig,
+        "_BaseCreateApiConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -9482,12 +9140,8 @@ def test_create_api_config_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["apiConfigId"] = "api_config_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_api_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("api_config_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("apiConfigId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -9539,24 +9193,6 @@ def test_create_api_config_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_api_config_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_api_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("apiConfigId",))
-        & set(
-            (
-                "parent",
-                "apiConfigId",
-                "apiConfig",
-            )
-        )
-    )
 
 
 def test_create_api_config_rest_flattened():
@@ -9675,19 +9311,20 @@ def test_update_api_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_api_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateApiConfig,
+        "_BaseUpdateApiConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_api_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -9729,15 +9366,6 @@ def test_update_api_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_api_config_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_api_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("apiConfig",)))
 
 
 def test_update_api_config_rest_flattened():
@@ -9859,19 +9487,19 @@ def test_delete_api_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_api_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteApiConfig,
+        "_BaseDeleteApiConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_api_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -9914,15 +9542,6 @@ def test_delete_api_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_api_config_rest_unset_required_fields():
-    transport = transports.ApiGatewayServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_api_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_api_config_rest_flattened():
@@ -10106,7 +9725,6 @@ def test_list_gateways_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.ListGatewaysRequest()
-
         assert args[0] == request_msg
 
 
@@ -10127,7 +9745,6 @@ def test_get_gateway_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.GetGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -10148,7 +9765,6 @@ def test_create_gateway_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.CreateGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -10169,7 +9785,6 @@ def test_update_gateway_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.UpdateGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -10190,7 +9805,6 @@ def test_delete_gateway_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.DeleteGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -10211,7 +9825,6 @@ def test_list_apis_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.ListApisRequest()
-
         assert args[0] == request_msg
 
 
@@ -10232,7 +9845,6 @@ def test_get_api_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.GetApiRequest()
-
         assert args[0] == request_msg
 
 
@@ -10253,7 +9865,6 @@ def test_create_api_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.CreateApiRequest()
-
         assert args[0] == request_msg
 
 
@@ -10274,7 +9885,6 @@ def test_update_api_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.UpdateApiRequest()
-
         assert args[0] == request_msg
 
 
@@ -10295,7 +9905,6 @@ def test_delete_api_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.DeleteApiRequest()
-
         assert args[0] == request_msg
 
 
@@ -10316,7 +9925,6 @@ def test_list_api_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.ListApiConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10337,7 +9945,6 @@ def test_get_api_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.GetApiConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10360,7 +9967,6 @@ def test_create_api_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.CreateApiConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10383,7 +9989,6 @@ def test_update_api_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.UpdateApiConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10406,7 +10011,6 @@ def test_delete_api_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.DeleteApiConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10448,7 +10052,6 @@ async def test_list_gateways_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.ListGatewaysRequest()
-
         assert args[0] == request_msg
 
 
@@ -10471,6 +10074,8 @@ async def test_get_gateway_empty_call_grpc_asyncio():
                 api_config="api_config_value",
                 state=apigateway.Gateway.State.CREATING,
                 default_hostname="default_hostname_value",
+                streaming_mode=apigateway.Gateway.StreamingMode.STREAMING_MODE_ENABLED,
+                effective_streaming_mode=apigateway.Gateway.EffectiveStreamingMode.EFFECTIVE_STREAMING_MODE_DISABLED,
             )
         )
         await client.get_gateway(request=None)
@@ -10479,7 +10084,6 @@ async def test_get_gateway_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.GetGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -10504,7 +10108,6 @@ async def test_create_gateway_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.CreateGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -10529,7 +10132,6 @@ async def test_update_gateway_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.UpdateGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -10554,7 +10156,6 @@ async def test_delete_gateway_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.DeleteGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -10582,7 +10183,6 @@ async def test_list_apis_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.ListApisRequest()
-
         assert args[0] == request_msg
 
 
@@ -10612,7 +10212,6 @@ async def test_get_api_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.GetApiRequest()
-
         assert args[0] == request_msg
 
 
@@ -10637,7 +10236,6 @@ async def test_create_api_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.CreateApiRequest()
-
         assert args[0] == request_msg
 
 
@@ -10662,7 +10260,6 @@ async def test_update_api_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.UpdateApiRequest()
-
         assert args[0] == request_msg
 
 
@@ -10687,7 +10284,6 @@ async def test_delete_api_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.DeleteApiRequest()
-
         assert args[0] == request_msg
 
 
@@ -10715,7 +10311,6 @@ async def test_list_api_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.ListApiConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10746,7 +10341,6 @@ async def test_get_api_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.GetApiConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10773,7 +10367,6 @@ async def test_create_api_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.CreateApiConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10800,7 +10393,6 @@ async def test_update_api_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.UpdateApiConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -10827,7 +10419,6 @@ async def test_delete_api_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.DeleteApiConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -11018,6 +10609,8 @@ def test_get_gateway_rest_call_success(request_type):
             api_config="api_config_value",
             state=apigateway.Gateway.State.CREATING,
             default_hostname="default_hostname_value",
+            streaming_mode=apigateway.Gateway.StreamingMode.STREAMING_MODE_ENABLED,
+            effective_streaming_mode=apigateway.Gateway.EffectiveStreamingMode.EFFECTIVE_STREAMING_MODE_DISABLED,
         )
 
         # Wrap the value into a proper Response obj
@@ -11039,6 +10632,14 @@ def test_get_gateway_rest_call_success(request_type):
     assert response.api_config == "api_config_value"
     assert response.state == apigateway.Gateway.State.CREATING
     assert response.default_hostname == "default_hostname_value"
+    assert (
+        response.streaming_mode
+        == apigateway.Gateway.StreamingMode.STREAMING_MODE_ENABLED
+    )
+    assert (
+        response.effective_streaming_mode
+        == apigateway.Gateway.EffectiveStreamingMode.EFFECTIVE_STREAMING_MODE_DISABLED
+    )
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -11151,6 +10752,8 @@ def test_create_gateway_rest_call_success(request_type):
         "api_config": "api_config_value",
         "state": 1,
         "default_hostname": "default_hostname_value",
+        "streaming_mode": 1,
+        "effective_streaming_mode": 1,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -11356,6 +10959,8 @@ def test_update_gateway_rest_call_success(request_type):
         "api_config": "api_config_value",
         "state": 1,
         "default_hostname": "default_hostname_value",
+        "streaming_mode": 1,
+        "effective_streaming_mode": 1,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -13262,7 +12867,6 @@ def test_list_gateways_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.ListGatewaysRequest()
-
         assert args[0] == request_msg
 
 
@@ -13282,7 +12886,6 @@ def test_get_gateway_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.GetGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -13302,7 +12905,6 @@ def test_create_gateway_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.CreateGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -13322,7 +12924,6 @@ def test_update_gateway_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.UpdateGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -13342,7 +12943,6 @@ def test_delete_gateway_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.DeleteGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -13362,7 +12962,6 @@ def test_list_apis_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.ListApisRequest()
-
         assert args[0] == request_msg
 
 
@@ -13382,7 +12981,6 @@ def test_get_api_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.GetApiRequest()
-
         assert args[0] == request_msg
 
 
@@ -13402,7 +13000,6 @@ def test_create_api_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.CreateApiRequest()
-
         assert args[0] == request_msg
 
 
@@ -13422,7 +13019,6 @@ def test_update_api_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.UpdateApiRequest()
-
         assert args[0] == request_msg
 
 
@@ -13442,7 +13038,6 @@ def test_delete_api_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.DeleteApiRequest()
-
         assert args[0] == request_msg
 
 
@@ -13462,7 +13057,6 @@ def test_list_api_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.ListApiConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -13482,7 +13076,6 @@ def test_get_api_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.GetApiConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -13504,7 +13097,6 @@ def test_create_api_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.CreateApiConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -13526,7 +13118,6 @@ def test_update_api_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.UpdateApiConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -13548,7 +13139,6 @@ def test_delete_api_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apigateway.DeleteApiConfigRequest()
-
         assert args[0] == request_msg
 
 

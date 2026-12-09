@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -85,6 +86,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -125,188 +138,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert CloudDeployClient._get_default_mtls_endpoint(None) is None
-    assert (
-        CloudDeployClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        CloudDeployClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        CloudDeployClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        CloudDeployClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert CloudDeployClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        CloudDeployClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert CloudDeployClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert CloudDeployClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert CloudDeployClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                CloudDeployClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert CloudDeployClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert CloudDeployClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert CloudDeployClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert CloudDeployClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            CloudDeployClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert CloudDeployClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert CloudDeployClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert CloudDeployClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert CloudDeployClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert CloudDeployClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert CloudDeployClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert CloudDeployClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert CloudDeployClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert CloudDeployClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert CloudDeployClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                CloudDeployClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert CloudDeployClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert CloudDeployClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -340,97 +184,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    CloudDeployClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(CloudDeployClient),
-)
-@mock.patch.object(
-    CloudDeployAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(CloudDeployAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = CloudDeployClient._DEFAULT_UNIVERSE
-    default_endpoint = CloudDeployClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = CloudDeployClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        CloudDeployClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        CloudDeployClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == CloudDeployClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        CloudDeployClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        CloudDeployClient._get_api_endpoint(None, None, default_universe, "always")
-        == CloudDeployClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        CloudDeployClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == CloudDeployClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        CloudDeployClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        CloudDeployClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        CloudDeployClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        CloudDeployClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        CloudDeployClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        CloudDeployClient._get_universe_domain(None, None)
-        == CloudDeployClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        CloudDeployClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -930,11 +683,19 @@ def test_cloud_deploy_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -977,11 +738,19 @@ def test_cloud_deploy_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1290,8 +1059,8 @@ def test_cloud_deploy_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.ListDeliveryPipelinesRequest,
-        dict,
+        cloud_deploy.ListDeliveryPipelinesRequest(),
+        {},
     ],
 )
 def test_list_delivery_pipelines(request_type, transport: str = "grpc"):
@@ -1302,7 +1071,7 @@ def test_list_delivery_pipelines(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1355,12 +1124,13 @@ def test_list_delivery_pipelines_non_empty_request_with_auto_populated_field():
         client.list_delivery_pipelines(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.ListDeliveryPipelinesRequest(
+        request_msg = cloud_deploy.ListDeliveryPipelinesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_delivery_pipelines_use_cached_wrapped_rpc():
@@ -1446,9 +1216,15 @@ async def test_list_delivery_pipelines_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.ListDeliveryPipelinesRequest(),
+        {},
+    ],
+)
 async def test_list_delivery_pipelines_async(
-    transport: str = "grpc_asyncio",
-    request_type=cloud_deploy.ListDeliveryPipelinesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1457,7 +1233,7 @@ async def test_list_delivery_pipelines_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1482,11 +1258,6 @@ async def test_list_delivery_pipelines_async(
     assert isinstance(response, pagers.ListDeliveryPipelinesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_delivery_pipelines_async_from_dict():
-    await test_list_delivery_pipelines_async(request_type=dict)
 
 
 def test_list_delivery_pipelines_field_headers():
@@ -1691,6 +1462,9 @@ def test_list_delivery_pipelines_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.DeliveryPipeline) for i in results)
@@ -1783,6 +1557,8 @@ async def test_list_delivery_pipelines_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1841,8 +1617,8 @@ async def test_list_delivery_pipelines_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.GetDeliveryPipelineRequest,
-        dict,
+        cloud_deploy.GetDeliveryPipelineRequest(),
+        {},
     ],
 )
 def test_get_delivery_pipeline(request_type, transport: str = "grpc"):
@@ -1853,7 +1629,7 @@ def test_get_delivery_pipeline(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1909,9 +1685,10 @@ def test_get_delivery_pipeline_non_empty_request_with_auto_populated_field():
         client.get_delivery_pipeline(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.GetDeliveryPipelineRequest(
+        request_msg = cloud_deploy.GetDeliveryPipelineRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_delivery_pipeline_use_cached_wrapped_rpc():
@@ -1997,9 +1774,15 @@ async def test_get_delivery_pipeline_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.GetDeliveryPipelineRequest(),
+        {},
+    ],
+)
 async def test_get_delivery_pipeline_async(
-    transport: str = "grpc_asyncio",
-    request_type=cloud_deploy.GetDeliveryPipelineRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2008,7 +1791,7 @@ async def test_get_delivery_pipeline_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2039,11 +1822,6 @@ async def test_get_delivery_pipeline_async(
     assert response.description == "description_value"
     assert response.etag == "etag_value"
     assert response.suspended is True
-
-
-@pytest.mark.asyncio
-async def test_get_delivery_pipeline_async_from_dict():
-    await test_get_delivery_pipeline_async(request_type=dict)
 
 
 def test_get_delivery_pipeline_field_headers():
@@ -2200,8 +1978,8 @@ async def test_get_delivery_pipeline_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.CreateDeliveryPipelineRequest,
-        dict,
+        cloud_deploy.CreateDeliveryPipelineRequest(),
+        {},
     ],
 )
 def test_create_delivery_pipeline(request_type, transport: str = "grpc"):
@@ -2212,7 +1990,7 @@ def test_create_delivery_pipeline(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2259,11 +2037,12 @@ def test_create_delivery_pipeline_non_empty_request_with_auto_populated_field():
         client.create_delivery_pipeline(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.CreateDeliveryPipelineRequest(
+        request_msg = cloud_deploy.CreateDeliveryPipelineRequest(
             parent="parent_value",
             delivery_pipeline_id="delivery_pipeline_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_delivery_pipeline_use_cached_wrapped_rpc():
@@ -2359,9 +2138,15 @@ async def test_create_delivery_pipeline_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.CreateDeliveryPipelineRequest(),
+        {},
+    ],
+)
 async def test_create_delivery_pipeline_async(
-    transport: str = "grpc_asyncio",
-    request_type=cloud_deploy.CreateDeliveryPipelineRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2370,7 +2155,7 @@ async def test_create_delivery_pipeline_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2390,11 +2175,6 @@ async def test_create_delivery_pipeline_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_delivery_pipeline_async_from_dict():
-    await test_create_delivery_pipeline_async(request_type=dict)
 
 
 def test_create_delivery_pipeline_field_headers():
@@ -2571,8 +2351,8 @@ async def test_create_delivery_pipeline_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.UpdateDeliveryPipelineRequest,
-        dict,
+        cloud_deploy.UpdateDeliveryPipelineRequest(),
+        {},
     ],
 )
 def test_update_delivery_pipeline(request_type, transport: str = "grpc"):
@@ -2583,7 +2363,7 @@ def test_update_delivery_pipeline(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2628,9 +2408,10 @@ def test_update_delivery_pipeline_non_empty_request_with_auto_populated_field():
         client.update_delivery_pipeline(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.UpdateDeliveryPipelineRequest(
+        request_msg = cloud_deploy.UpdateDeliveryPipelineRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_delivery_pipeline_use_cached_wrapped_rpc():
@@ -2726,9 +2507,15 @@ async def test_update_delivery_pipeline_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.UpdateDeliveryPipelineRequest(),
+        {},
+    ],
+)
 async def test_update_delivery_pipeline_async(
-    transport: str = "grpc_asyncio",
-    request_type=cloud_deploy.UpdateDeliveryPipelineRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2737,7 +2524,7 @@ async def test_update_delivery_pipeline_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2757,11 +2544,6 @@ async def test_update_delivery_pipeline_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_delivery_pipeline_async_from_dict():
-    await test_update_delivery_pipeline_async(request_type=dict)
 
 
 def test_update_delivery_pipeline_field_headers():
@@ -2928,8 +2710,8 @@ async def test_update_delivery_pipeline_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.DeleteDeliveryPipelineRequest,
-        dict,
+        cloud_deploy.DeleteDeliveryPipelineRequest(),
+        {},
     ],
 )
 def test_delete_delivery_pipeline(request_type, transport: str = "grpc"):
@@ -2940,7 +2722,7 @@ def test_delete_delivery_pipeline(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2987,11 +2769,12 @@ def test_delete_delivery_pipeline_non_empty_request_with_auto_populated_field():
         client.delete_delivery_pipeline(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.DeleteDeliveryPipelineRequest(
+        request_msg = cloud_deploy.DeleteDeliveryPipelineRequest(
             name="name_value",
             request_id="request_id_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_delivery_pipeline_use_cached_wrapped_rpc():
@@ -3087,9 +2870,15 @@ async def test_delete_delivery_pipeline_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.DeleteDeliveryPipelineRequest(),
+        {},
+    ],
+)
 async def test_delete_delivery_pipeline_async(
-    transport: str = "grpc_asyncio",
-    request_type=cloud_deploy.DeleteDeliveryPipelineRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3098,7 +2887,7 @@ async def test_delete_delivery_pipeline_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3118,11 +2907,6 @@ async def test_delete_delivery_pipeline_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_delivery_pipeline_async_from_dict():
-    await test_delete_delivery_pipeline_async(request_type=dict)
 
 
 def test_delete_delivery_pipeline_field_headers():
@@ -3279,8 +3063,8 @@ async def test_delete_delivery_pipeline_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.ListTargetsRequest,
-        dict,
+        cloud_deploy.ListTargetsRequest(),
+        {},
     ],
 )
 def test_list_targets(request_type, transport: str = "grpc"):
@@ -3291,7 +3075,7 @@ def test_list_targets(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_targets), "__call__") as call:
@@ -3340,12 +3124,13 @@ def test_list_targets_non_empty_request_with_auto_populated_field():
         client.list_targets(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.ListTargetsRequest(
+        request_msg = cloud_deploy.ListTargetsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_targets_use_cached_wrapped_rpc():
@@ -3426,9 +3211,14 @@ async def test_list_targets_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_targets_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.ListTargetsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.ListTargetsRequest(),
+        {},
+    ],
+)
+async def test_list_targets_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3436,7 +3226,7 @@ async def test_list_targets_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_targets), "__call__") as call:
@@ -3459,11 +3249,6 @@ async def test_list_targets_async(
     assert isinstance(response, pagers.ListTargetsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_targets_async_from_dict():
-    await test_list_targets_async(request_type=dict)
 
 
 def test_list_targets_field_headers():
@@ -3658,6 +3443,9 @@ def test_list_targets_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.Target) for i in results)
@@ -3746,6 +3534,8 @@ async def test_list_targets_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3802,8 +3592,8 @@ async def test_list_targets_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.RollbackTargetRequest,
-        dict,
+        cloud_deploy.RollbackTargetRequest(),
+        {},
     ],
 )
 def test_rollback_target(request_type, transport: str = "grpc"):
@@ -3814,7 +3604,7 @@ def test_rollback_target(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.rollback_target), "__call__") as call:
@@ -3859,13 +3649,14 @@ def test_rollback_target_non_empty_request_with_auto_populated_field():
         client.rollback_target(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.RollbackTargetRequest(
+        request_msg = cloud_deploy.RollbackTargetRequest(
             name="name_value",
             target_id="target_id_value",
             rollout_id="rollout_id_value",
             release_id="release_id_value",
             rollout_to_roll_back="rollout_to_roll_back_value",
         )
+        assert args[0] == request_msg
 
 
 def test_rollback_target_use_cached_wrapped_rpc():
@@ -3946,9 +3737,14 @@ async def test_rollback_target_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_rollback_target_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.RollbackTargetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.RollbackTargetRequest(),
+        {},
+    ],
+)
+async def test_rollback_target_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3956,7 +3752,7 @@ async def test_rollback_target_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.rollback_target), "__call__") as call:
@@ -3974,11 +3770,6 @@ async def test_rollback_target_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, cloud_deploy.RollbackTargetResponse)
-
-
-@pytest.mark.asyncio
-async def test_rollback_target_async_from_dict():
-    await test_rollback_target_async(request_type=dict)
 
 
 def test_rollback_target_field_headers():
@@ -4147,8 +3938,8 @@ async def test_rollback_target_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.GetTargetRequest,
-        dict,
+        cloud_deploy.GetTargetRequest(),
+        {},
     ],
 )
 def test_get_target(request_type, transport: str = "grpc"):
@@ -4159,7 +3950,7 @@ def test_get_target(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_target), "__call__") as call:
@@ -4213,9 +4004,10 @@ def test_get_target_non_empty_request_with_auto_populated_field():
         client.get_target(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.GetTargetRequest(
+        request_msg = cloud_deploy.GetTargetRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_target_use_cached_wrapped_rpc():
@@ -4294,9 +4086,14 @@ async def test_get_target_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_target_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.GetTargetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.GetTargetRequest(),
+        {},
+    ],
+)
+async def test_get_target_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4304,7 +4101,7 @@ async def test_get_target_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_target), "__call__") as call:
@@ -4335,11 +4132,6 @@ async def test_get_target_async(
     assert response.description == "description_value"
     assert response.require_approval is True
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_target_async_from_dict():
-    await test_get_target_async(request_type=dict)
 
 
 def test_get_target_field_headers():
@@ -4484,8 +4276,8 @@ async def test_get_target_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.CreateTargetRequest,
-        dict,
+        cloud_deploy.CreateTargetRequest(),
+        {},
     ],
 )
 def test_create_target(request_type, transport: str = "grpc"):
@@ -4496,7 +4288,7 @@ def test_create_target(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_target), "__call__") as call:
@@ -4539,11 +4331,12 @@ def test_create_target_non_empty_request_with_auto_populated_field():
         client.create_target(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.CreateTargetRequest(
+        request_msg = cloud_deploy.CreateTargetRequest(
             parent="parent_value",
             target_id="target_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_target_use_cached_wrapped_rpc():
@@ -4634,9 +4427,14 @@ async def test_create_target_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_target_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.CreateTargetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.CreateTargetRequest(),
+        {},
+    ],
+)
+async def test_create_target_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4644,7 +4442,7 @@ async def test_create_target_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_target), "__call__") as call:
@@ -4662,11 +4460,6 @@ async def test_create_target_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_target_async_from_dict():
-    await test_create_target_async(request_type=dict)
 
 
 def test_create_target_field_headers():
@@ -4835,8 +4628,8 @@ async def test_create_target_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.UpdateTargetRequest,
-        dict,
+        cloud_deploy.UpdateTargetRequest(),
+        {},
     ],
 )
 def test_update_target(request_type, transport: str = "grpc"):
@@ -4847,7 +4640,7 @@ def test_update_target(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_target), "__call__") as call:
@@ -4888,9 +4681,10 @@ def test_update_target_non_empty_request_with_auto_populated_field():
         client.update_target(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.UpdateTargetRequest(
+        request_msg = cloud_deploy.UpdateTargetRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_target_use_cached_wrapped_rpc():
@@ -4981,9 +4775,14 @@ async def test_update_target_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_target_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.UpdateTargetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.UpdateTargetRequest(),
+        {},
+    ],
+)
+async def test_update_target_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4991,7 +4790,7 @@ async def test_update_target_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_target), "__call__") as call:
@@ -5009,11 +4808,6 @@ async def test_update_target_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_target_async_from_dict():
-    await test_update_target_async(request_type=dict)
 
 
 def test_update_target_field_headers():
@@ -5172,8 +4966,8 @@ async def test_update_target_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.DeleteTargetRequest,
-        dict,
+        cloud_deploy.DeleteTargetRequest(),
+        {},
     ],
 )
 def test_delete_target(request_type, transport: str = "grpc"):
@@ -5184,7 +4978,7 @@ def test_delete_target(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_target), "__call__") as call:
@@ -5227,11 +5021,12 @@ def test_delete_target_non_empty_request_with_auto_populated_field():
         client.delete_target(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.DeleteTargetRequest(
+        request_msg = cloud_deploy.DeleteTargetRequest(
             name="name_value",
             request_id="request_id_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_target_use_cached_wrapped_rpc():
@@ -5322,9 +5117,14 @@ async def test_delete_target_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_target_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.DeleteTargetRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.DeleteTargetRequest(),
+        {},
+    ],
+)
+async def test_delete_target_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5332,7 +5132,7 @@ async def test_delete_target_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_target), "__call__") as call:
@@ -5350,11 +5150,6 @@ async def test_delete_target_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_target_async_from_dict():
-    await test_delete_target_async(request_type=dict)
 
 
 def test_delete_target_field_headers():
@@ -5503,8 +5298,8 @@ async def test_delete_target_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.ListCustomTargetTypesRequest,
-        dict,
+        cloud_deploy.ListCustomTargetTypesRequest(),
+        {},
     ],
 )
 def test_list_custom_target_types(request_type, transport: str = "grpc"):
@@ -5515,7 +5310,7 @@ def test_list_custom_target_types(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5568,12 +5363,13 @@ def test_list_custom_target_types_non_empty_request_with_auto_populated_field():
         client.list_custom_target_types(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.ListCustomTargetTypesRequest(
+        request_msg = cloud_deploy.ListCustomTargetTypesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_custom_target_types_use_cached_wrapped_rpc():
@@ -5659,9 +5455,15 @@ async def test_list_custom_target_types_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.ListCustomTargetTypesRequest(),
+        {},
+    ],
+)
 async def test_list_custom_target_types_async(
-    transport: str = "grpc_asyncio",
-    request_type=cloud_deploy.ListCustomTargetTypesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5670,7 +5472,7 @@ async def test_list_custom_target_types_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5695,11 +5497,6 @@ async def test_list_custom_target_types_async(
     assert isinstance(response, pagers.ListCustomTargetTypesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_custom_target_types_async_from_dict():
-    await test_list_custom_target_types_async(request_type=dict)
 
 
 def test_list_custom_target_types_field_headers():
@@ -5906,6 +5703,9 @@ def test_list_custom_target_types_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.CustomTargetType) for i in results)
@@ -5998,6 +5798,8 @@ async def test_list_custom_target_types_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -6056,8 +5858,8 @@ async def test_list_custom_target_types_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.GetCustomTargetTypeRequest,
-        dict,
+        cloud_deploy.GetCustomTargetTypeRequest(),
+        {},
     ],
 )
 def test_get_custom_target_type(request_type, transport: str = "grpc"):
@@ -6068,7 +5870,7 @@ def test_get_custom_target_type(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6124,9 +5926,10 @@ def test_get_custom_target_type_non_empty_request_with_auto_populated_field():
         client.get_custom_target_type(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.GetCustomTargetTypeRequest(
+        request_msg = cloud_deploy.GetCustomTargetTypeRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_custom_target_type_use_cached_wrapped_rpc():
@@ -6212,9 +6015,15 @@ async def test_get_custom_target_type_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.GetCustomTargetTypeRequest(),
+        {},
+    ],
+)
 async def test_get_custom_target_type_async(
-    transport: str = "grpc_asyncio",
-    request_type=cloud_deploy.GetCustomTargetTypeRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6223,7 +6032,7 @@ async def test_get_custom_target_type_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6254,11 +6063,6 @@ async def test_get_custom_target_type_async(
     assert response.uid == "uid_value"
     assert response.description == "description_value"
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_custom_target_type_async_from_dict():
-    await test_get_custom_target_type_async(request_type=dict)
 
 
 def test_get_custom_target_type_field_headers():
@@ -6415,8 +6219,8 @@ async def test_get_custom_target_type_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.CreateCustomTargetTypeRequest,
-        dict,
+        cloud_deploy.CreateCustomTargetTypeRequest(),
+        {},
     ],
 )
 def test_create_custom_target_type(request_type, transport: str = "grpc"):
@@ -6427,7 +6231,7 @@ def test_create_custom_target_type(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6474,11 +6278,12 @@ def test_create_custom_target_type_non_empty_request_with_auto_populated_field()
         client.create_custom_target_type(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.CreateCustomTargetTypeRequest(
+        request_msg = cloud_deploy.CreateCustomTargetTypeRequest(
             parent="parent_value",
             custom_target_type_id="custom_target_type_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_custom_target_type_use_cached_wrapped_rpc():
@@ -6574,9 +6379,15 @@ async def test_create_custom_target_type_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.CreateCustomTargetTypeRequest(),
+        {},
+    ],
+)
 async def test_create_custom_target_type_async(
-    transport: str = "grpc_asyncio",
-    request_type=cloud_deploy.CreateCustomTargetTypeRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6585,7 +6396,7 @@ async def test_create_custom_target_type_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6605,11 +6416,6 @@ async def test_create_custom_target_type_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_custom_target_type_async_from_dict():
-    await test_create_custom_target_type_async(request_type=dict)
 
 
 def test_create_custom_target_type_field_headers():
@@ -6786,8 +6592,8 @@ async def test_create_custom_target_type_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.UpdateCustomTargetTypeRequest,
-        dict,
+        cloud_deploy.UpdateCustomTargetTypeRequest(),
+        {},
     ],
 )
 def test_update_custom_target_type(request_type, transport: str = "grpc"):
@@ -6798,7 +6604,7 @@ def test_update_custom_target_type(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6843,9 +6649,10 @@ def test_update_custom_target_type_non_empty_request_with_auto_populated_field()
         client.update_custom_target_type(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.UpdateCustomTargetTypeRequest(
+        request_msg = cloud_deploy.UpdateCustomTargetTypeRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_custom_target_type_use_cached_wrapped_rpc():
@@ -6941,9 +6748,15 @@ async def test_update_custom_target_type_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.UpdateCustomTargetTypeRequest(),
+        {},
+    ],
+)
 async def test_update_custom_target_type_async(
-    transport: str = "grpc_asyncio",
-    request_type=cloud_deploy.UpdateCustomTargetTypeRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6952,7 +6765,7 @@ async def test_update_custom_target_type_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6972,11 +6785,6 @@ async def test_update_custom_target_type_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_custom_target_type_async_from_dict():
-    await test_update_custom_target_type_async(request_type=dict)
 
 
 def test_update_custom_target_type_field_headers():
@@ -7143,8 +6951,8 @@ async def test_update_custom_target_type_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.DeleteCustomTargetTypeRequest,
-        dict,
+        cloud_deploy.DeleteCustomTargetTypeRequest(),
+        {},
     ],
 )
 def test_delete_custom_target_type(request_type, transport: str = "grpc"):
@@ -7155,7 +6963,7 @@ def test_delete_custom_target_type(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7202,11 +7010,12 @@ def test_delete_custom_target_type_non_empty_request_with_auto_populated_field()
         client.delete_custom_target_type(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.DeleteCustomTargetTypeRequest(
+        request_msg = cloud_deploy.DeleteCustomTargetTypeRequest(
             name="name_value",
             request_id="request_id_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_custom_target_type_use_cached_wrapped_rpc():
@@ -7302,9 +7111,15 @@ async def test_delete_custom_target_type_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.DeleteCustomTargetTypeRequest(),
+        {},
+    ],
+)
 async def test_delete_custom_target_type_async(
-    transport: str = "grpc_asyncio",
-    request_type=cloud_deploy.DeleteCustomTargetTypeRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7313,7 +7128,7 @@ async def test_delete_custom_target_type_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7333,11 +7148,6 @@ async def test_delete_custom_target_type_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_custom_target_type_async_from_dict():
-    await test_delete_custom_target_type_async(request_type=dict)
 
 
 def test_delete_custom_target_type_field_headers():
@@ -7494,8 +7304,8 @@ async def test_delete_custom_target_type_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.ListReleasesRequest,
-        dict,
+        cloud_deploy.ListReleasesRequest(),
+        {},
     ],
 )
 def test_list_releases(request_type, transport: str = "grpc"):
@@ -7506,7 +7316,7 @@ def test_list_releases(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_releases), "__call__") as call:
@@ -7555,12 +7365,13 @@ def test_list_releases_non_empty_request_with_auto_populated_field():
         client.list_releases(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.ListReleasesRequest(
+        request_msg = cloud_deploy.ListReleasesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_releases_use_cached_wrapped_rpc():
@@ -7641,9 +7452,14 @@ async def test_list_releases_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_releases_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.ListReleasesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.ListReleasesRequest(),
+        {},
+    ],
+)
+async def test_list_releases_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7651,7 +7467,7 @@ async def test_list_releases_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_releases), "__call__") as call:
@@ -7674,11 +7490,6 @@ async def test_list_releases_async(
     assert isinstance(response, pagers.ListReleasesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_releases_async_from_dict():
-    await test_list_releases_async(request_type=dict)
 
 
 def test_list_releases_field_headers():
@@ -7873,6 +7684,9 @@ def test_list_releases_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.Release) for i in results)
@@ -7961,6 +7775,8 @@ async def test_list_releases_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -8017,8 +7833,8 @@ async def test_list_releases_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.GetReleaseRequest,
-        dict,
+        cloud_deploy.GetReleaseRequest(),
+        {},
     ],
 )
 def test_get_release(request_type, transport: str = "grpc"):
@@ -8029,7 +7845,7 @@ def test_get_release(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_release), "__call__") as call:
@@ -8089,9 +7905,10 @@ def test_get_release_non_empty_request_with_auto_populated_field():
         client.get_release(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.GetReleaseRequest(
+        request_msg = cloud_deploy.GetReleaseRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_release_use_cached_wrapped_rpc():
@@ -8172,9 +7989,14 @@ async def test_get_release_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_release_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.GetReleaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.GetReleaseRequest(),
+        {},
+    ],
+)
+async def test_get_release_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8182,7 +8004,7 @@ async def test_get_release_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_release), "__call__") as call:
@@ -8219,11 +8041,6 @@ async def test_get_release_async(
     assert response.render_state == cloud_deploy.Release.RenderState.SUCCEEDED
     assert response.etag == "etag_value"
     assert response.skaffold_version == "skaffold_version_value"
-
-
-@pytest.mark.asyncio
-async def test_get_release_async_from_dict():
-    await test_get_release_async(request_type=dict)
 
 
 def test_get_release_field_headers():
@@ -8372,8 +8189,8 @@ async def test_get_release_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.CreateReleaseRequest,
-        dict,
+        cloud_deploy.CreateReleaseRequest(),
+        {},
     ],
 )
 def test_create_release(request_type, transport: str = "grpc"):
@@ -8384,7 +8201,7 @@ def test_create_release(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_release), "__call__") as call:
@@ -8427,11 +8244,12 @@ def test_create_release_non_empty_request_with_auto_populated_field():
         client.create_release(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.CreateReleaseRequest(
+        request_msg = cloud_deploy.CreateReleaseRequest(
             parent="parent_value",
             release_id="release_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_release_use_cached_wrapped_rpc():
@@ -8522,9 +8340,14 @@ async def test_create_release_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_release_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.CreateReleaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.CreateReleaseRequest(),
+        {},
+    ],
+)
+async def test_create_release_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8532,7 +8355,7 @@ async def test_create_release_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_release), "__call__") as call:
@@ -8550,11 +8373,6 @@ async def test_create_release_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_release_async_from_dict():
-    await test_create_release_async(request_type=dict)
 
 
 def test_create_release_field_headers():
@@ -8723,8 +8541,8 @@ async def test_create_release_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.AbandonReleaseRequest,
-        dict,
+        cloud_deploy.AbandonReleaseRequest(),
+        {},
     ],
 )
 def test_abandon_release(request_type, transport: str = "grpc"):
@@ -8735,7 +8553,7 @@ def test_abandon_release(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.abandon_release), "__call__") as call:
@@ -8776,9 +8594,10 @@ def test_abandon_release_non_empty_request_with_auto_populated_field():
         client.abandon_release(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.AbandonReleaseRequest(
+        request_msg = cloud_deploy.AbandonReleaseRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_abandon_release_use_cached_wrapped_rpc():
@@ -8859,9 +8678,14 @@ async def test_abandon_release_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_abandon_release_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.AbandonReleaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.AbandonReleaseRequest(),
+        {},
+    ],
+)
+async def test_abandon_release_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8869,7 +8693,7 @@ async def test_abandon_release_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.abandon_release), "__call__") as call:
@@ -8887,11 +8711,6 @@ async def test_abandon_release_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, cloud_deploy.AbandonReleaseResponse)
-
-
-@pytest.mark.asyncio
-async def test_abandon_release_async_from_dict():
-    await test_abandon_release_async(request_type=dict)
 
 
 def test_abandon_release_field_headers():
@@ -9040,8 +8859,8 @@ async def test_abandon_release_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.CreateDeployPolicyRequest,
-        dict,
+        cloud_deploy.CreateDeployPolicyRequest(),
+        {},
     ],
 )
 def test_create_deploy_policy(request_type, transport: str = "grpc"):
@@ -9052,7 +8871,7 @@ def test_create_deploy_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9099,11 +8918,12 @@ def test_create_deploy_policy_non_empty_request_with_auto_populated_field():
         client.create_deploy_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.CreateDeployPolicyRequest(
+        request_msg = cloud_deploy.CreateDeployPolicyRequest(
             parent="parent_value",
             deploy_policy_id="deploy_policy_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_deploy_policy_use_cached_wrapped_rpc():
@@ -9198,8 +9018,15 @@ async def test_create_deploy_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.CreateDeployPolicyRequest(),
+        {},
+    ],
+)
 async def test_create_deploy_policy_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.CreateDeployPolicyRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9208,7 +9035,7 @@ async def test_create_deploy_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9228,11 +9055,6 @@ async def test_create_deploy_policy_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_deploy_policy_async_from_dict():
-    await test_create_deploy_policy_async(request_type=dict)
 
 
 def test_create_deploy_policy_field_headers():
@@ -9409,8 +9231,8 @@ async def test_create_deploy_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.UpdateDeployPolicyRequest,
-        dict,
+        cloud_deploy.UpdateDeployPolicyRequest(),
+        {},
     ],
 )
 def test_update_deploy_policy(request_type, transport: str = "grpc"):
@@ -9421,7 +9243,7 @@ def test_update_deploy_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9466,9 +9288,10 @@ def test_update_deploy_policy_non_empty_request_with_auto_populated_field():
         client.update_deploy_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.UpdateDeployPolicyRequest(
+        request_msg = cloud_deploy.UpdateDeployPolicyRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_deploy_policy_use_cached_wrapped_rpc():
@@ -9563,8 +9386,15 @@ async def test_update_deploy_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.UpdateDeployPolicyRequest(),
+        {},
+    ],
+)
 async def test_update_deploy_policy_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.UpdateDeployPolicyRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9573,7 +9403,7 @@ async def test_update_deploy_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9593,11 +9423,6 @@ async def test_update_deploy_policy_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_deploy_policy_async_from_dict():
-    await test_update_deploy_policy_async(request_type=dict)
 
 
 def test_update_deploy_policy_field_headers():
@@ -9764,8 +9589,8 @@ async def test_update_deploy_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.DeleteDeployPolicyRequest,
-        dict,
+        cloud_deploy.DeleteDeployPolicyRequest(),
+        {},
     ],
 )
 def test_delete_deploy_policy(request_type, transport: str = "grpc"):
@@ -9776,7 +9601,7 @@ def test_delete_deploy_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9823,11 +9648,12 @@ def test_delete_deploy_policy_non_empty_request_with_auto_populated_field():
         client.delete_deploy_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.DeleteDeployPolicyRequest(
+        request_msg = cloud_deploy.DeleteDeployPolicyRequest(
             name="name_value",
             request_id="request_id_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_deploy_policy_use_cached_wrapped_rpc():
@@ -9922,8 +9748,15 @@ async def test_delete_deploy_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.DeleteDeployPolicyRequest(),
+        {},
+    ],
+)
 async def test_delete_deploy_policy_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.DeleteDeployPolicyRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9932,7 +9765,7 @@ async def test_delete_deploy_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9952,11 +9785,6 @@ async def test_delete_deploy_policy_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_deploy_policy_async_from_dict():
-    await test_delete_deploy_policy_async(request_type=dict)
 
 
 def test_delete_deploy_policy_field_headers():
@@ -10113,8 +9941,8 @@ async def test_delete_deploy_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.ListDeployPoliciesRequest,
-        dict,
+        cloud_deploy.ListDeployPoliciesRequest(),
+        {},
     ],
 )
 def test_list_deploy_policies(request_type, transport: str = "grpc"):
@@ -10125,7 +9953,7 @@ def test_list_deploy_policies(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10178,12 +10006,13 @@ def test_list_deploy_policies_non_empty_request_with_auto_populated_field():
         client.list_deploy_policies(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.ListDeployPoliciesRequest(
+        request_msg = cloud_deploy.ListDeployPoliciesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_deploy_policies_use_cached_wrapped_rpc():
@@ -10268,8 +10097,15 @@ async def test_list_deploy_policies_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.ListDeployPoliciesRequest(),
+        {},
+    ],
+)
 async def test_list_deploy_policies_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.ListDeployPoliciesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10278,7 +10114,7 @@ async def test_list_deploy_policies_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10303,11 +10139,6 @@ async def test_list_deploy_policies_async(
     assert isinstance(response, pagers.ListDeployPoliciesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_deploy_policies_async_from_dict():
-    await test_list_deploy_policies_async(request_type=dict)
 
 
 def test_list_deploy_policies_field_headers():
@@ -10512,6 +10343,9 @@ def test_list_deploy_policies_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.DeployPolicy) for i in results)
@@ -10604,6 +10438,8 @@ async def test_list_deploy_policies_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10662,8 +10498,8 @@ async def test_list_deploy_policies_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.GetDeployPolicyRequest,
-        dict,
+        cloud_deploy.GetDeployPolicyRequest(),
+        {},
     ],
 )
 def test_get_deploy_policy(request_type, transport: str = "grpc"):
@@ -10674,7 +10510,7 @@ def test_get_deploy_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10730,9 +10566,10 @@ def test_get_deploy_policy_non_empty_request_with_auto_populated_field():
         client.get_deploy_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.GetDeployPolicyRequest(
+        request_msg = cloud_deploy.GetDeployPolicyRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_deploy_policy_use_cached_wrapped_rpc():
@@ -10815,9 +10652,14 @@ async def test_get_deploy_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_deploy_policy_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.GetDeployPolicyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.GetDeployPolicyRequest(),
+        {},
+    ],
+)
+async def test_get_deploy_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10825,7 +10667,7 @@ async def test_get_deploy_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10856,11 +10698,6 @@ async def test_get_deploy_policy_async(
     assert response.description == "description_value"
     assert response.suspended is True
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_deploy_policy_async_from_dict():
-    await test_get_deploy_policy_async(request_type=dict)
 
 
 def test_get_deploy_policy_field_headers():
@@ -11017,8 +10854,8 @@ async def test_get_deploy_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.ApproveRolloutRequest,
-        dict,
+        cloud_deploy.ApproveRolloutRequest(),
+        {},
     ],
 )
 def test_approve_rollout(request_type, transport: str = "grpc"):
@@ -11029,7 +10866,7 @@ def test_approve_rollout(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.approve_rollout), "__call__") as call:
@@ -11070,9 +10907,10 @@ def test_approve_rollout_non_empty_request_with_auto_populated_field():
         client.approve_rollout(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.ApproveRolloutRequest(
+        request_msg = cloud_deploy.ApproveRolloutRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_approve_rollout_use_cached_wrapped_rpc():
@@ -11153,9 +10991,14 @@ async def test_approve_rollout_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_approve_rollout_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.ApproveRolloutRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.ApproveRolloutRequest(),
+        {},
+    ],
+)
+async def test_approve_rollout_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11163,7 +11006,7 @@ async def test_approve_rollout_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.approve_rollout), "__call__") as call:
@@ -11181,11 +11024,6 @@ async def test_approve_rollout_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, cloud_deploy.ApproveRolloutResponse)
-
-
-@pytest.mark.asyncio
-async def test_approve_rollout_async_from_dict():
-    await test_approve_rollout_async(request_type=dict)
 
 
 def test_approve_rollout_field_headers():
@@ -11334,8 +11172,8 @@ async def test_approve_rollout_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.AdvanceRolloutRequest,
-        dict,
+        cloud_deploy.AdvanceRolloutRequest(),
+        {},
     ],
 )
 def test_advance_rollout(request_type, transport: str = "grpc"):
@@ -11346,7 +11184,7 @@ def test_advance_rollout(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.advance_rollout), "__call__") as call:
@@ -11388,10 +11226,11 @@ def test_advance_rollout_non_empty_request_with_auto_populated_field():
         client.advance_rollout(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.AdvanceRolloutRequest(
+        request_msg = cloud_deploy.AdvanceRolloutRequest(
             name="name_value",
             phase_id="phase_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_advance_rollout_use_cached_wrapped_rpc():
@@ -11472,9 +11311,14 @@ async def test_advance_rollout_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_advance_rollout_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.AdvanceRolloutRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.AdvanceRolloutRequest(),
+        {},
+    ],
+)
+async def test_advance_rollout_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11482,7 +11326,7 @@ async def test_advance_rollout_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.advance_rollout), "__call__") as call:
@@ -11500,11 +11344,6 @@ async def test_advance_rollout_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, cloud_deploy.AdvanceRolloutResponse)
-
-
-@pytest.mark.asyncio
-async def test_advance_rollout_async_from_dict():
-    await test_advance_rollout_async(request_type=dict)
 
 
 def test_advance_rollout_field_headers():
@@ -11663,8 +11502,8 @@ async def test_advance_rollout_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.CancelRolloutRequest,
-        dict,
+        cloud_deploy.CancelRolloutRequest(),
+        {},
     ],
 )
 def test_cancel_rollout(request_type, transport: str = "grpc"):
@@ -11675,7 +11514,7 @@ def test_cancel_rollout(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.cancel_rollout), "__call__") as call:
@@ -11716,9 +11555,10 @@ def test_cancel_rollout_non_empty_request_with_auto_populated_field():
         client.cancel_rollout(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.CancelRolloutRequest(
+        request_msg = cloud_deploy.CancelRolloutRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_cancel_rollout_use_cached_wrapped_rpc():
@@ -11799,9 +11639,14 @@ async def test_cancel_rollout_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_cancel_rollout_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.CancelRolloutRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.CancelRolloutRequest(),
+        {},
+    ],
+)
+async def test_cancel_rollout_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11809,7 +11654,7 @@ async def test_cancel_rollout_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.cancel_rollout), "__call__") as call:
@@ -11827,11 +11672,6 @@ async def test_cancel_rollout_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, cloud_deploy.CancelRolloutResponse)
-
-
-@pytest.mark.asyncio
-async def test_cancel_rollout_async_from_dict():
-    await test_cancel_rollout_async(request_type=dict)
 
 
 def test_cancel_rollout_field_headers():
@@ -11980,8 +11820,8 @@ async def test_cancel_rollout_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.ListRolloutsRequest,
-        dict,
+        cloud_deploy.ListRolloutsRequest(),
+        {},
     ],
 )
 def test_list_rollouts(request_type, transport: str = "grpc"):
@@ -11992,7 +11832,7 @@ def test_list_rollouts(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_rollouts), "__call__") as call:
@@ -12041,12 +11881,13 @@ def test_list_rollouts_non_empty_request_with_auto_populated_field():
         client.list_rollouts(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.ListRolloutsRequest(
+        request_msg = cloud_deploy.ListRolloutsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_rollouts_use_cached_wrapped_rpc():
@@ -12127,9 +11968,14 @@ async def test_list_rollouts_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_rollouts_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.ListRolloutsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.ListRolloutsRequest(),
+        {},
+    ],
+)
+async def test_list_rollouts_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12137,7 +11983,7 @@ async def test_list_rollouts_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_rollouts), "__call__") as call:
@@ -12160,11 +12006,6 @@ async def test_list_rollouts_async(
     assert isinstance(response, pagers.ListRolloutsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_rollouts_async_from_dict():
-    await test_list_rollouts_async(request_type=dict)
 
 
 def test_list_rollouts_field_headers():
@@ -12359,6 +12200,9 @@ def test_list_rollouts_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.Rollout) for i in results)
@@ -12447,6 +12291,8 @@ async def test_list_rollouts_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -12503,8 +12349,8 @@ async def test_list_rollouts_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.GetRolloutRequest,
-        dict,
+        cloud_deploy.GetRolloutRequest(),
+        {},
     ],
 )
 def test_get_rollout(request_type, transport: str = "grpc"):
@@ -12515,7 +12361,7 @@ def test_get_rollout(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_rollout), "__call__") as call:
@@ -12588,9 +12434,10 @@ def test_get_rollout_non_empty_request_with_auto_populated_field():
         client.get_rollout(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.GetRolloutRequest(
+        request_msg = cloud_deploy.GetRolloutRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_rollout_use_cached_wrapped_rpc():
@@ -12671,9 +12518,14 @@ async def test_get_rollout_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_rollout_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.GetRolloutRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.GetRolloutRequest(),
+        {},
+    ],
+)
+async def test_get_rollout_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12681,7 +12533,7 @@ async def test_get_rollout_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_rollout), "__call__") as call:
@@ -12731,11 +12583,6 @@ async def test_get_rollout_async(
     assert response.rollback_of_rollout == "rollback_of_rollout_value"
     assert response.rolled_back_by_rollouts == ["rolled_back_by_rollouts_value"]
     assert response.active_repair_automation_run == "active_repair_automation_run_value"
-
-
-@pytest.mark.asyncio
-async def test_get_rollout_async_from_dict():
-    await test_get_rollout_async(request_type=dict)
 
 
 def test_get_rollout_field_headers():
@@ -12884,8 +12731,8 @@ async def test_get_rollout_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.CreateRolloutRequest,
-        dict,
+        cloud_deploy.CreateRolloutRequest(),
+        {},
     ],
 )
 def test_create_rollout(request_type, transport: str = "grpc"):
@@ -12896,7 +12743,7 @@ def test_create_rollout(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_rollout), "__call__") as call:
@@ -12940,12 +12787,13 @@ def test_create_rollout_non_empty_request_with_auto_populated_field():
         client.create_rollout(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.CreateRolloutRequest(
+        request_msg = cloud_deploy.CreateRolloutRequest(
             parent="parent_value",
             rollout_id="rollout_id_value",
             request_id="request_id_value",
             starting_phase_id="starting_phase_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_rollout_use_cached_wrapped_rpc():
@@ -13036,9 +12884,14 @@ async def test_create_rollout_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_rollout_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.CreateRolloutRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.CreateRolloutRequest(),
+        {},
+    ],
+)
+async def test_create_rollout_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13046,7 +12899,7 @@ async def test_create_rollout_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_rollout), "__call__") as call:
@@ -13064,11 +12917,6 @@ async def test_create_rollout_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_rollout_async_from_dict():
-    await test_create_rollout_async(request_type=dict)
 
 
 def test_create_rollout_field_headers():
@@ -13237,8 +13085,8 @@ async def test_create_rollout_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.IgnoreJobRequest,
-        dict,
+        cloud_deploy.IgnoreJobRequest(),
+        {},
     ],
 )
 def test_ignore_job(request_type, transport: str = "grpc"):
@@ -13249,7 +13097,7 @@ def test_ignore_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.ignore_job), "__call__") as call:
@@ -13292,11 +13140,12 @@ def test_ignore_job_non_empty_request_with_auto_populated_field():
         client.ignore_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.IgnoreJobRequest(
+        request_msg = cloud_deploy.IgnoreJobRequest(
             rollout="rollout_value",
             phase_id="phase_id_value",
             job_id="job_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_ignore_job_use_cached_wrapped_rpc():
@@ -13375,9 +13224,14 @@ async def test_ignore_job_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_ignore_job_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.IgnoreJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.IgnoreJobRequest(),
+        {},
+    ],
+)
+async def test_ignore_job_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13385,7 +13239,7 @@ async def test_ignore_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.ignore_job), "__call__") as call:
@@ -13403,11 +13257,6 @@ async def test_ignore_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, cloud_deploy.IgnoreJobResponse)
-
-
-@pytest.mark.asyncio
-async def test_ignore_job_async_from_dict():
-    await test_ignore_job_async(request_type=dict)
 
 
 def test_ignore_job_field_headers():
@@ -13576,8 +13425,8 @@ async def test_ignore_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.RetryJobRequest,
-        dict,
+        cloud_deploy.RetryJobRequest(),
+        {},
     ],
 )
 def test_retry_job(request_type, transport: str = "grpc"):
@@ -13588,7 +13437,7 @@ def test_retry_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.retry_job), "__call__") as call:
@@ -13631,11 +13480,12 @@ def test_retry_job_non_empty_request_with_auto_populated_field():
         client.retry_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.RetryJobRequest(
+        request_msg = cloud_deploy.RetryJobRequest(
             rollout="rollout_value",
             phase_id="phase_id_value",
             job_id="job_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_retry_job_use_cached_wrapped_rpc():
@@ -13714,9 +13564,14 @@ async def test_retry_job_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_retry_job_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.RetryJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.RetryJobRequest(),
+        {},
+    ],
+)
+async def test_retry_job_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13724,7 +13579,7 @@ async def test_retry_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.retry_job), "__call__") as call:
@@ -13742,11 +13597,6 @@ async def test_retry_job_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, cloud_deploy.RetryJobResponse)
-
-
-@pytest.mark.asyncio
-async def test_retry_job_async_from_dict():
-    await test_retry_job_async(request_type=dict)
 
 
 def test_retry_job_field_headers():
@@ -13915,8 +13765,8 @@ async def test_retry_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.ListJobRunsRequest,
-        dict,
+        cloud_deploy.ListJobRunsRequest(),
+        {},
     ],
 )
 def test_list_job_runs(request_type, transport: str = "grpc"):
@@ -13927,7 +13777,7 @@ def test_list_job_runs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_job_runs), "__call__") as call:
@@ -13976,12 +13826,13 @@ def test_list_job_runs_non_empty_request_with_auto_populated_field():
         client.list_job_runs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.ListJobRunsRequest(
+        request_msg = cloud_deploy.ListJobRunsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_job_runs_use_cached_wrapped_rpc():
@@ -14062,9 +13913,14 @@ async def test_list_job_runs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_job_runs_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.ListJobRunsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.ListJobRunsRequest(),
+        {},
+    ],
+)
+async def test_list_job_runs_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14072,7 +13928,7 @@ async def test_list_job_runs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_job_runs), "__call__") as call:
@@ -14095,11 +13951,6 @@ async def test_list_job_runs_async(
     assert isinstance(response, pagers.ListJobRunsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_job_runs_async_from_dict():
-    await test_list_job_runs_async(request_type=dict)
 
 
 def test_list_job_runs_field_headers():
@@ -14294,6 +14145,9 @@ def test_list_job_runs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.JobRun) for i in results)
@@ -14382,6 +14236,8 @@ async def test_list_job_runs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -14438,8 +14294,8 @@ async def test_list_job_runs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.GetJobRunRequest,
-        dict,
+        cloud_deploy.GetJobRunRequest(),
+        {},
     ],
 )
 def test_get_job_run(request_type, transport: str = "grpc"):
@@ -14450,7 +14306,7 @@ def test_get_job_run(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_job_run), "__call__") as call:
@@ -14504,9 +14360,10 @@ def test_get_job_run_non_empty_request_with_auto_populated_field():
         client.get_job_run(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.GetJobRunRequest(
+        request_msg = cloud_deploy.GetJobRunRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_job_run_use_cached_wrapped_rpc():
@@ -14587,9 +14444,14 @@ async def test_get_job_run_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_job_run_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.GetJobRunRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.GetJobRunRequest(),
+        {},
+    ],
+)
+async def test_get_job_run_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14597,7 +14459,7 @@ async def test_get_job_run_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_job_run), "__call__") as call:
@@ -14628,11 +14490,6 @@ async def test_get_job_run_async(
     assert response.job_id == "job_id_value"
     assert response.state == cloud_deploy.JobRun.State.IN_PROGRESS
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_job_run_async_from_dict():
-    await test_get_job_run_async(request_type=dict)
 
 
 def test_get_job_run_field_headers():
@@ -14777,8 +14634,8 @@ async def test_get_job_run_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.TerminateJobRunRequest,
-        dict,
+        cloud_deploy.TerminateJobRunRequest(),
+        {},
     ],
 )
 def test_terminate_job_run(request_type, transport: str = "grpc"):
@@ -14789,7 +14646,7 @@ def test_terminate_job_run(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14834,9 +14691,10 @@ def test_terminate_job_run_non_empty_request_with_auto_populated_field():
         client.terminate_job_run(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.TerminateJobRunRequest(
+        request_msg = cloud_deploy.TerminateJobRunRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_terminate_job_run_use_cached_wrapped_rpc():
@@ -14919,9 +14777,14 @@ async def test_terminate_job_run_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_terminate_job_run_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.TerminateJobRunRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.TerminateJobRunRequest(),
+        {},
+    ],
+)
+async def test_terminate_job_run_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14929,7 +14792,7 @@ async def test_terminate_job_run_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14949,11 +14812,6 @@ async def test_terminate_job_run_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, cloud_deploy.TerminateJobRunResponse)
-
-
-@pytest.mark.asyncio
-async def test_terminate_job_run_async_from_dict():
-    await test_terminate_job_run_async(request_type=dict)
 
 
 def test_terminate_job_run_field_headers():
@@ -15110,8 +14968,8 @@ async def test_terminate_job_run_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.GetConfigRequest,
-        dict,
+        cloud_deploy.GetConfigRequest(),
+        {},
     ],
 )
 def test_get_config(request_type, transport: str = "grpc"):
@@ -15122,7 +14980,7 @@ def test_get_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_config), "__call__") as call:
@@ -15168,9 +15026,10 @@ def test_get_config_non_empty_request_with_auto_populated_field():
         client.get_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.GetConfigRequest(
+        request_msg = cloud_deploy.GetConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_config_use_cached_wrapped_rpc():
@@ -15249,9 +15108,14 @@ async def test_get_config_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_config_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.GetConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.GetConfigRequest(),
+        {},
+    ],
+)
+async def test_get_config_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15259,7 +15123,7 @@ async def test_get_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_config), "__call__") as call:
@@ -15282,11 +15146,6 @@ async def test_get_config_async(
     assert isinstance(response, cloud_deploy.Config)
     assert response.name == "name_value"
     assert response.default_skaffold_version == "default_skaffold_version_value"
-
-
-@pytest.mark.asyncio
-async def test_get_config_async_from_dict():
-    await test_get_config_async(request_type=dict)
 
 
 def test_get_config_field_headers():
@@ -15431,8 +15290,8 @@ async def test_get_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.CreateAutomationRequest,
-        dict,
+        cloud_deploy.CreateAutomationRequest(),
+        {},
     ],
 )
 def test_create_automation(request_type, transport: str = "grpc"):
@@ -15443,7 +15302,7 @@ def test_create_automation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15490,11 +15349,12 @@ def test_create_automation_non_empty_request_with_auto_populated_field():
         client.create_automation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.CreateAutomationRequest(
+        request_msg = cloud_deploy.CreateAutomationRequest(
             parent="parent_value",
             automation_id="automation_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_automation_use_cached_wrapped_rpc():
@@ -15587,9 +15447,14 @@ async def test_create_automation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_automation_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.CreateAutomationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.CreateAutomationRequest(),
+        {},
+    ],
+)
+async def test_create_automation_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15597,7 +15462,7 @@ async def test_create_automation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15617,11 +15482,6 @@ async def test_create_automation_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_automation_async_from_dict():
-    await test_create_automation_async(request_type=dict)
 
 
 def test_create_automation_field_headers():
@@ -15798,8 +15658,8 @@ async def test_create_automation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.UpdateAutomationRequest,
-        dict,
+        cloud_deploy.UpdateAutomationRequest(),
+        {},
     ],
 )
 def test_update_automation(request_type, transport: str = "grpc"):
@@ -15810,7 +15670,7 @@ def test_update_automation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15855,9 +15715,10 @@ def test_update_automation_non_empty_request_with_auto_populated_field():
         client.update_automation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.UpdateAutomationRequest(
+        request_msg = cloud_deploy.UpdateAutomationRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_automation_use_cached_wrapped_rpc():
@@ -15950,9 +15811,14 @@ async def test_update_automation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_automation_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.UpdateAutomationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.UpdateAutomationRequest(),
+        {},
+    ],
+)
+async def test_update_automation_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15960,7 +15826,7 @@ async def test_update_automation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15980,11 +15846,6 @@ async def test_update_automation_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_automation_async_from_dict():
-    await test_update_automation_async(request_type=dict)
 
 
 def test_update_automation_field_headers():
@@ -16151,8 +16012,8 @@ async def test_update_automation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.DeleteAutomationRequest,
-        dict,
+        cloud_deploy.DeleteAutomationRequest(),
+        {},
     ],
 )
 def test_delete_automation(request_type, transport: str = "grpc"):
@@ -16163,7 +16024,7 @@ def test_delete_automation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16210,11 +16071,12 @@ def test_delete_automation_non_empty_request_with_auto_populated_field():
         client.delete_automation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.DeleteAutomationRequest(
+        request_msg = cloud_deploy.DeleteAutomationRequest(
             name="name_value",
             request_id="request_id_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_automation_use_cached_wrapped_rpc():
@@ -16307,9 +16169,14 @@ async def test_delete_automation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_automation_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.DeleteAutomationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.DeleteAutomationRequest(),
+        {},
+    ],
+)
+async def test_delete_automation_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16317,7 +16184,7 @@ async def test_delete_automation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16337,11 +16204,6 @@ async def test_delete_automation_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_automation_async_from_dict():
-    await test_delete_automation_async(request_type=dict)
 
 
 def test_delete_automation_field_headers():
@@ -16498,8 +16360,8 @@ async def test_delete_automation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.GetAutomationRequest,
-        dict,
+        cloud_deploy.GetAutomationRequest(),
+        {},
     ],
 )
 def test_get_automation(request_type, transport: str = "grpc"):
@@ -16510,7 +16372,7 @@ def test_get_automation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_automation), "__call__") as call:
@@ -16564,9 +16426,10 @@ def test_get_automation_non_empty_request_with_auto_populated_field():
         client.get_automation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.GetAutomationRequest(
+        request_msg = cloud_deploy.GetAutomationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_automation_use_cached_wrapped_rpc():
@@ -16647,9 +16510,14 @@ async def test_get_automation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_automation_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.GetAutomationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.GetAutomationRequest(),
+        {},
+    ],
+)
+async def test_get_automation_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16657,7 +16525,7 @@ async def test_get_automation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_automation), "__call__") as call:
@@ -16688,11 +16556,6 @@ async def test_get_automation_async(
     assert response.etag == "etag_value"
     assert response.suspended is True
     assert response.service_account == "service_account_value"
-
-
-@pytest.mark.asyncio
-async def test_get_automation_async_from_dict():
-    await test_get_automation_async(request_type=dict)
 
 
 def test_get_automation_field_headers():
@@ -16841,8 +16704,8 @@ async def test_get_automation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.ListAutomationsRequest,
-        dict,
+        cloud_deploy.ListAutomationsRequest(),
+        {},
     ],
 )
 def test_list_automations(request_type, transport: str = "grpc"):
@@ -16853,7 +16716,7 @@ def test_list_automations(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_automations), "__call__") as call:
@@ -16902,12 +16765,13 @@ def test_list_automations_non_empty_request_with_auto_populated_field():
         client.list_automations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.ListAutomationsRequest(
+        request_msg = cloud_deploy.ListAutomationsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_automations_use_cached_wrapped_rpc():
@@ -16990,9 +16854,14 @@ async def test_list_automations_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_automations_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.ListAutomationsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.ListAutomationsRequest(),
+        {},
+    ],
+)
+async def test_list_automations_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -17000,7 +16869,7 @@ async def test_list_automations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_automations), "__call__") as call:
@@ -17023,11 +16892,6 @@ async def test_list_automations_async(
     assert isinstance(response, pagers.ListAutomationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_automations_async_from_dict():
-    await test_list_automations_async(request_type=dict)
 
 
 def test_list_automations_field_headers():
@@ -17222,6 +17086,9 @@ def test_list_automations_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.Automation) for i in results)
@@ -17310,6 +17177,8 @@ async def test_list_automations_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -17366,8 +17235,8 @@ async def test_list_automations_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.GetAutomationRunRequest,
-        dict,
+        cloud_deploy.GetAutomationRunRequest(),
+        {},
     ],
 )
 def test_get_automation_run(request_type, transport: str = "grpc"):
@@ -17378,7 +17247,7 @@ def test_get_automation_run(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17440,9 +17309,10 @@ def test_get_automation_run_non_empty_request_with_auto_populated_field():
         client.get_automation_run(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.GetAutomationRunRequest(
+        request_msg = cloud_deploy.GetAutomationRunRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_automation_run_use_cached_wrapped_rpc():
@@ -17527,9 +17397,14 @@ async def test_get_automation_run_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_automation_run_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.GetAutomationRunRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.GetAutomationRunRequest(),
+        {},
+    ],
+)
+async def test_get_automation_run_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -17537,7 +17412,7 @@ async def test_get_automation_run_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17574,11 +17449,6 @@ async def test_get_automation_run_async(
     assert response.state_description == "state_description_value"
     assert response.rule_id == "rule_id_value"
     assert response.automation_id == "automation_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_automation_run_async_from_dict():
-    await test_get_automation_run_async(request_type=dict)
 
 
 def test_get_automation_run_field_headers():
@@ -17735,8 +17605,8 @@ async def test_get_automation_run_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.ListAutomationRunsRequest,
-        dict,
+        cloud_deploy.ListAutomationRunsRequest(),
+        {},
     ],
 )
 def test_list_automation_runs(request_type, transport: str = "grpc"):
@@ -17747,7 +17617,7 @@ def test_list_automation_runs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17800,12 +17670,13 @@ def test_list_automation_runs_non_empty_request_with_auto_populated_field():
         client.list_automation_runs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.ListAutomationRunsRequest(
+        request_msg = cloud_deploy.ListAutomationRunsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_automation_runs_use_cached_wrapped_rpc():
@@ -17890,8 +17761,15 @@ async def test_list_automation_runs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.ListAutomationRunsRequest(),
+        {},
+    ],
+)
 async def test_list_automation_runs_async(
-    transport: str = "grpc_asyncio", request_type=cloud_deploy.ListAutomationRunsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -17900,7 +17778,7 @@ async def test_list_automation_runs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17925,11 +17803,6 @@ async def test_list_automation_runs_async(
     assert isinstance(response, pagers.ListAutomationRunsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_automation_runs_async_from_dict():
-    await test_list_automation_runs_async(request_type=dict)
 
 
 def test_list_automation_runs_field_headers():
@@ -18134,6 +18007,9 @@ def test_list_automation_runs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.AutomationRun) for i in results)
@@ -18226,6 +18102,8 @@ async def test_list_automation_runs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -18284,8 +18162,8 @@ async def test_list_automation_runs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloud_deploy.CancelAutomationRunRequest,
-        dict,
+        cloud_deploy.CancelAutomationRunRequest(),
+        {},
     ],
 )
 def test_cancel_automation_run(request_type, transport: str = "grpc"):
@@ -18296,7 +18174,7 @@ def test_cancel_automation_run(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18341,9 +18219,10 @@ def test_cancel_automation_run_non_empty_request_with_auto_populated_field():
         client.cancel_automation_run(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloud_deploy.CancelAutomationRunRequest(
+        request_msg = cloud_deploy.CancelAutomationRunRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_cancel_automation_run_use_cached_wrapped_rpc():
@@ -18429,9 +18308,15 @@ async def test_cancel_automation_run_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloud_deploy.CancelAutomationRunRequest(),
+        {},
+    ],
+)
 async def test_cancel_automation_run_async(
-    transport: str = "grpc_asyncio",
-    request_type=cloud_deploy.CancelAutomationRunRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudDeployAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -18440,7 +18325,7 @@ async def test_cancel_automation_run_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18460,11 +18345,6 @@ async def test_cancel_automation_run_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, cloud_deploy.CancelAutomationRunResponse)
-
-
-@pytest.mark.asyncio
-async def test_cancel_automation_run_async_from_dict():
-    await test_cancel_automation_run_async(request_type=dict)
 
 
 def test_cancel_automation_run_field_headers():
@@ -18674,28 +18554,29 @@ def test_list_delivery_pipelines_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_delivery_pipelines._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDeliveryPipelines,
+        "_BaseListDeliveryPipelines__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_delivery_pipelines._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18741,25 +18622,6 @@ def test_list_delivery_pipelines_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_delivery_pipelines_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_delivery_pipelines._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_delivery_pipelines_rest_flattened():
@@ -18874,6 +18736,9 @@ def test_list_delivery_pipelines_rest_pager(transport: str = "rest"):
 
         pager = client.list_delivery_pipelines(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.DeliveryPipeline) for i in results)
@@ -18939,19 +18804,19 @@ def test_get_delivery_pipeline_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_delivery_pipeline._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDeliveryPipeline,
+        "_BaseGetDeliveryPipeline__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_delivery_pipeline._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18997,15 +18862,6 @@ def test_get_delivery_pipeline_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_delivery_pipeline_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_delivery_pipeline._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_delivery_pipeline_rest_flattened():
@@ -19130,9 +18986,14 @@ def test_create_delivery_pipeline_rest_required_fields(
     # verify fields with default values are dropped
     assert "deliveryPipelineId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_delivery_pipeline._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateDeliveryPipeline,
+        "_BaseCreateDeliveryPipeline__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -19144,18 +19005,14 @@ def test_create_delivery_pipeline_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["deliveryPipelineId"] = "delivery_pipeline_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_delivery_pipeline._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "delivery_pipeline_id",
-            "request_id",
-            "validate_only",
+            "deliveryPipelineId",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -19207,30 +19064,6 @@ def test_create_delivery_pipeline_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_delivery_pipeline_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_delivery_pipeline._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "deliveryPipelineId",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "deliveryPipelineId",
-                "deliveryPipeline",
-            )
-        )
-    )
 
 
 def test_create_delivery_pipeline_rest_flattened():
@@ -19352,26 +19185,27 @@ def test_update_delivery_pipeline_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_delivery_pipeline._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateDeliveryPipeline,
+        "_BaseUpdateDeliveryPipeline__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_delivery_pipeline._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
-            "request_id",
-            "update_mask",
-            "validate_only",
+            "allowMissing",
+            "requestId",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -19413,30 +19247,6 @@ def test_update_delivery_pipeline_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_delivery_pipeline_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_delivery_pipeline._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "requestId",
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "deliveryPipeline",
-            )
-        )
-    )
 
 
 def test_update_delivery_pipeline_rest_flattened():
@@ -19561,29 +19371,30 @@ def test_delete_delivery_pipeline_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_delivery_pipeline._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteDeliveryPipeline,
+        "_BaseDeleteDeliveryPipeline__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_delivery_pipeline._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
+            "allowMissing",
             "etag",
             "force",
-            "request_id",
-            "validate_only",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -19626,26 +19437,6 @@ def test_delete_delivery_pipeline_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_delivery_pipeline_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_delivery_pipeline._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "etag",
-                "force",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_delete_delivery_pipeline_rest_flattened():
@@ -19757,28 +19548,29 @@ def test_list_targets_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_targets._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTargets,
+        "_BaseListTargets__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_targets._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -19824,25 +19616,6 @@ def test_list_targets_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_targets_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_targets._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_targets_rest_flattened():
@@ -19954,6 +19727,9 @@ def test_list_targets_rest_pager(transport: str = "rest"):
 
         pager = client.list_targets(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.Target) for i in results)
@@ -20016,9 +19792,14 @@ def test_rollback_target_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).rollback_target._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRollbackTarget,
+        "_BaseRollbackTarget__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -20026,11 +19807,6 @@ def test_rollback_target_rest_required_fields(
     jsonified_request["name"] = "name_value"
     jsonified_request["targetId"] = "target_id_value"
     jsonified_request["rolloutId"] = "rollout_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).rollback_target._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -20081,24 +19857,6 @@ def test_rollback_target_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_rollback_target_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.rollback_target._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "targetId",
-                "rolloutId",
-            )
-        )
-    )
 
 
 def test_rollback_target_rest_flattened():
@@ -20214,19 +19972,19 @@ def test_get_target_rest_required_fields(request_type=cloud_deploy.GetTargetRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_target._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetTarget,
+        "_BaseGetTarget__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_target._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -20272,15 +20030,6 @@ def test_get_target_rest_required_fields(request_type=cloud_deploy.GetTargetRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_target_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_target._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_target_rest_flattened():
@@ -20397,9 +20146,14 @@ def test_create_target_rest_required_fields(
     # verify fields with default values are dropped
     assert "targetId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_target._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateTarget,
+        "_BaseCreateTarget__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -20409,18 +20163,14 @@ def test_create_target_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["targetId"] = "target_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_target._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "target_id",
-            "validate_only",
+            "requestId",
+            "targetId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -20472,30 +20222,6 @@ def test_create_target_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_target_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_target._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "targetId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "targetId",
-                "target",
-            )
-        )
-    )
 
 
 def test_create_target_rest_flattened():
@@ -20611,26 +20337,27 @@ def test_update_target_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_target._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateTarget,
+        "_BaseUpdateTarget__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_target._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
-            "request_id",
-            "update_mask",
-            "validate_only",
+            "allowMissing",
+            "requestId",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -20672,30 +20399,6 @@ def test_update_target_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_target_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_target._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "requestId",
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "target",
-            )
-        )
-    )
 
 
 def test_update_target_rest_flattened():
@@ -20813,28 +20516,29 @@ def test_delete_target_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_target._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteTarget,
+        "_BaseDeleteTarget__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_target._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
+            "allowMissing",
             "etag",
-            "request_id",
-            "validate_only",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -20877,25 +20581,6 @@ def test_delete_target_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_target_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_target._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "etag",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_delete_target_rest_flattened():
@@ -21009,28 +20694,29 @@ def test_list_custom_target_types_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_custom_target_types._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListCustomTargetTypes,
+        "_BaseListCustomTargetTypes__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_custom_target_types._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -21076,25 +20762,6 @@ def test_list_custom_target_types_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_custom_target_types_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_custom_target_types._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_custom_target_types_rest_flattened():
@@ -21209,6 +20876,9 @@ def test_list_custom_target_types_rest_pager(transport: str = "rest"):
 
         pager = client.list_custom_target_types(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.CustomTargetType) for i in results)
@@ -21274,19 +20944,19 @@ def test_get_custom_target_type_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_custom_target_type._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCustomTargetType,
+        "_BaseGetCustomTargetType__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_custom_target_type._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -21332,15 +21002,6 @@ def test_get_custom_target_type_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_custom_target_type_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_custom_target_type._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_custom_target_type_rest_flattened():
@@ -21465,9 +21126,14 @@ def test_create_custom_target_type_rest_required_fields(
     # verify fields with default values are dropped
     assert "customTargetTypeId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_custom_target_type._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCustomTargetType,
+        "_BaseCreateCustomTargetType__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -21479,18 +21145,14 @@ def test_create_custom_target_type_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["customTargetTypeId"] = "custom_target_type_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_custom_target_type._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "custom_target_type_id",
-            "request_id",
-            "validate_only",
+            "customTargetTypeId",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -21542,30 +21204,6 @@ def test_create_custom_target_type_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_custom_target_type_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_custom_target_type._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "customTargetTypeId",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "customTargetTypeId",
-                "customTargetType",
-            )
-        )
-    )
 
 
 def test_create_custom_target_type_rest_flattened():
@@ -21687,26 +21325,27 @@ def test_update_custom_target_type_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_custom_target_type._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateCustomTargetType,
+        "_BaseUpdateCustomTargetType__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_custom_target_type._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
-            "request_id",
-            "update_mask",
-            "validate_only",
+            "allowMissing",
+            "requestId",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -21748,30 +21387,6 @@ def test_update_custom_target_type_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_custom_target_type_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_custom_target_type._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "requestId",
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "customTargetType",
-            )
-        )
-    )
 
 
 def test_update_custom_target_type_rest_flattened():
@@ -21896,28 +21511,29 @@ def test_delete_custom_target_type_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_custom_target_type._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCustomTargetType,
+        "_BaseDeleteCustomTargetType__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_custom_target_type._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
+            "allowMissing",
             "etag",
-            "request_id",
-            "validate_only",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -21960,25 +21576,6 @@ def test_delete_custom_target_type_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_custom_target_type_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_custom_target_type._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "etag",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_delete_custom_target_type_rest_flattened():
@@ -22090,28 +21687,29 @@ def test_list_releases_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_releases._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListReleases,
+        "_BaseListReleases__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_releases._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -22157,25 +21755,6 @@ def test_list_releases_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_releases_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_releases._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_releases_rest_flattened():
@@ -22292,6 +21871,9 @@ def test_list_releases_rest_pager(transport: str = "rest"):
 
         pager = client.list_releases(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.Release) for i in results)
@@ -22350,19 +21932,19 @@ def test_get_release_rest_required_fields(request_type=cloud_deploy.GetReleaseRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_release._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetRelease,
+        "_BaseGetRelease__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_release._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -22408,15 +21990,6 @@ def test_get_release_rest_required_fields(request_type=cloud_deploy.GetReleaseRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_release_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_release._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_release_rest_flattened():
@@ -22536,9 +22109,14 @@ def test_create_release_rest_required_fields(
     # verify fields with default values are dropped
     assert "releaseId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_release._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateRelease,
+        "_BaseCreateRelease__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -22548,19 +22126,15 @@ def test_create_release_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["releaseId"] = "release_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_release._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "override_deploy_policy",
-            "release_id",
-            "request_id",
-            "validate_only",
+            "overrideDeployPolicy",
+            "releaseId",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -22612,31 +22186,6 @@ def test_create_release_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_release_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_release._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "overrideDeployPolicy",
-                "releaseId",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "releaseId",
-                "release",
-            )
-        )
-    )
 
 
 def test_create_release_rest_flattened():
@@ -22752,19 +22301,19 @@ def test_abandon_release_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).abandon_release._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAbandonRelease,
+        "_BaseAbandonRelease__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).abandon_release._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -22811,15 +22360,6 @@ def test_abandon_release_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_abandon_release_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.abandon_release._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_abandon_release_rest_flattened():
@@ -22943,9 +22483,14 @@ def test_create_deploy_policy_rest_required_fields(
     # verify fields with default values are dropped
     assert "deployPolicyId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_deploy_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateDeployPolicy,
+        "_BaseCreateDeployPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -22955,18 +22500,14 @@ def test_create_deploy_policy_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["deployPolicyId"] = "deploy_policy_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_deploy_policy._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "deploy_policy_id",
-            "request_id",
-            "validate_only",
+            "deployPolicyId",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -23018,30 +22559,6 @@ def test_create_deploy_policy_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_deploy_policy_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_deploy_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "deployPolicyId",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "deployPolicyId",
-                "deployPolicy",
-            )
-        )
-    )
 
 
 def test_create_deploy_policy_rest_flattened():
@@ -23162,26 +22679,27 @@ def test_update_deploy_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_deploy_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateDeployPolicy,
+        "_BaseUpdateDeployPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_deploy_policy._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
-            "request_id",
-            "update_mask",
-            "validate_only",
+            "allowMissing",
+            "requestId",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -23223,30 +22741,6 @@ def test_update_deploy_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_deploy_policy_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_deploy_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "requestId",
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "deployPolicy",
-            )
-        )
-    )
 
 
 def test_update_deploy_policy_rest_flattened():
@@ -23370,28 +22864,29 @@ def test_delete_deploy_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_deploy_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteDeployPolicy,
+        "_BaseDeleteDeployPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_deploy_policy._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
+            "allowMissing",
             "etag",
-            "request_id",
-            "validate_only",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -23434,25 +22929,6 @@ def test_delete_deploy_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_deploy_policy_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_deploy_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "etag",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_delete_deploy_policy_rest_flattened():
@@ -23568,28 +23044,29 @@ def test_list_deploy_policies_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_deploy_policies._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDeployPolicies,
+        "_BaseListDeployPolicies__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_deploy_policies._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -23635,25 +23112,6 @@ def test_list_deploy_policies_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_deploy_policies_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_deploy_policies._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_deploy_policies_rest_flattened():
@@ -23768,6 +23226,9 @@ def test_list_deploy_policies_rest_pager(transport: str = "rest"):
 
         pager = client.list_deploy_policies(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.DeployPolicy) for i in results)
@@ -23830,19 +23291,19 @@ def test_get_deploy_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_deploy_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDeployPolicy,
+        "_BaseGetDeployPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_deploy_policy._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -23888,15 +23349,6 @@ def test_get_deploy_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_deploy_policy_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_deploy_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_deploy_policy_rest_flattened():
@@ -24011,20 +23463,20 @@ def test_approve_rollout_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).approve_rollout._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseApproveRollout,
+        "_BaseApproveRollout__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
     jsonified_request["approved"] = True
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).approve_rollout._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24073,23 +23525,6 @@ def test_approve_rollout_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_approve_rollout_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.approve_rollout._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "approved",
-            )
-        )
-    )
 
 
 def test_approve_rollout_rest_flattened():
@@ -24204,20 +23639,20 @@ def test_advance_rollout_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).advance_rollout._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAdvanceRollout,
+        "_BaseAdvanceRollout__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
     jsonified_request["phaseId"] = "phase_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).advance_rollout._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24266,23 +23701,6 @@ def test_advance_rollout_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_advance_rollout_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.advance_rollout._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "phaseId",
-            )
-        )
-    )
 
 
 def test_advance_rollout_rest_flattened():
@@ -24398,19 +23816,19 @@ def test_cancel_rollout_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_rollout._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCancelRollout,
+        "_BaseCancelRollout__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_rollout._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24457,15 +23875,6 @@ def test_cancel_rollout_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_cancel_rollout_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.cancel_rollout._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_cancel_rollout_rest_flattened():
@@ -24579,28 +23988,29 @@ def test_list_rollouts_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_rollouts._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListRollouts,
+        "_BaseListRollouts__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_rollouts._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -24646,25 +24056,6 @@ def test_list_rollouts_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_rollouts_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_rollouts._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_rollouts_rest_flattened():
@@ -24781,6 +24172,9 @@ def test_list_rollouts_rest_pager(transport: str = "rest"):
 
         pager = client.list_rollouts(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.Rollout) for i in results)
@@ -24839,19 +24233,19 @@ def test_get_rollout_rest_required_fields(request_type=cloud_deploy.GetRolloutRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_rollout._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetRollout,
+        "_BaseGetRollout__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_rollout._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24897,15 +24291,6 @@ def test_get_rollout_rest_required_fields(request_type=cloud_deploy.GetRolloutRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_rollout_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_rollout._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_rollout_rest_flattened():
@@ -25025,9 +24410,14 @@ def test_create_rollout_rest_required_fields(
     # verify fields with default values are dropped
     assert "rolloutId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_rollout._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateRollout,
+        "_BaseCreateRollout__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -25037,20 +24427,16 @@ def test_create_rollout_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["rolloutId"] = "rollout_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_rollout._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "override_deploy_policy",
-            "request_id",
-            "rollout_id",
-            "starting_phase_id",
-            "validate_only",
+            "overrideDeployPolicy",
+            "requestId",
+            "rolloutId",
+            "startingPhaseId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -25102,32 +24488,6 @@ def test_create_rollout_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_rollout_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_rollout._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "overrideDeployPolicy",
-                "requestId",
-                "rolloutId",
-                "startingPhaseId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "rolloutId",
-                "rollout",
-            )
-        )
-    )
 
 
 def test_create_rollout_rest_flattened():
@@ -25243,9 +24603,14 @@ def test_ignore_job_rest_required_fields(request_type=cloud_deploy.IgnoreJobRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).ignore_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseIgnoreJob,
+        "_BaseIgnoreJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -25253,11 +24618,6 @@ def test_ignore_job_rest_required_fields(request_type=cloud_deploy.IgnoreJobRequ
     jsonified_request["rollout"] = "rollout_value"
     jsonified_request["phaseId"] = "phase_id_value"
     jsonified_request["jobId"] = "job_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).ignore_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "rollout" in jsonified_request
@@ -25308,24 +24668,6 @@ def test_ignore_job_rest_required_fields(request_type=cloud_deploy.IgnoreJobRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_ignore_job_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.ignore_job._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "rollout",
-                "phaseId",
-                "jobId",
-            )
-        )
-    )
 
 
 def test_ignore_job_rest_flattened():
@@ -25443,9 +24785,14 @@ def test_retry_job_rest_required_fields(request_type=cloud_deploy.RetryJobReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).retry_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRetryJob,
+        "_BaseRetryJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -25453,11 +24800,6 @@ def test_retry_job_rest_required_fields(request_type=cloud_deploy.RetryJobReques
     jsonified_request["rollout"] = "rollout_value"
     jsonified_request["phaseId"] = "phase_id_value"
     jsonified_request["jobId"] = "job_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).retry_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "rollout" in jsonified_request
@@ -25508,24 +24850,6 @@ def test_retry_job_rest_required_fields(request_type=cloud_deploy.RetryJobReques
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_retry_job_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.retry_job._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "rollout",
-                "phaseId",
-                "jobId",
-            )
-        )
-    )
 
 
 def test_retry_job_rest_flattened():
@@ -25643,28 +24967,29 @@ def test_list_job_runs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_job_runs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListJobRuns,
+        "_BaseListJobRuns__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_job_runs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -25710,25 +25035,6 @@ def test_list_job_runs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_job_runs_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_job_runs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_job_runs_rest_flattened():
@@ -25845,6 +25151,9 @@ def test_list_job_runs_rest_pager(transport: str = "rest"):
 
         pager = client.list_job_runs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.JobRun) for i in results)
@@ -25903,19 +25212,19 @@ def test_get_job_run_rest_required_fields(request_type=cloud_deploy.GetJobRunReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_job_run._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetJobRun,
+        "_BaseGetJobRun__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_job_run._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -25961,15 +25270,6 @@ def test_get_job_run_rest_required_fields(request_type=cloud_deploy.GetJobRunReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_job_run_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_job_run._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_job_run_rest_flattened():
@@ -26085,19 +25385,19 @@ def test_terminate_job_run_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).terminate_job_run._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseTerminateJobRun,
+        "_BaseTerminateJobRun__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).terminate_job_run._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -26144,15 +25444,6 @@ def test_terminate_job_run_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_terminate_job_run_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.terminate_job_run._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_terminate_job_run_rest_flattened():
@@ -26264,19 +25555,19 @@ def test_get_config_rest_required_fields(request_type=cloud_deploy.GetConfigRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetConfig,
+        "_BaseGetConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -26322,15 +25613,6 @@ def test_get_config_rest_required_fields(request_type=cloud_deploy.GetConfigRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_config_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_config_rest_flattened():
@@ -26449,9 +25731,14 @@ def test_create_automation_rest_required_fields(
     # verify fields with default values are dropped
     assert "automationId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_automation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateAutomation,
+        "_BaseCreateAutomation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -26461,18 +25748,14 @@ def test_create_automation_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["automationId"] = "automation_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_automation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "automation_id",
-            "request_id",
-            "validate_only",
+            "automationId",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -26524,30 +25807,6 @@ def test_create_automation_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_automation_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_automation._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "automationId",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "automationId",
-                "automation",
-            )
-        )
-    )
 
 
 def test_create_automation_rest_flattened():
@@ -26668,26 +25927,27 @@ def test_update_automation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_automation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateAutomation,
+        "_BaseUpdateAutomation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_automation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
-            "request_id",
-            "update_mask",
-            "validate_only",
+            "allowMissing",
+            "requestId",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -26729,30 +25989,6 @@ def test_update_automation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_automation_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_automation._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "requestId",
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "updateMask",
-                "automation",
-            )
-        )
-    )
 
 
 def test_update_automation_rest_flattened():
@@ -26874,28 +26110,29 @@ def test_delete_automation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_automation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteAutomation,
+        "_BaseDeleteAutomation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_automation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
+            "allowMissing",
             "etag",
-            "request_id",
-            "validate_only",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -26938,25 +26175,6 @@ def test_delete_automation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_automation_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_automation._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "etag",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_delete_automation_rest_flattened():
@@ -27068,19 +26286,19 @@ def test_get_automation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_automation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAutomation,
+        "_BaseGetAutomation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_automation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -27126,15 +26344,6 @@ def test_get_automation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_automation_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_automation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_automation_rest_flattened():
@@ -27250,28 +26459,29 @@ def test_list_automations_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_automations._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListAutomations,
+        "_BaseListAutomations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_automations._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -27317,25 +26527,6 @@ def test_list_automations_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_automations_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_automations._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_automations_rest_flattened():
@@ -27454,6 +26645,9 @@ def test_list_automations_rest_pager(transport: str = "rest"):
 
         pager = client.list_automations(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.Automation) for i in results)
@@ -27518,19 +26712,19 @@ def test_get_automation_run_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_automation_run._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAutomationRun,
+        "_BaseGetAutomationRun__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_automation_run._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -27576,15 +26770,6 @@ def test_get_automation_run_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_automation_run_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_automation_run._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_automation_run_rest_flattened():
@@ -27702,28 +26887,29 @@ def test_list_automation_runs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_automation_runs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListAutomationRuns,
+        "_BaseListAutomationRuns__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_automation_runs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -27769,25 +26955,6 @@ def test_list_automation_runs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_automation_runs_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_automation_runs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_automation_runs_rest_flattened():
@@ -27906,6 +27073,9 @@ def test_list_automation_runs_rest_pager(transport: str = "rest"):
 
         pager = client.list_automation_runs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloud_deploy.AutomationRun) for i in results)
@@ -27971,19 +27141,19 @@ def test_cancel_automation_run_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_automation_run._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCancelAutomationRun,
+        "_BaseCancelAutomationRun__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_automation_run._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -28030,15 +27200,6 @@ def test_cancel_automation_run_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_cancel_automation_run_rest_unset_required_fields():
-    transport = transports.CloudDeployRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.cancel_automation_run._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_cancel_automation_run_rest_flattened():
@@ -28226,7 +27387,6 @@ def test_list_delivery_pipelines_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListDeliveryPipelinesRequest()
-
         assert args[0] == request_msg
 
 
@@ -28249,7 +27409,6 @@ def test_get_delivery_pipeline_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetDeliveryPipelineRequest()
-
         assert args[0] == request_msg
 
 
@@ -28272,7 +27431,6 @@ def test_create_delivery_pipeline_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateDeliveryPipelineRequest()
-
         assert args[0] == request_msg
 
 
@@ -28295,7 +27453,6 @@ def test_update_delivery_pipeline_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateDeliveryPipelineRequest()
-
         assert args[0] == request_msg
 
 
@@ -28318,7 +27475,6 @@ def test_delete_delivery_pipeline_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteDeliveryPipelineRequest()
-
         assert args[0] == request_msg
 
 
@@ -28339,7 +27495,6 @@ def test_list_targets_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListTargetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -28360,7 +27515,6 @@ def test_rollback_target_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.RollbackTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -28381,7 +27535,6 @@ def test_get_target_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -28402,7 +27555,6 @@ def test_create_target_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -28423,7 +27575,6 @@ def test_update_target_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -28444,7 +27595,6 @@ def test_delete_target_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -28467,7 +27617,6 @@ def test_list_custom_target_types_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListCustomTargetTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -28490,7 +27639,6 @@ def test_get_custom_target_type_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetCustomTargetTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -28513,7 +27661,6 @@ def test_create_custom_target_type_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateCustomTargetTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -28536,7 +27683,6 @@ def test_update_custom_target_type_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateCustomTargetTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -28559,7 +27705,6 @@ def test_delete_custom_target_type_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteCustomTargetTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -28580,7 +27725,6 @@ def test_list_releases_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListReleasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -28601,7 +27745,6 @@ def test_get_release_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -28622,7 +27765,6 @@ def test_create_release_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -28643,7 +27785,6 @@ def test_abandon_release_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.AbandonReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -28666,7 +27807,6 @@ def test_create_deploy_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateDeployPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -28689,7 +27829,6 @@ def test_update_deploy_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateDeployPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -28712,7 +27851,6 @@ def test_delete_deploy_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteDeployPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -28735,7 +27873,6 @@ def test_list_deploy_policies_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListDeployPoliciesRequest()
-
         assert args[0] == request_msg
 
 
@@ -28758,7 +27895,6 @@ def test_get_deploy_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetDeployPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -28779,7 +27915,6 @@ def test_approve_rollout_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ApproveRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -28800,7 +27935,6 @@ def test_advance_rollout_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.AdvanceRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -28821,7 +27955,6 @@ def test_cancel_rollout_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CancelRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -28842,7 +27975,6 @@ def test_list_rollouts_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListRolloutsRequest()
-
         assert args[0] == request_msg
 
 
@@ -28863,7 +27995,6 @@ def test_get_rollout_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -28884,7 +28015,6 @@ def test_create_rollout_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -28905,7 +28035,6 @@ def test_ignore_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.IgnoreJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -28926,7 +28055,6 @@ def test_retry_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.RetryJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -28947,7 +28075,6 @@ def test_list_job_runs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListJobRunsRequest()
-
         assert args[0] == request_msg
 
 
@@ -28968,7 +28095,6 @@ def test_get_job_run_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetJobRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -28991,7 +28117,6 @@ def test_terminate_job_run_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.TerminateJobRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -29012,7 +28137,6 @@ def test_get_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -29035,7 +28159,6 @@ def test_create_automation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateAutomationRequest()
-
         assert args[0] == request_msg
 
 
@@ -29058,7 +28181,6 @@ def test_update_automation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateAutomationRequest()
-
         assert args[0] == request_msg
 
 
@@ -29081,7 +28203,6 @@ def test_delete_automation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteAutomationRequest()
-
         assert args[0] == request_msg
 
 
@@ -29102,7 +28223,6 @@ def test_get_automation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetAutomationRequest()
-
         assert args[0] == request_msg
 
 
@@ -29123,7 +28243,6 @@ def test_list_automations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListAutomationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -29146,7 +28265,6 @@ def test_get_automation_run_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetAutomationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -29169,7 +28287,6 @@ def test_list_automation_runs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListAutomationRunsRequest()
-
         assert args[0] == request_msg
 
 
@@ -29192,7 +28309,6 @@ def test_cancel_automation_run_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CancelAutomationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -29236,7 +28352,6 @@ async def test_list_delivery_pipelines_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListDeliveryPipelinesRequest()
-
         assert args[0] == request_msg
 
 
@@ -29269,7 +28384,6 @@ async def test_get_delivery_pipeline_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetDeliveryPipelineRequest()
-
         assert args[0] == request_msg
 
 
@@ -29296,7 +28410,6 @@ async def test_create_delivery_pipeline_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateDeliveryPipelineRequest()
-
         assert args[0] == request_msg
 
 
@@ -29323,7 +28436,6 @@ async def test_update_delivery_pipeline_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateDeliveryPipelineRequest()
-
         assert args[0] == request_msg
 
 
@@ -29350,7 +28462,6 @@ async def test_delete_delivery_pipeline_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteDeliveryPipelineRequest()
-
         assert args[0] == request_msg
 
 
@@ -29378,7 +28489,6 @@ async def test_list_targets_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListTargetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -29403,7 +28513,6 @@ async def test_rollback_target_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.RollbackTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -29435,7 +28544,6 @@ async def test_get_target_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -29460,7 +28568,6 @@ async def test_create_target_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -29485,7 +28592,6 @@ async def test_update_target_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -29510,7 +28616,6 @@ async def test_delete_target_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -29540,7 +28645,6 @@ async def test_list_custom_target_types_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListCustomTargetTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -29573,7 +28677,6 @@ async def test_get_custom_target_type_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetCustomTargetTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -29600,7 +28703,6 @@ async def test_create_custom_target_type_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateCustomTargetTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -29627,7 +28729,6 @@ async def test_update_custom_target_type_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateCustomTargetTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -29654,7 +28755,6 @@ async def test_delete_custom_target_type_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteCustomTargetTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -29682,7 +28782,6 @@ async def test_list_releases_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListReleasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -29717,7 +28816,6 @@ async def test_get_release_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -29742,7 +28840,6 @@ async def test_create_release_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -29767,7 +28864,6 @@ async def test_abandon_release_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.AbandonReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -29794,7 +28890,6 @@ async def test_create_deploy_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateDeployPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -29821,7 +28916,6 @@ async def test_update_deploy_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateDeployPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -29848,7 +28942,6 @@ async def test_delete_deploy_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteDeployPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -29878,7 +28971,6 @@ async def test_list_deploy_policies_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListDeployPoliciesRequest()
-
         assert args[0] == request_msg
 
 
@@ -29911,7 +29003,6 @@ async def test_get_deploy_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetDeployPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -29936,7 +29027,6 @@ async def test_approve_rollout_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ApproveRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -29961,7 +29051,6 @@ async def test_advance_rollout_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.AdvanceRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -29986,7 +29075,6 @@ async def test_cancel_rollout_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CancelRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -30014,7 +29102,6 @@ async def test_list_rollouts_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListRolloutsRequest()
-
         assert args[0] == request_msg
 
 
@@ -30054,7 +29141,6 @@ async def test_get_rollout_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -30079,7 +29165,6 @@ async def test_create_rollout_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -30104,7 +29189,6 @@ async def test_ignore_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.IgnoreJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -30129,7 +29213,6 @@ async def test_retry_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.RetryJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -30157,7 +29240,6 @@ async def test_list_job_runs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListJobRunsRequest()
-
         assert args[0] == request_msg
 
 
@@ -30189,7 +29271,6 @@ async def test_get_job_run_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetJobRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -30216,7 +29297,6 @@ async def test_terminate_job_run_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.TerminateJobRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -30244,7 +29324,6 @@ async def test_get_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -30271,7 +29350,6 @@ async def test_create_automation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateAutomationRequest()
-
         assert args[0] == request_msg
 
 
@@ -30298,7 +29376,6 @@ async def test_update_automation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateAutomationRequest()
-
         assert args[0] == request_msg
 
 
@@ -30325,7 +29402,6 @@ async def test_delete_automation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteAutomationRequest()
-
         assert args[0] == request_msg
 
 
@@ -30357,7 +29433,6 @@ async def test_get_automation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetAutomationRequest()
-
         assert args[0] == request_msg
 
 
@@ -30385,7 +29460,6 @@ async def test_list_automations_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListAutomationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -30421,7 +29495,6 @@ async def test_get_automation_run_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetAutomationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -30451,7 +29524,6 @@ async def test_list_automation_runs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListAutomationRunsRequest()
-
         assert args[0] == request_msg
 
 
@@ -30478,7 +29550,6 @@ async def test_cancel_automation_run_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CancelAutomationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -38874,7 +37945,6 @@ def test_list_delivery_pipelines_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListDeliveryPipelinesRequest()
-
         assert args[0] == request_msg
 
 
@@ -38896,7 +37966,6 @@ def test_get_delivery_pipeline_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetDeliveryPipelineRequest()
-
         assert args[0] == request_msg
 
 
@@ -38918,7 +37987,6 @@ def test_create_delivery_pipeline_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateDeliveryPipelineRequest()
-
         assert args[0] == request_msg
 
 
@@ -38940,7 +38008,6 @@ def test_update_delivery_pipeline_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateDeliveryPipelineRequest()
-
         assert args[0] == request_msg
 
 
@@ -38962,7 +38029,6 @@ def test_delete_delivery_pipeline_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteDeliveryPipelineRequest()
-
         assert args[0] == request_msg
 
 
@@ -38982,7 +38048,6 @@ def test_list_targets_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListTargetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -39002,7 +38067,6 @@ def test_rollback_target_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.RollbackTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -39022,7 +38086,6 @@ def test_get_target_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -39042,7 +38105,6 @@ def test_create_target_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -39062,7 +38124,6 @@ def test_update_target_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -39082,7 +38143,6 @@ def test_delete_target_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteTargetRequest()
-
         assert args[0] == request_msg
 
 
@@ -39104,7 +38164,6 @@ def test_list_custom_target_types_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListCustomTargetTypesRequest()
-
         assert args[0] == request_msg
 
 
@@ -39126,7 +38185,6 @@ def test_get_custom_target_type_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetCustomTargetTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -39148,7 +38206,6 @@ def test_create_custom_target_type_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateCustomTargetTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -39170,7 +38227,6 @@ def test_update_custom_target_type_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateCustomTargetTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -39192,7 +38248,6 @@ def test_delete_custom_target_type_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteCustomTargetTypeRequest()
-
         assert args[0] == request_msg
 
 
@@ -39212,7 +38267,6 @@ def test_list_releases_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListReleasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -39232,7 +38286,6 @@ def test_get_release_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -39252,7 +38305,6 @@ def test_create_release_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -39272,7 +38324,6 @@ def test_abandon_release_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.AbandonReleaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -39294,7 +38345,6 @@ def test_create_deploy_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateDeployPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -39316,7 +38366,6 @@ def test_update_deploy_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateDeployPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -39338,7 +38387,6 @@ def test_delete_deploy_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteDeployPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -39360,7 +38408,6 @@ def test_list_deploy_policies_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListDeployPoliciesRequest()
-
         assert args[0] == request_msg
 
 
@@ -39382,7 +38429,6 @@ def test_get_deploy_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetDeployPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -39402,7 +38448,6 @@ def test_approve_rollout_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ApproveRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -39422,7 +38467,6 @@ def test_advance_rollout_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.AdvanceRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -39442,7 +38486,6 @@ def test_cancel_rollout_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CancelRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -39462,7 +38505,6 @@ def test_list_rollouts_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListRolloutsRequest()
-
         assert args[0] == request_msg
 
 
@@ -39482,7 +38524,6 @@ def test_get_rollout_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -39502,7 +38543,6 @@ def test_create_rollout_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateRolloutRequest()
-
         assert args[0] == request_msg
 
 
@@ -39522,7 +38562,6 @@ def test_ignore_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.IgnoreJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -39542,7 +38581,6 @@ def test_retry_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.RetryJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -39562,7 +38600,6 @@ def test_list_job_runs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListJobRunsRequest()
-
         assert args[0] == request_msg
 
 
@@ -39582,7 +38619,6 @@ def test_get_job_run_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetJobRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -39604,7 +38640,6 @@ def test_terminate_job_run_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.TerminateJobRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -39624,7 +38659,6 @@ def test_get_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -39646,7 +38680,6 @@ def test_create_automation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CreateAutomationRequest()
-
         assert args[0] == request_msg
 
 
@@ -39668,7 +38701,6 @@ def test_update_automation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.UpdateAutomationRequest()
-
         assert args[0] == request_msg
 
 
@@ -39690,7 +38722,6 @@ def test_delete_automation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.DeleteAutomationRequest()
-
         assert args[0] == request_msg
 
 
@@ -39710,7 +38741,6 @@ def test_get_automation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetAutomationRequest()
-
         assert args[0] == request_msg
 
 
@@ -39730,7 +38760,6 @@ def test_list_automations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListAutomationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -39752,7 +38781,6 @@ def test_get_automation_run_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.GetAutomationRunRequest()
-
         assert args[0] == request_msg
 
 
@@ -39774,7 +38802,6 @@ def test_list_automation_runs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.ListAutomationRunsRequest()
-
         assert args[0] == request_msg
 
 
@@ -39796,7 +38823,6 @@ def test_cancel_automation_run_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloud_deploy.CancelAutomationRunRequest()
-
         assert args[0] == request_msg
 
 

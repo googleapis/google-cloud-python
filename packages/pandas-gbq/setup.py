@@ -21,7 +21,6 @@ description = "Google BigQuery connector for pandas"
 # 'Development Status :: 5 - Production/Stable'
 release_status = "Development Status :: 4 - Beta"
 dependencies = [
-    "setuptools",
     "db-dtypes >=1.1.1,<2.0.0",
     "numpy >=1.26.4",
     "pandas >=1.5.3",
@@ -33,20 +32,20 @@ dependencies = [
     # Note: google-api-core and google-auth are also included via transitive
     # dependency on google-cloud-bigquery, but this library also uses them
     # directly.
-    "google-api-core >= 2.15.0, <3.0.0",
-    "google-auth >=2.14.1",
+    "google-api-core >= 2.34.0, <3.0.0",
+    "google-auth >=2.62.0",
     "google-auth-oauthlib >=0.7.0",
     # Please also update the minimum version in pandas_gbq/features.py to
     # allow pandas-gbq to detect invalid package versions at runtime.
-    "google-cloud-bigquery >=3.20.0,<4.0.0",
-    "packaging >=22.0.0",
+    "google-cloud-bigquery >=3.43.0,<4.0.0",
+    "packaging >=24.2.0",
 ]
 extras = {
     "bqstorage": [
-        "google-cloud-bigquery-storage >=2.16.2, <3.0.0",
+        "google-cloud-bigquery-storage >=2.40.0, <3.0.0",
     ],
     "tqdm": ["tqdm>=4.23.0"],
-    "geopandas": ["geopandas>=0.14.4", "Shapely>=1.8.5"],
+    "geopandas": ["geopandas>=1.0.0", "Shapely>=2.0.0"],
 }
 
 # Setup boilerplate below this line.
@@ -88,11 +87,11 @@ setuptools.setup(
         "License :: OSI Approved :: BSD License",
         "Programming Language :: Python",
         "Programming Language :: Python :: 3",
-        "Programming Language :: Python :: 3.10",
         "Programming Language :: Python :: 3.11",
         "Programming Language :: Python :: 3.12",
         "Programming Language :: Python :: 3.13",
         "Programming Language :: Python :: 3.14",
+        "Programming Language :: Python :: 3.15",
         "Operating System :: OS Independent",
         "Topic :: Internet",
         "Topic :: Scientific/Engineering",
@@ -101,7 +100,7 @@ setuptools.setup(
     packages=packages,
     install_requires=dependencies,
     extras_require=extras,
-    python_requires=">=3.10",
+    python_requires=">=3.11",
     include_package_data=True,
     zip_safe=False,
 )

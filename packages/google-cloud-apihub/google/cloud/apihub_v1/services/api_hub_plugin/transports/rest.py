@@ -30,6 +30,7 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.cloud.apihub_v1._compat import transcode_request
 from google.cloud.apihub_v1.types import plugin_service
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -55,8 +56,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class ApiHubPluginRestInterceptor:
@@ -175,6 +175,14 @@ class ApiHubPluginRestInterceptor:
                 return request, metadata
 
             def post_list_plugins(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_manage_plugin_instance_source_data(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_manage_plugin_instance_source_data(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -825,6 +833,58 @@ class ApiHubPluginRestInterceptor:
         """
         return response, metadata
 
+    def pre_manage_plugin_instance_source_data(
+        self,
+        request: plugin_service.ManagePluginInstanceSourceDataRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        plugin_service.ManagePluginInstanceSourceDataRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for manage_plugin_instance_source_data
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the ApiHubPlugin server.
+        """
+        return request, metadata
+
+    def post_manage_plugin_instance_source_data(
+        self, response: plugin_service.ManagePluginInstanceSourceDataResponse
+    ) -> plugin_service.ManagePluginInstanceSourceDataResponse:
+        """Post-rpc interceptor for manage_plugin_instance_source_data
+
+        DEPRECATED. Please use the `post_manage_plugin_instance_source_data_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the ApiHubPlugin server but before
+        it is returned to user code. This `post_manage_plugin_instance_source_data` interceptor runs
+        before the `post_manage_plugin_instance_source_data_with_metadata` interceptor.
+        """
+        return response
+
+    def post_manage_plugin_instance_source_data_with_metadata(
+        self,
+        response: plugin_service.ManagePluginInstanceSourceDataResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        plugin_service.ManagePluginInstanceSourceDataResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for manage_plugin_instance_source_data
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the ApiHubPlugin server but before it is returned to user code.
+
+        We recommend only using this `post_manage_plugin_instance_source_data_with_metadata`
+        interceptor in new development instead of the `post_manage_plugin_instance_source_data` interceptor.
+        When both interceptors are used, this `post_manage_plugin_instance_source_data_with_metadata` interceptor runs after the
+        `post_manage_plugin_instance_source_data` interceptor. The (possibly modified) response returned by
+        `post_manage_plugin_instance_source_data` will be passed to
+        `post_manage_plugin_instance_source_data_with_metadata`.
+        """
+        return response, metadata
+
     def pre_update_plugin_instance(
         self,
         request: plugin_service.UpdatePluginInstanceRequest,
@@ -1228,23 +1288,16 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             http_options = (
                 _BaseApiHubPluginRestTransport._BaseCreatePlugin._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_plugin(request, metadata)
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseCreatePlugin._get_transcoded_request(
-                http_options, request
-            )
-
-            body = (
-                _BaseApiHubPluginRestTransport._BaseCreatePlugin._get_request_body_json(
-                    transcoded_request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseApiHubPluginRestTransport._BaseCreatePlugin._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseCreatePlugin,
+                    "_BaseCreatePlugin__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1385,21 +1438,18 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             """
 
             http_options = _BaseApiHubPluginRestTransport._BaseCreatePluginInstance._get_http_options()
-
             request, metadata = self._interceptor.pre_create_plugin_instance(
                 request, metadata
             )
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseCreatePluginInstance._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseApiHubPluginRestTransport._BaseCreatePluginInstance._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseApiHubPluginRestTransport._BaseCreatePluginInstance._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseCreatePluginInstance,
+                    "_BaseCreatePluginInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1538,17 +1588,16 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             http_options = (
                 _BaseApiHubPluginRestTransport._BaseDeletePlugin._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_plugin(request, metadata)
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseDeletePlugin._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseApiHubPluginRestTransport._BaseDeletePlugin._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseDeletePlugin,
+                    "_BaseDeletePlugin__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1685,17 +1734,18 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             """
 
             http_options = _BaseApiHubPluginRestTransport._BaseDeletePluginInstance._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_plugin_instance(
                 request, metadata
             )
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseDeletePluginInstance._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseApiHubPluginRestTransport._BaseDeletePluginInstance._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseDeletePluginInstance,
+                    "_BaseDeletePluginInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1832,19 +1882,16 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             http_options = (
                 _BaseApiHubPluginRestTransport._BaseDisablePlugin._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_disable_plugin(request, metadata)
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseDisablePlugin._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseApiHubPluginRestTransport._BaseDisablePlugin._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseApiHubPluginRestTransport._BaseDisablePlugin._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseDisablePlugin,
+                    "_BaseDisablePlugin__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1987,21 +2034,18 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             """
 
             http_options = _BaseApiHubPluginRestTransport._BaseDisablePluginInstanceAction._get_http_options()
-
             request, metadata = self._interceptor.pre_disable_plugin_instance_action(
                 request, metadata
             )
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseDisablePluginInstanceAction._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseApiHubPluginRestTransport._BaseDisablePluginInstanceAction._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseApiHubPluginRestTransport._BaseDisablePluginInstanceAction._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseDisablePluginInstanceAction,
+                    "_BaseDisablePluginInstanceAction__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2143,23 +2187,16 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             http_options = (
                 _BaseApiHubPluginRestTransport._BaseEnablePlugin._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_enable_plugin(request, metadata)
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseEnablePlugin._get_transcoded_request(
-                http_options, request
-            )
-
-            body = (
-                _BaseApiHubPluginRestTransport._BaseEnablePlugin._get_request_body_json(
-                    transcoded_request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseApiHubPluginRestTransport._BaseEnablePlugin._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseEnablePlugin,
+                    "_BaseEnablePlugin__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2302,21 +2339,18 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             """
 
             http_options = _BaseApiHubPluginRestTransport._BaseEnablePluginInstanceAction._get_http_options()
-
             request, metadata = self._interceptor.pre_enable_plugin_instance_action(
                 request, metadata
             )
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseEnablePluginInstanceAction._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseApiHubPluginRestTransport._BaseEnablePluginInstanceAction._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseApiHubPluginRestTransport._BaseEnablePluginInstanceAction._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseEnablePluginInstanceAction,
+                    "_BaseEnablePluginInstanceAction__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2461,21 +2495,18 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             """
 
             http_options = _BaseApiHubPluginRestTransport._BaseExecutePluginInstanceAction._get_http_options()
-
             request, metadata = self._interceptor.pre_execute_plugin_instance_action(
                 request, metadata
             )
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseExecutePluginInstanceAction._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseApiHubPluginRestTransport._BaseExecutePluginInstanceAction._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseApiHubPluginRestTransport._BaseExecutePluginInstanceAction._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseExecutePluginInstanceAction,
+                    "_BaseExecutePluginInstanceAction__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2616,19 +2647,16 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             http_options = (
                 _BaseApiHubPluginRestTransport._BaseGetPlugin._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_plugin(request, metadata)
-            transcoded_request = (
-                _BaseApiHubPluginRestTransport._BaseGetPlugin._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseApiHubPluginRestTransport._BaseGetPlugin._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseGetPlugin,
+                    "_BaseGetPlugin__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2769,17 +2797,18 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             """
 
             http_options = _BaseApiHubPluginRestTransport._BaseGetPluginInstance._get_http_options()
-
             request, metadata = self._interceptor.pre_get_plugin_instance(
                 request, metadata
             )
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseGetPluginInstance._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseApiHubPluginRestTransport._BaseGetPluginInstance._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseGetPluginInstance,
+                    "_BaseGetPluginInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2918,17 +2947,18 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             """
 
             http_options = _BaseApiHubPluginRestTransport._BaseListPluginInstances._get_http_options()
-
             request, metadata = self._interceptor.pre_list_plugin_instances(
                 request, metadata
             )
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseListPluginInstances._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseApiHubPluginRestTransport._BaseListPluginInstances._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseListPluginInstances,
+                    "_BaseListPluginInstances__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3071,19 +3101,16 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             http_options = (
                 _BaseApiHubPluginRestTransport._BaseListPlugins._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_plugins(request, metadata)
-            transcoded_request = (
-                _BaseApiHubPluginRestTransport._BaseListPlugins._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseApiHubPluginRestTransport._BaseListPlugins._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseListPlugins,
+                    "_BaseListPlugins__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3164,6 +3191,170 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
                 )
             return resp
 
+    class _ManagePluginInstanceSourceData(
+        _BaseApiHubPluginRestTransport._BaseManagePluginInstanceSourceData,
+        ApiHubPluginRestStub,
+    ):
+        def __hash__(self):
+            return hash("ApiHubPluginRestTransport.ManagePluginInstanceSourceData")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: plugin_service.ManagePluginInstanceSourceDataRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> plugin_service.ManagePluginInstanceSourceDataResponse:
+            r"""Call the manage plugin instance
+            source data method over HTTP.
+
+                Args:
+                    request (~.plugin_service.ManagePluginInstanceSourceDataRequest):
+                        The request object. The
+                    [ManagePluginInstanceSourceData][google.cloud.apihub.v1.ApiHubPlugin.ManagePluginInstanceSourceData]
+                    method's request.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.plugin_service.ManagePluginInstanceSourceDataResponse:
+                        The
+                    [ManagePluginInstanceSourceData][google.cloud.apihub.v1.ApiHubPlugin.ManagePluginInstanceSourceData]
+                    method's response.
+
+            """
+
+            http_options = _BaseApiHubPluginRestTransport._BaseManagePluginInstanceSourceData._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_manage_plugin_instance_source_data(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseManagePluginInstanceSourceData,
+                    "_BaseManagePluginInstanceSourceData__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.apihub_v1.ApiHubPluginClient.ManagePluginInstanceSourceData",
+                    extra={
+                        "serviceName": "google.cloud.apihub.v1.ApiHubPlugin",
+                        "rpcName": "ManagePluginInstanceSourceData",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                ApiHubPluginRestTransport._ManagePluginInstanceSourceData._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    body,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = plugin_service.ManagePluginInstanceSourceDataResponse()
+            pb_resp = plugin_service.ManagePluginInstanceSourceDataResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_manage_plugin_instance_source_data(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_manage_plugin_instance_source_data_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        plugin_service.ManagePluginInstanceSourceDataResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.apihub_v1.ApiHubPluginClient.manage_plugin_instance_source_data",
+                    extra={
+                        "serviceName": "google.cloud.apihub.v1.ApiHubPlugin",
+                        "rpcName": "ManagePluginInstanceSourceData",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _UpdatePluginInstance(
         _BaseApiHubPluginRestTransport._BaseUpdatePluginInstance, ApiHubPluginRestStub
     ):
@@ -3227,21 +3418,18 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             """
 
             http_options = _BaseApiHubPluginRestTransport._BaseUpdatePluginInstance._get_http_options()
-
             request, metadata = self._interceptor.pre_update_plugin_instance(
                 request, metadata
             )
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseUpdatePluginInstance._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseApiHubPluginRestTransport._BaseUpdatePluginInstance._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseApiHubPluginRestTransport._BaseUpdatePluginInstance._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseUpdatePluginInstance,
+                    "_BaseUpdatePluginInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3449,6 +3637,19 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
         return self._ListPlugins(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def manage_plugin_instance_source_data(
+        self,
+    ) -> Callable[
+        [plugin_service.ManagePluginInstanceSourceDataRequest],
+        plugin_service.ManagePluginInstanceSourceDataResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ManagePluginInstanceSourceData(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
     def update_plugin_instance(
         self,
     ) -> Callable[
@@ -3518,19 +3719,16 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             http_options = (
                 _BaseApiHubPluginRestTransport._BaseGetLocation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_location(request, metadata)
-            transcoded_request = (
-                _BaseApiHubPluginRestTransport._BaseGetLocation._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseApiHubPluginRestTransport._BaseGetLocation._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseGetLocation,
+                    "_BaseGetLocation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3662,15 +3860,16 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             http_options = (
                 _BaseApiHubPluginRestTransport._BaseListLocations._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_locations(request, metadata)
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseListLocations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseApiHubPluginRestTransport._BaseListLocations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseListLocations,
+                    "_BaseListLocations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3800,21 +3999,18 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             http_options = (
                 _BaseApiHubPluginRestTransport._BaseCancelOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_cancel_operation(
                 request, metadata
             )
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseCancelOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseApiHubPluginRestTransport._BaseCancelOperation._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseApiHubPluginRestTransport._BaseCancelOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseCancelOperation,
+                    "_BaseCancelOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3919,17 +4115,18 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             http_options = (
                 _BaseApiHubPluginRestTransport._BaseDeleteOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_operation(
                 request, metadata
             )
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseDeleteOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseApiHubPluginRestTransport._BaseDeleteOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseDeleteOperation,
+                    "_BaseDeleteOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4036,17 +4233,16 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             http_options = (
                 _BaseApiHubPluginRestTransport._BaseGetOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_operation(request, metadata)
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseGetOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseApiHubPluginRestTransport._BaseGetOperation._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseGetOperation,
+                    "_BaseGetOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4178,15 +4374,16 @@ class ApiHubPluginRestTransport(_BaseApiHubPluginRestTransport):
             http_options = (
                 _BaseApiHubPluginRestTransport._BaseListOperations._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_operations(request, metadata)
-            transcoded_request = _BaseApiHubPluginRestTransport._BaseListOperations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseApiHubPluginRestTransport._BaseListOperations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseApiHubPluginRestTransport._BaseListOperations,
+                    "_BaseListOperations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(

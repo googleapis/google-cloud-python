@@ -34,8 +34,10 @@ from grpc.experimental import aio  # type: ignore
 
 from google.apps.chat_v1.types import (
     attachment,
+    availability,
     membership,
     message,
+    message_pin,
     reaction,
     section,
     space,
@@ -45,8 +47,10 @@ from google.apps.chat_v1.types import (
     space_setup,
     thread_read_state,
 )
+from google.apps.chat_v1.types import availability as gc_availability
 from google.apps.chat_v1.types import membership as gc_membership
 from google.apps.chat_v1.types import message as gc_message
+from google.apps.chat_v1.types import message_pin as gc_message_pin
 from google.apps.chat_v1.types import reaction as gc_reaction
 from google.apps.chat_v1.types import section as gc_section
 from google.apps.chat_v1.types import space as gc_space
@@ -54,6 +58,7 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 from .base import DEFAULT_CLIENT_INFO, ChatServiceTransport
 from .grpc import ChatServiceGrpcTransport
@@ -767,6 +772,62 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
         return self._stubs["delete_message"]
 
     @property
+    def search_messages(
+        self,
+    ) -> Callable[
+        [message.SearchMessagesRequest], Awaitable[message.SearchMessagesResponse]
+    ]:
+        r"""Return a callable for the search messages method over gRPC.
+
+        Searches for messages in Google Chat that the calling user has
+        access to. Returns a list of messages matching the search
+        criteria.
+
+        To search across all spaces the user has access to, set
+        ``parent`` to ``spaces/-``. Using any other value for ``parent``
+        results in an ``INVALID_ARGUMENT`` error. The returned messages
+        have their ``name`` field populated with the full resource name,
+        which includes the specific ``space`` in which the message
+        resides.
+
+        This API doesn't return all message types. The types of messages
+        listed below aren't included in the response. Use
+        [ListMessages][google.chat.v1.ChatService.ListMessages] to list
+        all messages.
+
+        - Private Messages that are visible to the authenticated user.
+        - Messages posted by Chat apps in spaces or group chats.
+        - Messages in a Chat app DM.
+        - Messages from blocked users.
+        - Messages in spaces that the caller has muted.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with one of the following `authorization
+        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.messages.readonly``
+        - ``https://www.googleapis.com/auth/chat.messages``
+
+        Returns:
+            Callable[[~.SearchMessagesRequest],
+                    Awaitable[~.SearchMessagesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "search_messages" not in self._stubs:
+            self._stubs["search_messages"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/SearchMessages",
+                request_serializer=message.SearchMessagesRequest.serialize,
+                response_deserializer=message.SearchMessagesResponse.deserialize,
+            )
+        return self._stubs["search_messages"]
+
+    @property
     def get_attachment(
         self,
     ) -> Callable[[attachment.GetAttachmentRequest], Awaitable[attachment.Attachment]]:
@@ -904,19 +965,32 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
     ) -> Callable[[space.SearchSpacesRequest], Awaitable[space.SearchSpacesResponse]]:
         r"""Return a callable for the search spaces method over gRPC.
 
-        Returns a list of spaces in a Google Workspace organization
-        based on an administrator's search. In the request, set
-        ``use_admin_access`` to ``true``. For an example, see `Search
-        for and manage
+        Returns a list of spaces in a Google Workspace organization. For
+        an example, see `Search for and manage
         spaces <https://developers.google.com/workspace/chat/search-manage-admin>`__.
 
-        Requires `user authentication with administrator
-        privileges <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user#admin-privileges>`__
-        and one of the following `authorization
-        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+        When ``use_admin_access`` is set to ``false``, the results are
+        limited to spaces where the calling user is a joined member. To
+        search with administrator privileges, set ``use_admin_access``
+        to ``true``.
 
-        - ``https://www.googleapis.com/auth/chat.admin.spaces.readonly``
-        - ``https://www.googleapis.com/auth/chat.admin.spaces``
+        Supports the following types of
+        `authentication <https://developers.google.com/workspace/chat/authenticate-authorize>`__:
+
+        - `User
+          authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+          with one of the following authorization scopes:
+
+          - ``https://www.googleapis.com/auth/chat.spaces.readonly``
+          - ``https://www.googleapis.com/auth/chat.spaces``
+
+        - `User authentication with administrator
+          privileges <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user#admin-privileges>`__
+          and one of the following `authorization
+          scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+          - ``https://www.googleapis.com/auth/chat.admin.spaces.readonly``
+          - ``https://www.googleapis.com/auth/chat.admin.spaces``
 
         Returns:
             Callable[[~.SearchSpacesRequest],
@@ -1738,6 +1812,118 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
         return self._stubs["delete_reaction"]
 
     @property
+    def list_message_pins(
+        self,
+    ) -> Callable[
+        [message_pin.ListMessagePinsRequest],
+        Awaitable[message_pin.ListMessagePinsResponse],
+    ]:
+        r"""Return a callable for the list message pins method over gRPC.
+
+        Lists message pins in a space. Users can pin important messages
+        in spaces for easy access. For more information, see `Pin or
+        unpin a conversation in Google
+        Chat <https://support.google.com/chat/answer/15622437>`__.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with one of the following `authorization
+        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.spaces.pins.readonly``
+        - ``https://www.googleapis.com/auth/chat.spaces.pins``
+        - ``https://www.googleapis.com/auth/chat.spaces.readonly``
+        - ``https://www.googleapis.com/auth/chat.spaces``
+
+        Returns:
+            Callable[[~.ListMessagePinsRequest],
+                    Awaitable[~.ListMessagePinsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_message_pins" not in self._stubs:
+            self._stubs["list_message_pins"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/ListMessagePins",
+                request_serializer=message_pin.ListMessagePinsRequest.serialize,
+                response_deserializer=message_pin.ListMessagePinsResponse.deserialize,
+            )
+        return self._stubs["list_message_pins"]
+
+    @property
+    def create_message_pin(
+        self,
+    ) -> Callable[
+        [gc_message_pin.CreateMessagePinRequest], Awaitable[gc_message_pin.MessagePin]
+    ]:
+        r"""Return a callable for the create message pin method over gRPC.
+
+        Creates a message pin.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with one of the following `authorization
+        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.spaces.pins``
+        - ``https://www.googleapis.com/auth/chat.spaces``
+
+        Returns:
+            Callable[[~.CreateMessagePinRequest],
+                    Awaitable[~.MessagePin]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_message_pin" not in self._stubs:
+            self._stubs["create_message_pin"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/CreateMessagePin",
+                request_serializer=gc_message_pin.CreateMessagePinRequest.serialize,
+                response_deserializer=gc_message_pin.MessagePin.deserialize,
+            )
+        return self._stubs["create_message_pin"]
+
+    @property
+    def delete_message_pin(
+        self,
+    ) -> Callable[[message_pin.DeleteMessagePinRequest], Awaitable[empty_pb2.Empty]]:
+        r"""Return a callable for the delete message pin method over gRPC.
+
+        Deletes a message pin.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with one of the following `authorization
+        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.spaces.pins``
+        - ``https://www.googleapis.com/auth/chat.spaces``
+
+        Returns:
+            Callable[[~.DeleteMessagePinRequest],
+                    Awaitable[~.Empty]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_message_pin" not in self._stubs:
+            self._stubs["delete_message_pin"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/DeleteMessagePin",
+                request_serializer=message_pin.DeleteMessagePinRequest.serialize,
+                response_deserializer=empty_pb2.Empty.FromString,
+            )
+        return self._stubs["delete_message_pin"]
+
+    @property
     def create_custom_emoji(
         self,
     ) -> Callable[[reaction.CreateCustomEmojiRequest], Awaitable[reaction.CustomEmoji]]:
@@ -1990,6 +2176,45 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
         return self._stubs["update_space_read_state"]
 
     @property
+    def update_thread_read_state(
+        self,
+    ) -> Callable[
+        [gc_thread_read_state.UpdateThreadReadStateRequest],
+        Awaitable[gc_thread_read_state.ThreadReadState],
+    ]:
+        r"""Return a callable for the update thread read state method over gRPC.
+
+        Updates a user's read state within a thread, used to identify
+        read and unread messages. For an example, see `Update a user's
+        thread read
+        state <https://developers.google.com/workspace/chat/update-thread-read-state>`__.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with the `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.readstate``
+
+        Returns:
+            Callable[[~.UpdateThreadReadStateRequest],
+                    Awaitable[~.ThreadReadState]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_thread_read_state" not in self._stubs:
+            self._stubs["update_thread_read_state"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/UpdateThreadReadState",
+                request_serializer=gc_thread_read_state.UpdateThreadReadStateRequest.serialize,
+                response_deserializer=gc_thread_read_state.ThreadReadState.deserialize,
+            )
+        return self._stubs["update_thread_read_state"]
+
+    @property
     def get_thread_read_state(
         self,
     ) -> Callable[
@@ -2028,6 +2253,210 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
                 response_deserializer=thread_read_state.ThreadReadState.deserialize,
             )
         return self._stubs["get_thread_read_state"]
+
+    @property
+    def get_availability(
+        self,
+    ) -> Callable[
+        [availability.GetAvailabilityRequest], Awaitable[availability.Availability]
+    ]:
+        r"""Return a callable for the get availability method over gRPC.
+
+        Returns availability information for a human user in Google
+        Chat. For example, this can be used to check if a user is online
+        or away, or to retrieve their custom status message.
+
+        This method only retrieves the authenticated user's
+        availability.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with one of the following `authorization
+        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.availability.readonly``
+        - ``https://www.googleapis.com/auth/chat.users.availability``
+
+        Returns:
+            Callable[[~.GetAvailabilityRequest],
+                    Awaitable[~.Availability]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_availability" not in self._stubs:
+            self._stubs["get_availability"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/GetAvailability",
+                request_serializer=availability.GetAvailabilityRequest.serialize,
+                response_deserializer=availability.Availability.deserialize,
+            )
+        return self._stubs["get_availability"]
+
+    @property
+    def mark_as_active(
+        self,
+    ) -> Callable[
+        [availability.MarkAsActiveRequest], Awaitable[availability.Availability]
+    ]:
+        r"""Return a callable for the mark as active method over gRPC.
+
+        Marks user as ``ACTIVE`` in Google Chat.
+
+        Sets the user's availability state to ``ACTIVE``. The ``ACTIVE``
+        state lasts until the specified expiration, at which point the
+        user's state becomes ``AWAY``. Note that if the user is actively
+        using Chat, the ``ACTIVE`` state duration may extend beyond the
+        provided expiration.
+
+        This method only updates the authenticated user's availability.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.availability``
+
+        Returns:
+            Callable[[~.MarkAsActiveRequest],
+                    Awaitable[~.Availability]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "mark_as_active" not in self._stubs:
+            self._stubs["mark_as_active"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/MarkAsActive",
+                request_serializer=availability.MarkAsActiveRequest.serialize,
+                response_deserializer=availability.Availability.deserialize,
+            )
+        return self._stubs["mark_as_active"]
+
+    @property
+    def mark_as_away(
+        self,
+    ) -> Callable[
+        [availability.MarkAsAwayRequest], Awaitable[availability.Availability]
+    ]:
+        r"""Return a callable for the mark as away method over gRPC.
+
+        Marks user as ``AWAY`` in Google Chat.
+
+        Sets the user's state to away and is not affected by the user's
+        activity.
+
+        This method only updates the authenticated user's availability.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.availability``
+
+        Returns:
+            Callable[[~.MarkAsAwayRequest],
+                    Awaitable[~.Availability]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "mark_as_away" not in self._stubs:
+            self._stubs["mark_as_away"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/MarkAsAway",
+                request_serializer=availability.MarkAsAwayRequest.serialize,
+                response_deserializer=availability.Availability.deserialize,
+            )
+        return self._stubs["mark_as_away"]
+
+    @property
+    def mark_as_do_not_disturb(
+        self,
+    ) -> Callable[
+        [availability.MarkAsDoNotDisturbRequest], Awaitable[availability.Availability]
+    ]:
+        r"""Return a callable for the mark as do not disturb method over gRPC.
+
+        Marks user as ``DO_NOT_DISTURB`` in Google Chat.
+
+        Sets a user's availability state to ``DO_NOT_DISTURB`` until a
+        specified expiration time. When in ``DO_NOT_DISTURB``, users
+        typically won't receive notifications.
+
+        This method only updates the authenticated user's availability.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.availability``
+
+        Returns:
+            Callable[[~.MarkAsDoNotDisturbRequest],
+                    Awaitable[~.Availability]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "mark_as_do_not_disturb" not in self._stubs:
+            self._stubs["mark_as_do_not_disturb"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/MarkAsDoNotDisturb",
+                request_serializer=availability.MarkAsDoNotDisturbRequest.serialize,
+                response_deserializer=availability.Availability.deserialize,
+            )
+        return self._stubs["mark_as_do_not_disturb"]
+
+    @property
+    def update_availability(
+        self,
+    ) -> Callable[
+        [gc_availability.UpdateAvailabilityRequest],
+        Awaitable[gc_availability.Availability],
+    ]:
+        r"""Return a callable for the update availability method over gRPC.
+
+        Updates availability information for a human user. Only the
+        ``custom_status`` field can be updated through this method.
+
+        This method only updates the authenticated user's availability.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with one of the following `authorization
+        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.availability``
+
+        Returns:
+            Callable[[~.UpdateAvailabilityRequest],
+                    Awaitable[~.Availability]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_availability" not in self._stubs:
+            self._stubs["update_availability"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/UpdateAvailability",
+                request_serializer=gc_availability.UpdateAvailabilityRequest.serialize,
+                response_deserializer=gc_availability.Availability.deserialize,
+            )
+        return self._stubs["update_availability"]
 
     @property
     def get_space_event(
@@ -2526,6 +2955,50 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
             )
         return self._stubs["move_section_item"]
 
+    @property
+    def replace_message_cards(
+        self,
+    ) -> Callable[
+        [message.ReplaceMessageCardsRequest],
+        Awaitable[message.ReplaceMessageCardsResponse],
+    ]:
+        r"""Return a callable for the replace message cards method over gRPC.
+
+        Replaces the cards included in a message.
+
+        A Chat app can only replace cards on a human-created message if
+        the message already contains cards, and the cards were created
+        by the app.
+
+        If the app replaces the cards with an empty list, the cards are
+        removed. After removing the cards, the app cannot add cards back
+        to the message.
+
+        Requires `app
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+        with the `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.bot``
+
+        Returns:
+            Callable[[~.ReplaceMessageCardsRequest],
+                    Awaitable[~.ReplaceMessageCardsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "replace_message_cards" not in self._stubs:
+            self._stubs["replace_message_cards"] = self._logged_channel.unary_unary(
+                "/google.chat.v1.ChatService/ReplaceMessageCards",
+                request_serializer=message.ReplaceMessageCardsRequest.serialize,
+                response_deserializer=message.ReplaceMessageCardsResponse.deserialize,
+            )
+        return self._stubs["replace_message_cards"]
+
     def _prep_wrapped_messages(self, client_info):
         """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
         self._wrapped_methods = {
@@ -2615,6 +3088,20 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
             ),
             self.delete_message: self._wrap_method(
                 self.delete_message,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.search_messages: self._wrap_method(
+                self.search_messages,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
                     maximum=10.0,
@@ -2879,6 +3366,21 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
                 default_timeout=30.0,
                 client_info=client_info,
             ),
+            self.list_message_pins: self._wrap_method(
+                self.list_message_pins,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.create_message_pin: self._wrap_method(
+                self.create_message_pin,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_message_pin: self._wrap_method(
+                self.delete_message_pin,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.create_custom_emoji: self._wrap_method(
                 self.create_custom_emoji,
                 default_retry=retries.AsyncRetry(
@@ -2963,8 +3465,92 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
                 default_timeout=30.0,
                 client_info=client_info,
             ),
+            self.update_thread_read_state: self._wrap_method(
+                self.update_thread_read_state,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
             self.get_thread_read_state: self._wrap_method(
                 self.get_thread_read_state,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.get_availability: self._wrap_method(
+                self.get_availability,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.mark_as_active: self._wrap_method(
+                self.mark_as_active,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.mark_as_away: self._wrap_method(
+                self.mark_as_away,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.mark_as_do_not_disturb: self._wrap_method(
+                self.mark_as_do_not_disturb,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.update_availability: self._wrap_method(
+                self.update_availability,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
                     maximum=10.0,
@@ -3119,6 +3705,20 @@ class ChatServiceGrpcAsyncIOTransport(ChatServiceTransport):
             ),
             self.move_section_item: self._wrap_method(
                 self.move_section_item,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=30.0,
+                ),
+                default_timeout=30.0,
+                client_info=client_info,
+            ),
+            self.replace_message_cards: self._wrap_method(
+                self.replace_message_cards,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
                     maximum=10.0,

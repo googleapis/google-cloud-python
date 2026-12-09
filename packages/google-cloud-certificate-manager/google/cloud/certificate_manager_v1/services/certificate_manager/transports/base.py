@@ -41,9 +41,7 @@ from google.cloud.certificate_manager_v1.types import trust_config as gcc_trust_
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class CertificateManagerTransport(abc.ABC):
@@ -474,6 +472,11 @@ class CertificateManagerTransport(abc.ABC):
                 default_timeout=60.0,
                 client_info=client_info,
             ),
+            self.update_certificate_issuance_config: gapic_v1.method.wrap_method(
+                self.update_certificate_issuance_config,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.delete_certificate_issuance_config: gapic_v1.method.wrap_method(
                 self.delete_certificate_issuance_config,
                 default_retry=retries.Retry(
@@ -793,6 +796,15 @@ class CertificateManagerTransport(abc.ABC):
         self,
     ) -> Callable[
         [gcc_certificate_issuance_config.CreateCertificateIssuanceConfigRequest],
+        Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_certificate_issuance_config(
+        self,
+    ) -> Callable[
+        [gcc_certificate_issuance_config.UpdateCertificateIssuanceConfigRequest],
         Union[operations_pb2.Operation, Awaitable[operations_pb2.Operation]],
     ]:
         raise NotImplementedError()

@@ -4,6 +4,246 @@
 
 [1]: https://pypi.org/project/google-auth/#history
 
+## [2.63.4](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.63.3...google-auth-v2.63.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* **auth:** derive AIP-4111 JWT audience from URL for unscoped service_account credentials ([#19280](https://github.com/googleapis/google-cloud-python/issues/19280)) ([c8d1e64](https://github.com/googleapis/google-cloud-python/commit/c8d1e640dc37664b651d7be2547d31ab3a51eee6))
+* **auth:** preserve universe_domain and state in service_account creds ([#19194](https://github.com/googleapis/google-cloud-python/issues/19194)) ([99ae6ce](https://github.com/googleapis/google-cloud-python/commit/99ae6cee650669ade96874848ed198d3a19343a0))
+* **auth:** refresh URL-derived self-signed JWTs on 401 across HTTP transports ([#19282](https://github.com/googleapis/google-cloud-python/issues/19282)) ([10fc96b](https://github.com/googleapis/google-cloud-python/commit/10fc96b6b29520f7352945240d47f987b5faddd0))
+* **auth:** reject backslashes in iam_endpoint_override ([#19363](https://github.com/googleapis/google-cloud-python/issues/19363)) ([a45b090](https://github.com/googleapis/google-cloud-python/commit/a45b090c1beacad3847259c090e6be241f4044e6))
+* **auth:** resolve universe_domain and guard IAM IDTokenCredentials ([#19345](https://github.com/googleapis/google-cloud-python/issues/19345)) ([a101eeb](https://github.com/googleapis/google-cloud-python/commit/a101eebc4f9badac4614f271b4b4407bcc181ff5))
+* **auth:** support IAM generateIdToken endpoint in async service_account IDTokenCredentials ([#19318](https://github.com/googleapis/google-cloud-python/issues/19318)) ([4a7b36a](https://github.com/googleapis/google-cloud-python/commit/4a7b36ac94a182062ea594aeb6c7c0babb1ef292))
+* **auth:** use universe_domain property in async IDTokenCredentials IAM refresh ([#19370](https://github.com/googleapis/google-cloud-python/issues/19370)) ([822b76d](https://github.com/googleapis/google-cloud-python/commit/822b76d241ab0d2bd258a60b31849e8c07f8d332))
+
+## [2.63.3](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.63.2...google-auth-v2.63.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* **auth:** require explicit googleapis.com for RAB lookups ([#19208](https://github.com/googleapis/google-cloud-python/issues/19208)) ([dec216d](https://github.com/googleapis/google-cloud-python/commit/dec216dfb43a1028768bd1c5a05f66447308a356))
+* **auth:** use iam_endpoint_override in sign_bytes and ID token refresh ([#19219](https://github.com/googleapis/google-cloud-python/issues/19219)) ([a334d13](https://github.com/googleapis/google-cloud-python/commit/a334d13f3f80b84cbe84dddc5a7d3b65ba794fa8))
+* **auth:** validate and use service_account_impersonation_url host ([#19224](https://github.com/googleapis/google-cloud-python/issues/19224)) ([8121162](https://github.com/googleapis/google-cloud-python/commit/8121162f8fa8dcf9fec87dfc774e2062f2f0c323))
+
+## [2.63.2](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.63.1...google-auth-v2.63.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **auth:** centralize validate_universe_domain in _helpers ([#19216](https://github.com/googleapis/google-cloud-python/issues/19216)) ([17a86d1](https://github.com/googleapis/google-cloud-python/commit/17a86d1536684a821bd5491962d37a9239b43161))
+* **auth:** enforce self-signed JWT rules for non-default universe in service_account refresh ([#19279](https://github.com/googleapis/google-cloud-python/issues/19279)) ([95e2536](https://github.com/googleapis/google-cloud-python/commit/95e2536098b4afdc49ea2527929f8c921389891c))
+* **auth:** guard default-universe get_project_id by endpoint host ([#19200](https://github.com/googleapis/google-cloud-python/issues/19200)) ([3b9d759](https://github.com/googleapis/google-cloud-python/commit/3b9d759b0f4d8029fadd1589ed54a39840ac40b8))
+* **auth:** propagate top-level universe_domain in impersonated creds ([#19221](https://github.com/googleapis/google-cloud-python/issues/19221)) ([751d5b3](https://github.com/googleapis/google-cloud-python/commit/751d5b3be716a121329a09f7307f9b6ac20218d8))
+
+## [2.63.1](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.63.0...google-auth-v2.63.1) (2026-11-21)
+
+
+### Bug Fixes
+
+* **auth:** support universe_domain in jwt and _jwt_async credentials ([#19133](https://github.com/googleapis/google-cloud-python/issues/19133)) ([a2b9b8f](https://github.com/googleapis/google-cloud-python/commit/a2b9b8f9edbaa9794e639b6f796e7f36cfdd97de))
+
+## [2.63.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.62.2...google-auth-v2.63.0) (2026-11-20)
+
+
+### Features
+
+* **auth:** gate regional access boundary lookups with experimental env var ([#19132](https://github.com/googleapis/google-cloud-python/issues/19132)) ([441d5d1](https://github.com/googleapis/google-cloud-python/commit/441d5d132380a67312189dcf24b3833aa671ab0b))
+
+
+### Bug Fixes
+
+* **auth:** add startup polling for Cloud Run SPIFFE mTLS certificates ([#18924](https://github.com/googleapis/google-cloud-python/issues/18924)) ([900ba57](https://github.com/googleapis/google-cloud-python/commit/900ba57cf4142a045d75634c837727052e9839eb))
+
+## [2.62.2](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.62.1...google-auth-v2.62.2) (2026-11-10)
+
+
+### Bug Fixes
+
+* **auth:** prevent race conditions during mTLS cert rotation on 401 responses ([#18168](https://github.com/googleapis/google-cloud-python/issues/18168)) ([b86536f](https://github.com/googleapis/google-cloud-python/commit/b86536f91caa7ff2ea5a37b943444111959422c1))
+* **oauth2:** validate Firebase issuer/subject and warn on omitted audience in verify_firebase_token ([#18777](https://github.com/googleapis/google-cloud-python/issues/18777)) ([1851b9c](https://github.com/googleapis/google-cloud-python/commit/1851b9c3a57d7a5bc7c3da6a7ae89ddc0da0c72a))
+
+
+### Documentation
+
+* **google-auth:** update requests intersphinx URL ([#18978](https://github.com/googleapis/google-cloud-python/issues/18978)) ([2b4575f](https://github.com/googleapis/google-cloud-python/commit/2b4575f36f1441792e51efb9394b636940ed539d))
+
+## [2.62.1](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.62.0...google-auth-v2.62.1) (2026-11-02)
+
+
+### Bug Fixes
+
+* **auth:** strip -fips suffix from AWS service name in SigV4 signing ([#18920](https://github.com/googleapis/google-cloud-python/issues/18920)) ([2e1899e](https://github.com/googleapis/google-cloud-python/commit/2e1899ed52a8c5adeb05422f48581124b4ab3fbe))
+* **auth:** use an unencrypted key for mTLS certificate rotation ([#18709](https://github.com/googleapis/google-cloud-python/issues/18709)) ([8166325](https://github.com/googleapis/google-cloud-python/commit/81663259c3743c6ab76005a5decb2b3628cfcc79))
+
+## [2.62.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.61.0...google-auth-v2.62.0) (2026-10-12)
+
+
+### Features
+
+* **auth:** enable bound ID tokens by default on Cloud Run ([#18635](https://github.com/googleapis/google-cloud-python/issues/18635)) ([8b625c4](https://github.com/googleapis/google-cloud-python/commit/8b625c4927371992f4569962292299eced040047))
+
+## [2.61.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.60.0...google-auth-v2.61.0) (2026-10-07)
+
+
+### Features
+
+* **auth:** support bound access and ID tokens for GKE ([#18594](https://github.com/googleapis/google-cloud-python/issues/18594)) ([9f5fd7b](https://github.com/googleapis/google-cloud-python/commit/9f5fd7bdf0707a17c363482b094ccd70a4358389))
+
+## [2.60.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.59.1...google-auth-v2.60.0) (2026-10-02)
+
+
+### Features
+
+* **auth:** Support sync credentials in AsyncAuthorizedSession ([#18542](https://github.com/googleapis/google-cloud-python/issues/18542)) ([3799568](https://github.com/googleapis/google-cloud-python/commit/379956865248ebc40e5b851ede520056e65abcac))
+
+## [2.59.1](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.59.0...google-auth-v2.59.1) (2026-09-30)
+
+
+### Bug Fixes
+
+* **auth:** support mTLS in requests.Request for token refresh and impersonation ([#18486](https://github.com/googleapis/google-cloud-python/issues/18486)) ([590376d](https://github.com/googleapis/google-cloud-python/commit/590376df522bf5f89e0d23b956a85db61c4d48d7))
+
+## [2.59.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.58.1...google-auth-v2.59.0) (2026-09-28)
+
+
+### Features
+
+* declare Python3.15 support ([05b0c34](https://github.com/googleapis/google-cloud-python/commit/05b0c342683b2b0e1b8dccd201ec86ec89612edc))
+
+## [2.58.1](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.58.0...google-auth-v2.58.1) (2026-09-24)
+
+
+### Bug Fixes
+
+* **auth:** allow mTLS retry when credentials raise NotImplementedError on refresh ([#18349](https://github.com/googleapis/google-cloud-python/issues/18349)) ([1665e68](https://github.com/googleapis/google-cloud-python/commit/1665e6867e0c5d7ea8e7857681efc3aae827d9b7))
+
+## [2.58.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.57.1...google-auth-v2.58.0) (2026-09-09)
+
+
+### Features
+
+* [aiohttp] Add mTLS reconfiguration logic when certificate mismatch ([906ace7](https://github.com/googleapis/google-cloud-python/commit/906ace77a2a4cfe57954b3da727232e2fd481c22))
+* **auth:** [aiohttp] Add mTLS reconfiguration logic when certificate mismatch for existing credentials & Agent Identity workloads  ([#18224](https://github.com/googleapis/google-cloud-python/issues/18224)) ([906ace7](https://github.com/googleapis/google-cloud-python/commit/906ace77a2a4cfe57954b3da727232e2fd481c22))
+
+## [2.57.1](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.57.0...google-auth-v2.57.1) (2026-09-03)
+
+
+### Bug Fixes
+
+* **auth:** parse hostname for mTLS and PSC endpoint certificate rotation ([#18147](https://github.com/googleapis/google-cloud-python/issues/18147)) ([#18201](https://github.com/googleapis/google-cloud-python/issues/18201)) ([b18bb4c](https://github.com/googleapis/google-cloud-python/commit/b18bb4cb749d2dd10d0e2f7d8505460d305e54fc))
+
+## [2.57.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.56.3...google-auth-v2.57.0) (2026-08-21)
+
+
+### Features
+
+* **auth:** add deprecation warning for grpcio &lt; 1.83.0 (PQC support) ([#18070](https://github.com/googleapis/google-cloud-python/issues/18070)) ([68bdaba](https://github.com/googleapis/google-cloud-python/commit/68bdaba04c706706bf614587adbda0774d15d81d))
+
+
+### Bug Fixes
+
+* **auth:** parse hostname for mTLS and PSC endpoint certificate rotat… ([#18153](https://github.com/googleapis/google-cloud-python/issues/18153)) ([b642373](https://github.com/googleapis/google-cloud-python/commit/b6423734a2470acd01a7081a4133e4373206f325))
+* **auth:** prevent TypeError and support home-dir cert fallback for X… ([#18016](https://github.com/googleapis/google-cloud-python/issues/18016)) ([b9a1379](https://github.com/googleapis/google-cloud-python/commit/b9a1379fd673a1cf3b8c1676400ed9789e12de6a))
+
+
+### Documentation
+
+* **handwritten:** centralize CONTRIBUTING.rst pointers ([#17642](https://github.com/googleapis/google-cloud-python/issues/17642)) ([23b9499](https://github.com/googleapis/google-cloud-python/commit/23b94994bd5251493b81d91657d1f79a5d3c4b97))
+
+## [2.56.3](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.56.2...google-auth-v2.56.3) (2026-08-06)
+
+
+### Bug Fixes
+
+* **auth:** avoid creating mTLS SSL context for custom async transports ([#17825](https://github.com/googleapis/google-cloud-python/issues/17825)) ([fbe33f9](https://github.com/googleapis/google-cloud-python/commit/fbe33f9653d61353c0263ac2d0bff71eb76131f8)), refs [#17622](https://github.com/googleapis/google-cloud-python/issues/17622)
+* **auth:** only trigger mTLS certificate rotation on mTLS endpoints ([#17928](https://github.com/googleapis/google-cloud-python/issues/17928)) ([f7b49ea](https://github.com/googleapis/google-cloud-python/commit/f7b49ea967d93a969c73389c7b7baddf595d9a48))
+* **auth:** properly extract stdout from gnubby webauthn plugin failures ([#17885](https://github.com/googleapis/google-cloud-python/issues/17885)) ([744e826](https://github.com/googleapis/google-cloud-python/commit/744e826f79e99a75600193f4794e6eb225871e37))
+* deduplicate x-goog-api-client headers ([#17616](https://github.com/googleapis/google-cloud-python/issues/17616)) ([6167e41](https://github.com/googleapis/google-cloud-python/commit/6167e4136e24a40fa6fc77be5987ba9cab8ac5e8))
+* **oauth2:** avoid redundant JWKS network fetches ([#17891](https://github.com/googleapis/google-cloud-python/issues/17891)) ([de53298](https://github.com/googleapis/google-cloud-python/commit/de53298212cd4da417f22a5c1697901e0621b975))
+
+
+### Performance Improvements
+
+* **auth:** use generator expression in any() to allow short-circuiting ([735e565](https://github.com/googleapis/google-cloud-python/commit/735e5659be9e48776101f3530db441968e587135))
+* **auth:** use generator expression in any() to allow short-circuiting ([#17937](https://github.com/googleapis/google-cloud-python/issues/17937)) ([735e565](https://github.com/googleapis/google-cloud-python/commit/735e5659be9e48776101f3530db441968e587135))
+
+## [2.56.2](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.56.1...google-auth-v2.56.2) (2026-07-21)
+
+
+### Bug Fixes
+
+* **auth:** centralize cert discovery logic and steps ([#17696](https://github.com/googleapis/google-cloud-python/issues/17696)) ([edc0423](https://github.com/googleapis/google-cloud-python/commit/edc0423e57dd06bef3a93802642a074ab8b7bc5d))
+* **auth:** exit early when agent cert config is outside well-known directory ([#17762](https://github.com/googleapis/google-cloud-python/issues/17762)) ([61e795a](https://github.com/googleapis/google-cloud-python/commit/61e795a8299afec863487776c8a679adbb2911ab))
+* **transport:** propagate mTLS adapter to auth session and fix connection leaks ([#17689](https://github.com/googleapis/google-cloud-python/issues/17689)) ([8289d32](https://github.com/googleapis/google-cloud-python/commit/8289d328f9a1eb2abb766644e4f6748198679c80))
+* update _SERVICE_ACCOUNT_EMAIL_PATTERN to require .gserviceaccount.com    suffix   ([#17748](https://github.com/googleapis/google-cloud-python/issues/17748)) ([b60bb04](https://github.com/googleapis/google-cloud-python/commit/b60bb04a73eb35b15320c54bc3493132e6ba5706))
+
+## [2.56.1](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.56.0...google-auth-v2.56.1) (2026-07-17)
+
+
+### Bug Fixes
+
+* disable RAB lookup for Domain-Wide Delegation ([#17763](https://github.com/googleapis/google-cloud-python/issues/17763)) ([00eb128](https://github.com/googleapis/google-cloud-python/commit/00eb1284fb6081cd37b747d09366568490a6d9ad)), closes [#17703](https://github.com/googleapis/google-cloud-python/issues/17703)
+
+## [2.56.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.55.2...google-auth-v2.56.0) (2026-07-13)
+
+
+### Features
+
+* **auth:** Implement python mtls helpers ([#17495](https://github.com/googleapis/google-cloud-python/issues/17495)) ([e7baed1](https://github.com/googleapis/google-cloud-python/commit/e7baed1a79677ca85f4dad7918a2f3e50a4fb9f2))
+
+
+### Bug Fixes
+
+* **google-auth:** add aiohttp bound for Python 3.14 ([#17654](https://github.com/googleapis/google-cloud-python/issues/17654)) ([b2ec761](https://github.com/googleapis/google-cloud-python/commit/b2ec76170d0550dc45e1b88cd66515e6dd9475cc))
+* **google-auth:** add bounds for urllib3 and packaging dependencies ([#17647](https://github.com/googleapis/google-cloud-python/issues/17647)) ([e9c6265](https://github.com/googleapis/google-cloud-python/commit/e9c626515efbcd5afefe1f6be40d0be068dac64f))
+* **google-auth:** add cryptography bound for Python 3.14 ([#17649](https://github.com/googleapis/google-cloud-python/issues/17649)) ([e9ca4c4](https://github.com/googleapis/google-cloud-python/commit/e9ca4c43029cffe1cc7386797a6477477fca218b))
+* **google-auth:** add gRPC extra and clean up obsolete TODOs ([#17644](https://github.com/googleapis/google-cloud-python/issues/17644)) ([6da41e8](https://github.com/googleapis/google-cloud-python/commit/6da41e83afd96e4719fc99a20c8fc6336de7da58)), closes [#1735](https://github.com/googleapis/google-cloud-python/issues/1735) [#1736](https://github.com/googleapis/google-cloud-python/issues/1736) [#1739](https://github.com/googleapis/google-cloud-python/issues/1739)
+* **google-auth:** raise rsa extra lower bound to 4.0 ([#17652](https://github.com/googleapis/google-cloud-python/issues/17652)) ([4087828](https://github.com/googleapis/google-cloud-python/commit/40878283c3fd8838439880b0d0eece5692b3e325))
+
+## [2.55.2](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.55.1...google-auth-v2.55.2) (2026-07-07)
+
+
+### Bug Fixes
+
+* **auth:** Agentic Identites mTLS gaps fix _is_mtls and SslCredentials. ([#17387](https://github.com/googleapis/google-cloud-python/issues/17387)) ([7bfa41a](https://github.com/googleapis/google-cloud-python/commit/7bfa41a6746c43125f3534104aaaa7e8b18758ec))
+* **auth:** align mTLS discovery and enforce fail-fast transport configuration. ([#17470](https://github.com/googleapis/google-cloud-python/issues/17470)) ([f492d3d](https://github.com/googleapis/google-cloud-python/commit/f492d3d5e5a4b693caf7c9a8fbfdfc073a1bcda8))
+* **auth:** handle PermissionError on workload certificates to avoid startup hang and crash ([#17568](https://github.com/googleapis/google-cloud-python/issues/17568)) ([f538ad8](https://github.com/googleapis/google-cloud-python/commit/f538ad830631fa0a855c68b7cfb05788b31f03e3))
+
+## [2.55.1](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.55.0...google-auth-v2.55.1) (2026-06-25)
+
+
+### Bug Fixes
+
+* **auth:** lower regional access boundary logs from warning to debug. ([#17571](https://github.com/googleapis/google-cloud-python/issues/17571)) ([1ef4183](https://github.com/googleapis/google-cloud-python/commit/1ef418362c1a69e6bbe6f78741b53dc1f3e7b301)), closes [#17515](https://github.com/googleapis/google-cloud-python/issues/17515)
+
+## [2.55.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.54.0...google-auth-v2.55.0) (2026-06-15)
+
+
+### Features
+
+* make RAB feature production ready (#17390) ([af193931e4e38c4b59751edb8e915ae3388b8524](https://github.com/googleapis/google-cloud-python/commit/af193931e4e38c4b59751edb8e915ae3388b8524))
+
+
+### Bug Fixes
+
+* run async background boundary refresh on detached session (#17441) ([56cbea8509c66889485b43f2d98d60210eae81bc](https://github.com/googleapis/google-cloud-python/commit/56cbea8509c66889485b43f2d98d60210eae81bc))
+
+## [2.54.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.53.0...google-auth-v2.54.0) (2026-06-11)
+
+
+### Features
+
+* implement regional access boundary support for standalone JWT and async service accounts (#17025) ([35af6168c19dd6f114dd67a8bfdcd0ff8fe3bdf9](https://github.com/googleapis/google-cloud-python/commit/35af6168c19dd6f114dd67a8bfdcd0ff8fe3bdf9))
+
+
+### Bug Fixes
+
+* configure mTLS for impersonated credentials (#17404) ([57269d567227655e16a2c518e29129c31ebe65be](https://github.com/googleapis/google-cloud-python/commit/57269d567227655e16a2c518e29129c31ebe65be))
+* fail-fast on missing ECP config file to avoid 30s hang (#17377) ([e0961270013ceea2c191ec2c6d445c5c5f928ddf](https://github.com/googleapis/google-cloud-python/commit/e0961270013ceea2c191ec2c6d445c5c5f928ddf))
+* update incorrect urls in setup.py to point at monorepo vs splitrepo (#17237) ([eaed04baf3cd356c3811c66e64c277c8841c7563](https://github.com/googleapis/google-cloud-python/commit/eaed04baf3cd356c3811c66e64c277c8841c7563))
+* Rename the 'seed' argument for setting an initial regional access boundary for clarity (#17186) ([e5c8cf92f4e78fe05c8d899e00fb36f29f31d7c4](https://github.com/googleapis/google-cloud-python/commit/e5c8cf92f4e78fe05c8d899e00fb36f29f31d7c4))
+
 ## [2.53.0](https://github.com/googleapis/google-cloud-python/compare/google-auth-v2.52.0...google-auth-v2.53.0) (2026-05-15)
 
 

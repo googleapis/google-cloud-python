@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import datetime
 import os
 import uuid
 
@@ -34,10 +35,27 @@ class SystemTestRunner:
     used by standard system tests, and metrics tests
     """
 
+    @pytest.fixture(scope="session", autouse=True)
+    def cleanup_old_instances(self, project_id):
+        """
+        Automatically deletes any test instances older than 1 day.
+        """
+        from google.cloud.environment_vars import BIGTABLE_EMULATOR
+
+        from tests.system.utils import clear_stale_instances
+
+        if os.getenv(BIGTABLE_EMULATOR):
+            return
+
+        clear_stale_instances(project_id, "python-bigtable-tests", older_than_days=1)
+
     @pytest.fixture(scope="session")
-    def init_table_id(self):
+    def init_table_id(self, start_timestamp):
         """
         The table_id to use when creating a new test table
+
+        Args
+            start_timestamp: accessed when building table to ensure timestamp data is loaded before tests are run
         """
         return f"test-table-{uuid.uuid4().hex}"
 
@@ -74,6 +92,13 @@ class SystemTestRunner:
                 value_type=types.Type(aggregate_type=int_aggregate_type)
             ),
         }
+
+    @pytest.fixture(scope="session")
+    def start_timestamp(self):
+        """
+        A timestamp taken before any tests are run. Used to fetch back metrics relevant to the tests
+        """
+        return datetime.datetime.now(datetime.timezone.utc)
 
     @pytest.fixture(scope="session")
     def admin_client(self):
@@ -128,8 +153,8 @@ class SystemTestRunner:
                     admin_client.instance_admin_client.delete_instance(
                         name=f"projects/{project_id}/instances/{instance_id}"
                     )
-                except exceptions.NotFound:
-                    pass
+                except Exception as e:
+                    print(f"Failed to delete instance {instance_id}: {e}")
 
     @pytest.fixture(scope="session")
     def column_split_config(self):
@@ -195,8 +220,8 @@ class SystemTestRunner:
                 admin_client.table_admin_client.delete_table(
                     name=f"{parent_path}/tables/{init_table_id}"
                 )
-            except exceptions.NotFound:
-                print(f"Table {init_table_id} not found, skipping deletion")
+            except Exception as e:
+                print(f"Failed to delete table {init_table_id}: {e}")
 
     @pytest.fixture(scope="session")
     def authorized_view_id(
@@ -256,8 +281,8 @@ class SystemTestRunner:
                     admin_client.table_admin_client.delete_authorized_view(
                         name=new_path
                     )
-                except exceptions.NotFound:
-                    print(f"View {new_view_id} not found, skipping deletion")
+                except Exception as e:
+                    print(f"Failed to delete view {new_view_id}: {e}")
 
     @pytest.fixture(scope="session")
     def project_id(self, client):

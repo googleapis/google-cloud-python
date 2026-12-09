@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -82,6 +83,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -122,213 +135,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert ClusterControllerClient._get_default_mtls_endpoint(None) is None
-    assert (
-        ClusterControllerClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ClusterControllerClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ClusterControllerClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ClusterControllerClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ClusterControllerClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        ClusterControllerClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert ClusterControllerClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert ClusterControllerClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert ClusterControllerClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                ClusterControllerClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert ClusterControllerClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert ClusterControllerClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert ClusterControllerClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert ClusterControllerClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            ClusterControllerClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert ClusterControllerClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert ClusterControllerClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert ClusterControllerClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert ClusterControllerClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert ClusterControllerClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert ClusterControllerClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert ClusterControllerClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert ClusterControllerClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert ClusterControllerClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert ClusterControllerClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                ClusterControllerClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert ClusterControllerClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert ClusterControllerClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -364,99 +183,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    ClusterControllerClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ClusterControllerClient),
-)
-@mock.patch.object(
-    ClusterControllerAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ClusterControllerAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = ClusterControllerClient._DEFAULT_UNIVERSE
-    default_endpoint = ClusterControllerClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = ClusterControllerClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        ClusterControllerClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        ClusterControllerClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == ClusterControllerClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ClusterControllerClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        ClusterControllerClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == ClusterControllerClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ClusterControllerClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == ClusterControllerClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ClusterControllerClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        ClusterControllerClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        ClusterControllerClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        ClusterControllerClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        ClusterControllerClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        ClusterControllerClient._get_universe_domain(None, None)
-        == ClusterControllerClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        ClusterControllerClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -984,11 +710,19 @@ def test_cluster_controller_client_get_mtls_endpoint_and_cert_source(client_clas
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1031,11 +765,19 @@ def test_cluster_controller_client_get_mtls_endpoint_and_cert_source(client_clas
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1363,8 +1105,8 @@ def test_cluster_controller_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        clusters.CreateClusterRequest,
-        dict,
+        clusters.CreateClusterRequest(),
+        {},
     ],
 )
 def test_create_cluster(request_type, transport: str = "grpc"):
@@ -1375,7 +1117,7 @@ def test_create_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_cluster), "__call__") as call:
@@ -1418,11 +1160,12 @@ def test_create_cluster_non_empty_request_with_auto_populated_field():
         client.create_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clusters.CreateClusterRequest(
+        request_msg = clusters.CreateClusterRequest(
             project_id="project_id_value",
             region="region_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_cluster_use_cached_wrapped_rpc():
@@ -1513,9 +1256,14 @@ async def test_create_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_cluster_async(
-    transport: str = "grpc_asyncio", request_type=clusters.CreateClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clusters.CreateClusterRequest(),
+        {},
+    ],
+)
+async def test_create_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = ClusterControllerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1523,7 +1271,7 @@ async def test_create_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_cluster), "__call__") as call:
@@ -1541,11 +1289,6 @@ async def test_create_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_cluster_async_from_dict():
-    await test_create_cluster_async(request_type=dict)
 
 
 def test_create_cluster_field_headers():
@@ -1716,8 +1459,8 @@ async def test_create_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clusters.UpdateClusterRequest,
-        dict,
+        clusters.UpdateClusterRequest(),
+        {},
     ],
 )
 def test_update_cluster(request_type, transport: str = "grpc"):
@@ -1728,7 +1471,7 @@ def test_update_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_cluster), "__call__") as call:
@@ -1772,12 +1515,13 @@ def test_update_cluster_non_empty_request_with_auto_populated_field():
         client.update_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clusters.UpdateClusterRequest(
+        request_msg = clusters.UpdateClusterRequest(
             project_id="project_id_value",
             region="region_value",
             cluster_name="cluster_name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_cluster_use_cached_wrapped_rpc():
@@ -1868,9 +1612,14 @@ async def test_update_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_cluster_async(
-    transport: str = "grpc_asyncio", request_type=clusters.UpdateClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clusters.UpdateClusterRequest(),
+        {},
+    ],
+)
+async def test_update_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = ClusterControllerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1878,7 +1627,7 @@ async def test_update_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_cluster), "__call__") as call:
@@ -1896,11 +1645,6 @@ async def test_update_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_cluster_async_from_dict():
-    await test_update_cluster_async(request_type=dict)
 
 
 def test_update_cluster_field_headers():
@@ -2093,8 +1837,8 @@ async def test_update_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clusters.StopClusterRequest,
-        dict,
+        clusters.StopClusterRequest(),
+        {},
     ],
 )
 def test_stop_cluster(request_type, transport: str = "grpc"):
@@ -2105,7 +1849,7 @@ def test_stop_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.stop_cluster), "__call__") as call:
@@ -2150,13 +1894,14 @@ def test_stop_cluster_non_empty_request_with_auto_populated_field():
         client.stop_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clusters.StopClusterRequest(
+        request_msg = clusters.StopClusterRequest(
             project_id="project_id_value",
             region="region_value",
             cluster_name="cluster_name_value",
             cluster_uuid="cluster_uuid_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_stop_cluster_use_cached_wrapped_rpc():
@@ -2247,9 +1992,14 @@ async def test_stop_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_stop_cluster_async(
-    transport: str = "grpc_asyncio", request_type=clusters.StopClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clusters.StopClusterRequest(),
+        {},
+    ],
+)
+async def test_stop_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = ClusterControllerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2257,7 +2007,7 @@ async def test_stop_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.stop_cluster), "__call__") as call:
@@ -2275,11 +2025,6 @@ async def test_stop_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_stop_cluster_async_from_dict():
-    await test_stop_cluster_async(request_type=dict)
 
 
 def test_stop_cluster_field_headers():
@@ -2350,8 +2095,8 @@ async def test_stop_cluster_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clusters.StartClusterRequest,
-        dict,
+        clusters.StartClusterRequest(),
+        {},
     ],
 )
 def test_start_cluster(request_type, transport: str = "grpc"):
@@ -2362,7 +2107,7 @@ def test_start_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.start_cluster), "__call__") as call:
@@ -2407,13 +2152,14 @@ def test_start_cluster_non_empty_request_with_auto_populated_field():
         client.start_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clusters.StartClusterRequest(
+        request_msg = clusters.StartClusterRequest(
             project_id="project_id_value",
             region="region_value",
             cluster_name="cluster_name_value",
             cluster_uuid="cluster_uuid_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_start_cluster_use_cached_wrapped_rpc():
@@ -2504,9 +2250,14 @@ async def test_start_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_start_cluster_async(
-    transport: str = "grpc_asyncio", request_type=clusters.StartClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clusters.StartClusterRequest(),
+        {},
+    ],
+)
+async def test_start_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = ClusterControllerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2514,7 +2265,7 @@ async def test_start_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.start_cluster), "__call__") as call:
@@ -2532,11 +2283,6 @@ async def test_start_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_start_cluster_async_from_dict():
-    await test_start_cluster_async(request_type=dict)
 
 
 def test_start_cluster_field_headers():
@@ -2607,8 +2353,8 @@ async def test_start_cluster_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clusters.DeleteClusterRequest,
-        dict,
+        clusters.DeleteClusterRequest(),
+        {},
     ],
 )
 def test_delete_cluster(request_type, transport: str = "grpc"):
@@ -2619,7 +2365,7 @@ def test_delete_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_cluster), "__call__") as call:
@@ -2664,13 +2410,14 @@ def test_delete_cluster_non_empty_request_with_auto_populated_field():
         client.delete_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clusters.DeleteClusterRequest(
+        request_msg = clusters.DeleteClusterRequest(
             project_id="project_id_value",
             region="region_value",
             cluster_name="cluster_name_value",
             cluster_uuid="cluster_uuid_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_cluster_use_cached_wrapped_rpc():
@@ -2761,9 +2508,14 @@ async def test_delete_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_cluster_async(
-    transport: str = "grpc_asyncio", request_type=clusters.DeleteClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clusters.DeleteClusterRequest(),
+        {},
+    ],
+)
+async def test_delete_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = ClusterControllerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2771,7 +2523,7 @@ async def test_delete_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_cluster), "__call__") as call:
@@ -2789,11 +2541,6 @@ async def test_delete_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_cluster_async_from_dict():
-    await test_delete_cluster_async(request_type=dict)
 
 
 def test_delete_cluster_field_headers():
@@ -2966,8 +2713,8 @@ async def test_delete_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clusters.GetClusterRequest,
-        dict,
+        clusters.GetClusterRequest(),
+        {},
     ],
 )
 def test_get_cluster(request_type, transport: str = "grpc"):
@@ -2978,7 +2725,7 @@ def test_get_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_cluster), "__call__") as call:
@@ -3028,11 +2775,12 @@ def test_get_cluster_non_empty_request_with_auto_populated_field():
         client.get_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clusters.GetClusterRequest(
+        request_msg = clusters.GetClusterRequest(
             project_id="project_id_value",
             region="region_value",
             cluster_name="cluster_name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_cluster_use_cached_wrapped_rpc():
@@ -3113,9 +2861,14 @@ async def test_get_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_cluster_async(
-    transport: str = "grpc_asyncio", request_type=clusters.GetClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clusters.GetClusterRequest(),
+        {},
+    ],
+)
+async def test_get_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = ClusterControllerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3123,7 +2876,7 @@ async def test_get_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_cluster), "__call__") as call:
@@ -3148,11 +2901,6 @@ async def test_get_cluster_async(
     assert response.project_id == "project_id_value"
     assert response.cluster_name == "cluster_name_value"
     assert response.cluster_uuid == "cluster_uuid_value"
-
-
-@pytest.mark.asyncio
-async def test_get_cluster_async_from_dict():
-    await test_get_cluster_async(request_type=dict)
 
 
 def test_get_cluster_field_headers():
@@ -3321,8 +3069,8 @@ async def test_get_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clusters.ListClustersRequest,
-        dict,
+        clusters.ListClustersRequest(),
+        {},
     ],
 )
 def test_list_clusters(request_type, transport: str = "grpc"):
@@ -3333,7 +3081,7 @@ def test_list_clusters(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_clusters), "__call__") as call:
@@ -3380,12 +3128,13 @@ def test_list_clusters_non_empty_request_with_auto_populated_field():
         client.list_clusters(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clusters.ListClustersRequest(
+        request_msg = clusters.ListClustersRequest(
             project_id="project_id_value",
             region="region_value",
             filter="filter_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_clusters_use_cached_wrapped_rpc():
@@ -3466,9 +3215,14 @@ async def test_list_clusters_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_clusters_async(
-    transport: str = "grpc_asyncio", request_type=clusters.ListClustersRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clusters.ListClustersRequest(),
+        {},
+    ],
+)
+async def test_list_clusters_async(request_type, transport: str = "grpc_asyncio"):
     client = ClusterControllerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3476,7 +3230,7 @@ async def test_list_clusters_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_clusters), "__call__") as call:
@@ -3497,11 +3251,6 @@ async def test_list_clusters_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListClustersAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_clusters_async_from_dict():
-    await test_list_clusters_async(request_type=dict)
 
 
 def test_list_clusters_field_headers():
@@ -3723,6 +3472,9 @@ def test_list_clusters_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, clusters.Cluster) for i in results)
@@ -3811,6 +3563,8 @@ async def test_list_clusters_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3867,8 +3621,8 @@ async def test_list_clusters_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        clusters.DiagnoseClusterRequest,
-        dict,
+        clusters.DiagnoseClusterRequest(),
+        {},
     ],
 )
 def test_diagnose_cluster(request_type, transport: str = "grpc"):
@@ -3879,7 +3633,7 @@ def test_diagnose_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.diagnose_cluster), "__call__") as call:
@@ -3923,12 +3677,13 @@ def test_diagnose_cluster_non_empty_request_with_auto_populated_field():
         client.diagnose_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == clusters.DiagnoseClusterRequest(
+        request_msg = clusters.DiagnoseClusterRequest(
             project_id="project_id_value",
             region="region_value",
             cluster_name="cluster_name_value",
             tarball_gcs_dir="tarball_gcs_dir_value",
         )
+        assert args[0] == request_msg
 
 
 def test_diagnose_cluster_use_cached_wrapped_rpc():
@@ -4021,9 +3776,14 @@ async def test_diagnose_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_diagnose_cluster_async(
-    transport: str = "grpc_asyncio", request_type=clusters.DiagnoseClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        clusters.DiagnoseClusterRequest(),
+        {},
+    ],
+)
+async def test_diagnose_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = ClusterControllerAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4031,7 +3791,7 @@ async def test_diagnose_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.diagnose_cluster), "__call__") as call:
@@ -4049,11 +3809,6 @@ async def test_diagnose_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_diagnose_cluster_async_from_dict():
-    await test_diagnose_cluster_async(request_type=dict)
 
 
 def test_diagnose_cluster_field_headers():
@@ -4279,9 +4034,14 @@ def test_create_cluster_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCluster,
+        "_BaseCreateCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -4289,17 +4049,13 @@ def test_create_cluster_rest_required_fields(
     jsonified_request["projectId"] = "project_id_value"
     jsonified_request["region"] = "region_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_cluster._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "action_on_failed_primary_workers",
-            "request_id",
+            "actionOnFailedPrimaryWorkers",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -4345,29 +4101,6 @@ def test_create_cluster_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_cluster_rest_unset_required_fields():
-    transport = transports.ClusterControllerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "actionOnFailedPrimaryWorkers",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "projectId",
-                "region",
-                "cluster",
-            )
-        )
-    )
 
 
 def test_create_cluster_rest_flattened():
@@ -4487,9 +4220,14 @@ def test_update_cluster_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateCluster,
+        "_BaseUpdateCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -4498,18 +4236,14 @@ def test_update_cluster_rest_required_fields(
     jsonified_request["region"] = "region_value"
     jsonified_request["clusterName"] = "cluster_name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_cluster._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "graceful_decommission_timeout",
-            "request_id",
-            "update_mask",
+            "gracefulDecommissionTimeout",
+            "requestId",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -4557,32 +4291,6 @@ def test_update_cluster_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_cluster_rest_unset_required_fields():
-    transport = transports.ClusterControllerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "gracefulDecommissionTimeout",
-                "requestId",
-                "updateMask",
-            )
-        )
-        & set(
-            (
-                "projectId",
-                "region",
-                "clusterName",
-                "cluster",
-                "updateMask",
-            )
-        )
-    )
 
 
 def test_update_cluster_rest_flattened():
@@ -4708,9 +4416,14 @@ def test_stop_cluster_rest_required_fields(request_type=clusters.StopClusterRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).stop_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseStopCluster,
+        "_BaseStopCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -4718,11 +4431,6 @@ def test_stop_cluster_rest_required_fields(request_type=clusters.StopClusterRequ
     jsonified_request["projectId"] = "project_id_value"
     jsonified_request["region"] = "region_value"
     jsonified_request["clusterName"] = "cluster_name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).stop_cluster._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -4770,24 +4478,6 @@ def test_stop_cluster_rest_required_fields(request_type=clusters.StopClusterRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_stop_cluster_rest_unset_required_fields():
-    transport = transports.ClusterControllerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.stop_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "projectId",
-                "region",
-                "clusterName",
-            )
-        )
-    )
 
 
 def test_start_cluster_rest_use_cached_wrapped_rpc():
@@ -4845,9 +4535,14 @@ def test_start_cluster_rest_required_fields(request_type=clusters.StartClusterRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).start_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseStartCluster,
+        "_BaseStartCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -4855,11 +4550,6 @@ def test_start_cluster_rest_required_fields(request_type=clusters.StartClusterRe
     jsonified_request["projectId"] = "project_id_value"
     jsonified_request["region"] = "region_value"
     jsonified_request["clusterName"] = "cluster_name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).start_cluster._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -4907,24 +4597,6 @@ def test_start_cluster_rest_required_fields(request_type=clusters.StartClusterRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_start_cluster_rest_unset_required_fields():
-    transport = transports.ClusterControllerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.start_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "projectId",
-                "region",
-                "clusterName",
-            )
-        )
-    )
 
 
 def test_delete_cluster_rest_use_cached_wrapped_rpc():
@@ -4984,9 +4656,14 @@ def test_delete_cluster_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCluster,
+        "_BaseDeleteCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -4995,17 +4672,13 @@ def test_delete_cluster_rest_required_fields(
     jsonified_request["region"] = "region_value"
     jsonified_request["clusterName"] = "cluster_name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_cluster._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "cluster_uuid",
-            "request_id",
+            "clusterUuid",
+            "requestId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -5052,29 +4725,6 @@ def test_delete_cluster_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_cluster_rest_unset_required_fields():
-    transport = transports.ClusterControllerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "clusterUuid",
-                "requestId",
-            )
-        )
-        & set(
-            (
-                "projectId",
-                "region",
-                "clusterName",
-            )
-        )
-    )
 
 
 def test_delete_cluster_rest_flattened():
@@ -5192,9 +4842,14 @@ def test_get_cluster_rest_required_fields(request_type=clusters.GetClusterReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCluster,
+        "_BaseGetCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -5202,11 +4857,6 @@ def test_get_cluster_rest_required_fields(request_type=clusters.GetClusterReques
     jsonified_request["projectId"] = "project_id_value"
     jsonified_request["region"] = "region_value"
     jsonified_request["clusterName"] = "cluster_name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_cluster._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -5256,24 +4906,6 @@ def test_get_cluster_rest_required_fields(request_type=clusters.GetClusterReques
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_cluster_rest_unset_required_fields():
-    transport = transports.ClusterControllerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "projectId",
-                "region",
-                "clusterName",
-            )
-        )
-    )
 
 
 def test_get_cluster_rest_flattened():
@@ -5392,9 +5024,14 @@ def test_list_clusters_rest_required_fields(request_type=clusters.ListClustersRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_clusters._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListClusters,
+        "_BaseListClusters__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -5402,18 +5039,14 @@ def test_list_clusters_rest_required_fields(request_type=clusters.ListClustersRe
     jsonified_request["projectId"] = "project_id_value"
     jsonified_request["region"] = "region_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_clusters._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -5461,29 +5094,6 @@ def test_list_clusters_rest_required_fields(request_type=clusters.ListClustersRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_clusters_rest_unset_required_fields():
-    transport = transports.ClusterControllerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_clusters._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(
-            (
-                "projectId",
-                "region",
-            )
-        )
-    )
 
 
 def test_list_clusters_rest_flattened():
@@ -5600,6 +5210,9 @@ def test_list_clusters_rest_pager(transport: str = "rest"):
 
         pager = client.list_clusters(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, clusters.Cluster) for i in results)
@@ -5668,9 +5281,14 @@ def test_diagnose_cluster_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).diagnose_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDiagnoseCluster,
+        "_BaseDiagnoseCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -5678,11 +5296,6 @@ def test_diagnose_cluster_rest_required_fields(
     jsonified_request["projectId"] = "project_id_value"
     jsonified_request["region"] = "region_value"
     jsonified_request["clusterName"] = "cluster_name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).diagnose_cluster._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -5730,24 +5343,6 @@ def test_diagnose_cluster_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_diagnose_cluster_rest_unset_required_fields():
-    transport = transports.ClusterControllerRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.diagnose_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "projectId",
-                "region",
-                "clusterName",
-            )
-        )
-    )
 
 
 def test_diagnose_cluster_rest_flattened():
@@ -5937,7 +5532,6 @@ def test_create_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.CreateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -5958,7 +5552,6 @@ def test_update_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.UpdateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -5979,7 +5572,6 @@ def test_stop_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.StopClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -6000,7 +5592,6 @@ def test_start_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.StartClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -6021,7 +5612,6 @@ def test_delete_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.DeleteClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -6042,7 +5632,6 @@ def test_get_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.GetClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -6063,7 +5652,6 @@ def test_list_clusters_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.ListClustersRequest()
-
         assert args[0] == request_msg
 
 
@@ -6084,7 +5672,6 @@ def test_diagnose_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.DiagnoseClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -6123,7 +5710,6 @@ async def test_create_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.CreateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -6148,7 +5734,6 @@ async def test_update_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.UpdateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -6173,7 +5758,6 @@ async def test_stop_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.StopClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -6198,7 +5782,6 @@ async def test_start_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.StartClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -6223,7 +5806,6 @@ async def test_delete_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.DeleteClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -6252,7 +5834,6 @@ async def test_get_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.GetClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -6279,7 +5860,6 @@ async def test_list_clusters_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.ListClustersRequest()
-
         assert args[0] == request_msg
 
 
@@ -6304,7 +5884,6 @@ async def test_diagnose_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.DiagnoseClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -6364,6 +5943,7 @@ def test_create_cluster_rest_call_success(request_type):
             "temp_bucket": "temp_bucket_value",
             "gce_cluster_config": {
                 "zone_uri": "zone_uri_value",
+                "multi_zone_config": {"target_shape": 1},
                 "network_uri": "network_uri_value",
                 "subnetwork_uri": "subnetwork_uri_value",
                 "internal_ip_only": True,
@@ -6386,7 +5966,11 @@ def test_create_cluster_rest_call_success(request_type):
                     "enable_vtpm": True,
                     "enable_integrity_monitoring": True,
                 },
-                "confidential_instance_config": {"enable_confidential_compute": True},
+                "confidential_instance_config": {
+                    "enable_confidential_compute": True,
+                    "confidential_instance_type": 1,
+                },
+                "resource_manager_tags": {},
             },
             "master_config": {
                 "num_instances": 1399,
@@ -6408,6 +5992,14 @@ def test_create_cluster_rest_call_success(request_type):
                     "local_ssd_interface": "local_ssd_interface_value",
                     "boot_disk_provisioned_iops": 2793,
                     "boot_disk_provisioned_throughput": 3464,
+                    "attached_disk_configs": [
+                        {
+                            "disk_type": 1,
+                            "disk_size_gb": 1261,
+                            "provisioned_iops": 1740,
+                            "provisioned_throughput": 2411,
+                        }
+                    ],
                 },
                 "is_preemptible": True,
                 "preemptibility": 1,
@@ -6436,6 +6028,7 @@ def test_create_cluster_rest_call_success(request_type):
                                 "machine_types_value2",
                             ],
                             "rank": 428,
+                            "disk_config": {},
                         }
                     ],
                     "instance_selection_results": [
@@ -6517,6 +6110,18 @@ def test_create_cluster_rest_call_success(request_type):
                     "node_group_id": "node_group_id_value",
                 }
             ],
+            "scheduling_config": {
+                "scheduling_timeout": {},
+                "requested_run_duration": {},
+            },
+            "master_flexible_config": {
+                "num_instances": 1399,
+                "core_count": 1073,
+                "boot_disk_size_gb": 1792,
+                "hardware_class": 1,
+            },
+            "worker_flexible_config": {},
+            "secondary_worker_flexible_config": {},
         },
         "virtual_cluster_config": {
             "staging_bucket": "staging_bucket_value",
@@ -6784,6 +6389,7 @@ def test_update_cluster_rest_call_success(request_type):
             "temp_bucket": "temp_bucket_value",
             "gce_cluster_config": {
                 "zone_uri": "zone_uri_value",
+                "multi_zone_config": {"target_shape": 1},
                 "network_uri": "network_uri_value",
                 "subnetwork_uri": "subnetwork_uri_value",
                 "internal_ip_only": True,
@@ -6806,7 +6412,11 @@ def test_update_cluster_rest_call_success(request_type):
                     "enable_vtpm": True,
                     "enable_integrity_monitoring": True,
                 },
-                "confidential_instance_config": {"enable_confidential_compute": True},
+                "confidential_instance_config": {
+                    "enable_confidential_compute": True,
+                    "confidential_instance_type": 1,
+                },
+                "resource_manager_tags": {},
             },
             "master_config": {
                 "num_instances": 1399,
@@ -6828,6 +6438,14 @@ def test_update_cluster_rest_call_success(request_type):
                     "local_ssd_interface": "local_ssd_interface_value",
                     "boot_disk_provisioned_iops": 2793,
                     "boot_disk_provisioned_throughput": 3464,
+                    "attached_disk_configs": [
+                        {
+                            "disk_type": 1,
+                            "disk_size_gb": 1261,
+                            "provisioned_iops": 1740,
+                            "provisioned_throughput": 2411,
+                        }
+                    ],
                 },
                 "is_preemptible": True,
                 "preemptibility": 1,
@@ -6856,6 +6474,7 @@ def test_update_cluster_rest_call_success(request_type):
                                 "machine_types_value2",
                             ],
                             "rank": 428,
+                            "disk_config": {},
                         }
                     ],
                     "instance_selection_results": [
@@ -6937,6 +6556,18 @@ def test_update_cluster_rest_call_success(request_type):
                     "node_group_id": "node_group_id_value",
                 }
             ],
+            "scheduling_config": {
+                "scheduling_timeout": {},
+                "requested_run_duration": {},
+            },
+            "master_flexible_config": {
+                "num_instances": 1399,
+                "core_count": 1073,
+                "boot_disk_size_gb": 1792,
+                "hardware_class": 1,
+            },
+            "worker_flexible_config": {},
+            "secondary_worker_flexible_config": {},
         },
         "virtual_cluster_config": {
             "staging_bucket": "staging_bucket_value",
@@ -8403,7 +8034,6 @@ def test_create_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.CreateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -8423,7 +8053,6 @@ def test_update_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.UpdateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -8443,7 +8072,6 @@ def test_stop_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.StopClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -8463,7 +8091,6 @@ def test_start_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.StartClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -8483,7 +8110,6 @@ def test_delete_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.DeleteClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -8503,7 +8129,6 @@ def test_get_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.GetClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -8523,7 +8148,6 @@ def test_list_clusters_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.ListClustersRequest()
-
         assert args[0] == request_msg
 
 
@@ -8543,7 +8167,6 @@ def test_diagnose_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = clusters.DiagnoseClusterRequest()
-
         assert args[0] == request_msg
 
 

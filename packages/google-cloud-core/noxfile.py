@@ -15,6 +15,7 @@
 from __future__ import absolute_import
 
 import os
+import pathlib
 import re
 import shutil
 
@@ -22,6 +23,7 @@ import nox
 
 BLACK_VERSION = "black==23.7.0"
 RUFF_VERSION = "ruff==0.14.14"
+PYTEST_VERSION = "pytest"
 BLACK_PATHS = ["docs", "google", "tests", "noxfile.py", "setup.py"]
 
 DEFAULT_PYTHON_VERSION = "3.14"
@@ -31,8 +33,19 @@ UNIT_TEST_PYTHON_VERSIONS = [
     "3.12",
     "3.13",
     "3.14",
+    "3.15",
 ]
-CURRENT_DIRECTORY = os.path.abspath(os.path.dirname(__file__))
+CURRENT_DIRECTORY = pathlib.Path(__file__).parent.absolute()
+# Path to the centralized mypy configuration file at the repository root.
+# Search upwards to support running nox from both monorepo packages and integration test goldens.
+MYPY_CONFIG_FILE = next(
+    (
+        str(p / "mypy.ini")
+        for p in CURRENT_DIRECTORY.parents
+        if (p / "mypy.ini").exists()
+    ),
+    str(CURRENT_DIRECTORY.parent.parent / "mypy.ini"),
+)
 
 # Error if a python version is missing
 nox.options.error_on_missing_interpreters = True
@@ -62,7 +75,14 @@ def mypy(session):
         "types-mock",
         "types-protobuf!=4.24.0.20240106",
     )
-    session.run("mypy", "-p", "google", "-p", "tests")
+    session.run(
+        "mypy",
+        f"--config-file={MYPY_CONFIG_FILE}",
+        "-p",
+        "google",
+        "-p",
+        "tests",
+    )
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
@@ -117,7 +137,7 @@ def default(session):
     )
 
     # Install all test dependencies, then install local packages in-place.
-    session.install("pytest", "pytest-cov", "-c", constraints_path)
+    session.install(PYTEST_VERSION, "pytest-cov", "-c", constraints_path)
     session.install("-e", ".[grpc]", "-c", constraints_path)
 
     # Run py.test against the unit tests.
@@ -256,7 +276,7 @@ def prerelease_deps(session, protobuf_implementation):
     """Run all tests with prerelease versions of dependencies installed."""
 
     # Install all test dependencies, then install local packages in-place.
-    session.install("pytest", "pytest-cov")
+    session.install(PYTEST_VERSION, "pytest-cov")
     session.install("-e", ".[grpc]")
 
     # Because we test minimum dependency versions on the minimum Python
@@ -343,7 +363,7 @@ def core_deps_from_source(session, protobuf_implementation):
     """
 
     # Install all test dependencies, then install local packages in-place.
-    session.install("pytest", "pytest-cov")
+    session.install(PYTEST_VERSION, "pytest-cov")
     session.install("-e", ".[grpc]")
 
     # Because we test minimum dependency versions on the minimum Python

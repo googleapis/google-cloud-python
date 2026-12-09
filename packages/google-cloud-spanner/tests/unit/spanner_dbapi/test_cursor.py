@@ -18,12 +18,18 @@ import sys
 import unittest
 from unittest import mock
 
-from google.api_core.exceptions import Aborted
+from google.api_core.exceptions import (
+    Aborted,
+    DeadlineExceeded,
+    InternalServerError,
+)
 from google.auth.credentials import AnonymousCredentials
 from google.rpc.code_pb2 import ABORTED
 
+from google.cloud import spanner
 from google.cloud.spanner_dbapi.connection import connect
 from google.cloud.spanner_dbapi.parsed_statement import (
+    AutocommitDmlMode,
     ParsedStatement,
     Statement,
     StatementType,
@@ -122,6 +128,58 @@ class TestCursor(unittest.TestCase):
 
         self.assertEqual(cursor._result_set, result_set)
         self.assertEqual(cursor.rowcount, 1234)
+
+    def test_do_execute_update_in_autocommit_eagerly_buffers_returning_rows(self):
+        from google.cloud.spanner_v1 import ResultSetStats, Type, TypeCode
+        from google.cloud.spanner_v1.types import ResultSetMetadata, StructType
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        cursor = self._make_one(connection)
+
+        tx_active = True
+
+        def streaming_generator():
+            if not tx_active:
+                raise ValueError(
+                    "Transaction has already been committed or rolled back"
+                )
+            yield [1, "Alice"]
+            if not tx_active:
+                raise ValueError(
+                    "Transaction has already been committed or rolled back"
+                )
+            yield [2, "Bob"]
+
+        field1 = StructType.Field(name="id", type=Type(code=TypeCode.INT64))
+        field2 = StructType.Field(name="name", type=Type(code=TypeCode.STRING))
+        row_type = StructType(fields=[field1, field2])
+        metadata = ResultSetMetadata(row_type=row_type)
+
+        mock_result_set = mock.MagicMock()
+        mock_result_set.__iter__.side_effect = streaming_generator
+        mock_result_set.metadata = metadata
+        mock_result_set.stats = ResultSetStats(row_count_exact=2)
+
+        def fake_run_in_transaction(func, *args, **kwargs):
+            nonlocal tx_active
+            mock_tx = mock.MagicMock()
+            mock_tx.execute_sql.return_value = mock_result_set
+            result = func(mock_tx, *args, **kwargs)
+            tx_active = False
+            return result
+
+        connection.database.run_in_transaction = fake_run_in_transaction
+
+        sql = "INSERT INTO table (id, name) VALUES (1, 'Alice'), (2, 'Bob') THEN RETURN id, name"
+        cursor.execute(sql)
+
+        self.assertIsNotNone(cursor.description)
+        self.assertEqual(len(cursor.description), 2)
+        self.assertEqual(cursor.description[0].name, "id")
+        self.assertEqual(cursor.description[1].name, "name")
+        self.assertEqual(cursor.rowcount, 2)
+        self.assertEqual(cursor.fetchall(), [(1, "Alice"), (2, "Bob")])
 
     def test_do_batch_update(self):
         from google.cloud.spanner_dbapi import connect
@@ -261,7 +319,7 @@ class TestCursor(unittest.TestCase):
             mock_db.run_in_transaction = mock_run_in = mock.MagicMock()
             cursor.execute(sql="sql")
             mock_run_in.assert_called_once_with(
-                cursor._do_execute_update_in_autocommit, "sql", None
+                cursor._do_execute_update_in_autocommit, "sql WHERE 1=1", None
             )
 
     def test_execute_statement_with_cursor_not_in_retry_mode(self):
@@ -956,6 +1014,71 @@ class TestCursor(unittest.TestCase):
             sql, None, None, request_options=RequestOptions(priority=1)
         )
 
+    @mock.patch("google.cloud.spanner_dbapi.cursor.PeekIterator")
+    def test_execute_query_with_unicode_identifier_and_literal(
+        self, MockedPeekIterator
+    ):
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        mock_snapshot = mock.MagicMock()
+        connection.database.snapshot.return_value.__enter__.return_value = mock_snapshot
+        mock_result_set = mock.Mock()
+        mock_snapshot.execute_sql.return_value = mock_result_set
+
+        cursor = self._make_one(connection)
+        sql = "SELECT `tätä`, name FROM `Tëst` WHERE dept = 'café' AND id = %s"
+        cursor.execute(sql, (42,))
+
+        self.assertEqual(cursor._result_set, mock_result_set)
+        mock_snapshot.execute_sql.assert_called_once_with(
+            "SELECT `tätä`, name FROM `Tëst` WHERE dept = 'café' AND id = @a0",
+            {"a0": 42},
+            {"a0": spanner.param_types.INT64},
+            request_options=None,
+        )
+
+    def test_execute_query_with_auto_partition_mode(self):
+        connection = self._make_connection(
+            self.INSTANCE,
+            mock.MagicMock(),
+            read_only=True,
+            data_boost_enabled=True,
+            auto_partition_mode=True,
+        )
+        batch_snapshot = connection.database.batch_snapshot.return_value = (
+            mock.MagicMock()
+        )
+        mock_result_set = mock.MagicMock()
+        batch_snapshot.run_partitioned_query.return_value = mock_result_set
+
+        cursor = self._make_one(connection)
+        cursor.execute("SELECT * FROM table WHERE col = %s", (10,))
+
+        self.assertEqual(cursor._result_set, mock_result_set)
+        self.assertEqual(cursor._itr, mock_result_set)
+        batch_snapshot.run_partitioned_query.assert_called_once_with(
+            "SELECT * FROM table WHERE col = @a0",
+            params={"a0": 10},
+            param_types={"a0": spanner.param_types.INT64},
+            data_boost_enabled=True,
+        )
+
+    def test_execute_query_with_auto_partition_mode_rw_transaction_error(self):
+        from google.cloud.spanner_dbapi.exceptions import ProgrammingError
+
+        connection = self._make_connection(
+            self.INSTANCE,
+            mock.MagicMock(),
+            read_only=False,
+            auto_partition_mode=True,
+        )
+        connection._autocommit = False
+        connection._transaction_begin_marked = True
+
+        cursor = self._make_one(connection)
+        with self.assertRaises(ProgrammingError):
+            cursor.execute("SELECT * FROM table")
+
     def test_handle_dql_database_error(self):
         connection = self._make_connection(self.INSTANCE)
         cursor = self._make_one(connection)
@@ -1096,6 +1219,7 @@ class TestCursor(unittest.TestCase):
         connection = connect("test-instance", "test-database")
         cursor = connection.cursor()
         transaction_helper_mock = cursor.transaction_helper = mock.Mock()
+        transaction_helper_mock._cursor_map = {cursor: mock.Mock()}
 
         with mock.patch(
             "google.cloud.spanner_dbapi.cursor.Cursor.__next__",
@@ -1115,9 +1239,10 @@ class TestCursor(unittest.TestCase):
 
         with mock.patch(
             "google.cloud.spanner_dbapi.cursor.Cursor.__next__",
-            side_effect=(Aborted("Aborted"), iter([])),
+            side_effect=Aborted("Aborted"),
         ):
-            cursor.fetchone()
+            with self.assertRaisesRegex(Aborted, "Aborted"):
+                cursor.fetchone()
 
         transaction_helper_mock.add_fetch_statement_for_retry.assert_not_called()
         transaction_helper_mock.retry_transaction.assert_not_called()
@@ -1127,6 +1252,7 @@ class TestCursor(unittest.TestCase):
         connection = connect("test-instance", "test-database")
         cursor = connection.cursor()
         transaction_helper_mock = cursor.transaction_helper = mock.Mock()
+        transaction_helper_mock._cursor_map = {cursor: mock.Mock()}
 
         with mock.patch(
             "google.cloud.spanner_dbapi.cursor.Cursor.__iter__",
@@ -1146,9 +1272,10 @@ class TestCursor(unittest.TestCase):
 
         with mock.patch(
             "google.cloud.spanner_dbapi.cursor.Cursor.__iter__",
-            side_effect=(Aborted("Aborted"), iter([])),
+            side_effect=Aborted("Aborted"),
         ):
-            cursor.fetchall()
+            with self.assertRaisesRegex(Aborted, "Aborted"):
+                cursor.fetchall()
 
         transaction_helper_mock.add_fetch_statement_for_retry.assert_not_called()
         transaction_helper_mock.retry_transaction.assert_not_called()
@@ -1158,6 +1285,7 @@ class TestCursor(unittest.TestCase):
         connection = connect("test-instance", "test-database")
         cursor = connection.cursor()
         transaction_helper_mock = cursor.transaction_helper = mock.Mock()
+        transaction_helper_mock._cursor_map = {cursor: mock.Mock()}
 
         with mock.patch(
             "google.cloud.spanner_dbapi.cursor.Cursor.__next__",
@@ -1177,9 +1305,10 @@ class TestCursor(unittest.TestCase):
 
         with mock.patch(
             "google.cloud.spanner_dbapi.cursor.Cursor.__next__",
-            side_effect=(Aborted("Aborted"), iter([])),
+            side_effect=Aborted("Aborted"),
         ):
-            cursor.fetchmany()
+            with self.assertRaisesRegex(Aborted, "Aborted"):
+                cursor.fetchmany()
 
         transaction_helper_mock.add_fetch_statement_for_retry.assert_not_called()
         transaction_helper_mock.retry_transaction.assert_not_called()
@@ -1194,7 +1323,8 @@ class TestCursor(unittest.TestCase):
             "google.cloud.spanner_dbapi.cursor.Cursor.__iter__",
             side_effect=Exception("Exception"),
         ):
-            cursor.fetchall()
+            with self.assertRaisesRegex(Exception, "Exception"):
+                cursor.fetchall()
 
         transaction_helper_mock.add_fetch_statement_for_retry.assert_called_once()
         transaction_helper_mock.retry_transaction.assert_not_called()
@@ -1210,10 +1340,387 @@ class TestCursor(unittest.TestCase):
             "google.cloud.spanner_dbapi.cursor.Cursor.__next__",
             side_effect=Exception("Exception"),
         ):
-            cursor.fetchmany()
+            with self.assertRaisesRegex(Exception, "Exception"):
+                cursor.fetchmany()
 
         transaction_helper_mock.add_fetch_statement_for_retry.assert_not_called()
         transaction_helper_mock.retry_transaction.assert_not_called()
+
+    def _make_streamed_result_set(self, rows, error=None, on_close=None):
+        from google.protobuf.struct_pb2 import Value
+
+        from google.cloud.spanner_v1.streamed import StreamedResultSet
+        from google.cloud.spanner_v1.types.result_set import (
+            PartialResultSet,
+            ResultSetMetadata,
+        )
+        from google.cloud.spanner_v1.types.type import StructType, Type, TypeCode
+
+        metadata = ResultSetMetadata(
+            row_type=StructType(
+                fields=[StructType.Field(name="id", type_=Type(code=TypeCode.INT64))]
+            )
+        )
+
+        def response_generator():
+            try:
+                if not rows and error is None:
+                    yield PartialResultSet(metadata=metadata, last=True)
+                    return
+                for index, row_value in enumerate(rows):
+                    partial = PartialResultSet(
+                        metadata=metadata if index == 0 else None,
+                        last=error is None and index == len(rows) - 1,
+                    )
+                    partial.values.append(Value(string_value=str(row_value)))
+                    yield partial
+                if error is not None:
+                    if not rows:
+                        yield PartialResultSet(metadata=metadata)
+                    raise error
+            finally:
+                if on_close is not None:
+                    on_close()
+
+        return StreamedResultSet(response_generator())
+
+    def test_fetchall_midstream_non_aborted_error_raises(self):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        connection.run_statement = mock.Mock(
+            return_value=self._make_streamed_result_set(
+                [1, 2],
+                error=DeadlineExceeded("Deadline exceeded mid-stream"),
+            )
+        )
+
+        cursor.execute("SELECT id FROM table_name")
+        with mock.patch.object(
+            cursor.transaction_helper,
+            "retry_transaction",
+            wraps=cursor.transaction_helper.retry_transaction,
+        ) as retry_spy:
+            with self.assertRaisesRegex(
+                DeadlineExceeded, "Deadline exceeded mid-stream"
+            ):
+                cursor.fetchall()
+            retry_spy.assert_not_called()
+
+    def test_fetchmany_midstream_non_aborted_error_raises(self):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        connection.run_statement = mock.Mock(
+            return_value=self._make_streamed_result_set(
+                [1, 2],
+                error=InternalServerError("Internal error mid-stream"),
+            )
+        )
+
+        cursor.execute("SELECT id FROM table_name")
+        with self.assertRaisesRegex(InternalServerError, "Internal error mid-stream"):
+            cursor.fetchmany(5)
+
+    def test_fetchone_midstream_non_aborted_error_raises(self):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        connection.run_statement = mock.Mock(
+            return_value=self._make_streamed_result_set(
+                [1],
+                error=DeadlineExceeded("Deadline exceeded on row 2"),
+            )
+        )
+
+        cursor.execute("SELECT id FROM table_name")
+        self.assertEqual(cursor.fetchone(), (1,))
+        with self.assertRaisesRegex(DeadlineExceeded, "Deadline exceeded on row 2"):
+            cursor.fetchone()
+
+    def test_fetch_aborted_in_non_rw_mode_raises(self):
+        """Verify mid-stream Aborted propagates in read-only and autocommit modes.
+
+        Spanner never returns Aborted for read-only transactions (including
+        autocommit queries, which execute in single-use read-only snapshots), so
+        this covers the defensive/theoretical case to ensure errors are raised
+        instead of returning partial results or triggering transaction retry.
+        """
+        for read_only, autocommit in ((True, False), (True, True), (False, True)):
+            for fetch_method in ("fetchall", "fetchmany", "fetchone"):
+                with self.subTest(
+                    read_only=read_only,
+                    autocommit=autocommit,
+                    fetch_method=fetch_method,
+                ):
+                    mock_database = mock.MagicMock()
+                    connection = self._make_connection(
+                        self.INSTANCE, mock_database, read_only=read_only
+                    )
+                    connection.autocommit = autocommit
+                    mock_snapshot = mock.MagicMock()
+                    mock_snapshot.execute_sql.return_value = (
+                        self._make_streamed_result_set(
+                            [1],
+                            error=Aborted("Aborted in non-RW mode"),
+                        )
+                    )
+                    if autocommit:
+                        mock_database.snapshot.return_value.__enter__.return_value = (
+                            mock_snapshot
+                        )
+                    else:
+                        connection.snapshot_checkout = mock.Mock(
+                            return_value=mock_snapshot
+                        )
+                    cursor = self._make_one(connection)
+
+                    cursor.execute("SELECT id FROM table_name")
+                    if autocommit:
+                        self.assertFalse(connection._client_transaction_started)
+                    with (
+                        mock.patch.object(
+                            cursor.transaction_helper,
+                            "retry_transaction",
+                            wraps=cursor.transaction_helper.retry_transaction,
+                        ) as retry_spy,
+                        mock.patch.object(
+                            cursor.transaction_helper,
+                            "_set_connection_for_retry",
+                            wraps=cursor.transaction_helper._set_connection_for_retry,
+                        ) as reset_spy,
+                    ):
+                        if fetch_method == "fetchone":
+                            self.assertEqual(cursor.fetchone(), (1,))
+                            with self.assertRaisesRegex(
+                                Aborted, "Aborted in non-RW mode"
+                            ):
+                                cursor.fetchone()
+                        elif fetch_method == "fetchmany":
+                            with self.assertRaisesRegex(
+                                Aborted, "Aborted in non-RW mode"
+                            ):
+                                cursor.fetchmany(5)
+                        else:
+                            with self.assertRaisesRegex(
+                                Aborted, "Aborted in non-RW mode"
+                            ):
+                                cursor.fetchall()
+                        retry_spy.assert_not_called()
+                        reset_spy.assert_not_called()
+
+    def test_fetch_aborted_in_retry_mode_with_real_helper_raises(self):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        cursor._in_retry_mode = True
+        connection.run_statement = mock.Mock(
+            return_value=self._make_streamed_result_set(
+                [1],
+                error=Aborted("Aborted during retry"),
+            )
+        )
+
+        cursor.execute("SELECT id FROM table_name")
+        with mock.patch.object(
+            cursor.transaction_helper,
+            "retry_transaction",
+            wraps=cursor.transaction_helper.retry_transaction,
+        ) as retry_spy:
+            with self.assertRaisesRegex(Aborted, "Aborted during retry"):
+                cursor.fetchall()
+            retry_spy.assert_not_called()
+        self.assertEqual(cursor.transaction_helper._statement_result_details_list, [])
+
+    def test_fetchall_aborted_in_rw_transaction_resumes_from_retried_cursor(self):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+
+        first_result_set = self._make_streamed_result_set(
+            [1, 2],
+            error=Aborted("Aborted mid-stream"),
+        )
+        second_result_set = self._make_streamed_result_set([1, 2, 3])
+        connection.run_statement = mock.Mock(
+            side_effect=[first_result_set, second_result_set]
+        )
+
+        cursor.execute("SELECT id FROM table_name")
+        rows = cursor.fetchall()
+
+        self.assertEqual(rows, [(1,), (2,), (3,)])
+        self.assertEqual(connection.run_statement.call_count, 2)
+        self.assertIs(cursor._result_set, second_result_set)
+
+    def test_fetchmany_aborted_in_rw_transaction_resumes_from_retried_cursor(self):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+
+        first_result_set = self._make_streamed_result_set(
+            [1, 2],
+            error=Aborted("Aborted mid-stream"),
+        )
+        second_result_set = self._make_streamed_result_set([1, 2, 3])
+        connection.run_statement = mock.Mock(
+            side_effect=[first_result_set, second_result_set]
+        )
+
+        cursor.execute("SELECT id FROM table_name")
+        self.assertEqual(cursor.fetchmany(1), [(1,)])
+        rows = cursor.fetchmany(2)
+
+        self.assertEqual(rows, [(2,), (3,)])
+        self.assertEqual(connection.run_statement.call_count, 2)
+        self.assertIs(cursor._result_set, second_result_set)
+
+    def test_fetchone_aborted_in_rw_transaction_resumes_from_retried_cursor(self):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+
+        first_result_set = self._make_streamed_result_set(
+            [1],
+            error=Aborted("Aborted before row 2"),
+        )
+        second_result_set = self._make_streamed_result_set([1, 2])
+        connection.run_statement = mock.Mock(
+            side_effect=[first_result_set, second_result_set]
+        )
+
+        cursor.execute("SELECT id FROM table_name")
+        self.assertEqual(cursor.fetchone(), (1,))
+        self.assertEqual(cursor.fetchone(), (2,))
+        self.assertIsNone(cursor.fetchone())
+        self.assertEqual(connection.run_statement.call_count, 2)
+        self.assertIs(cursor._result_set, second_result_set)
+
+    def test_fetch_aborted_missing_retried_cursor_raises(self):
+        """Verify Aborted re-raises if retry_transaction() has no replay entry.
+
+        If a cursor was not replayed into TransactionRetryHelper._cursor_map
+        (for example, fetch*() called without a tracked execute() in the
+        transaction), _fetch_with_retry should re-raise the Aborted error
+        instead of failing with AttributeError on None._result_set.
+        """
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        cursor._itr = mock.MagicMock()
+        cursor._itr.__next__.side_effect = Aborted("Aborted without replay")
+        cursor.transaction_helper = mock.Mock()
+        cursor.transaction_helper._cursor_map = {}
+
+        with self.assertRaisesRegex(Aborted, "Aborted without replay"):
+            cursor.fetchall()
+        cursor.transaction_helper.retry_transaction.assert_called_once_with()
+
+    def test_fetchall_multiple_aborts_in_rw_transaction_recovers(self):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+
+        first_result_set = self._make_streamed_result_set(
+            [1, 2],
+            error=Aborted("Aborted attempt 1"),
+        )
+        second_result_set = self._make_streamed_result_set(
+            [1],
+            error=Aborted("Aborted attempt 2"),
+        )
+        third_result_set = self._make_streamed_result_set([1, 2, 3])
+        connection.run_statement = mock.Mock(
+            side_effect=[first_result_set, second_result_set, third_result_set]
+        )
+
+        cursor.execute("SELECT id FROM table_name")
+        rows = cursor.fetchall()
+
+        self.assertEqual(rows, [(1,), (2,), (3,)])
+        self.assertEqual(connection.run_statement.call_count, 3)
+        self.assertIs(cursor._result_set, third_result_set)
+
+    def test_close_superseded_unexhausted_stream_on_aborted_retry(self):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+
+        superseded_closed = False
+
+        def on_close():
+            nonlocal superseded_closed
+            superseded_closed = True
+
+        # Two chunks without error: PeekIterator pulls chunk 1 during execute(),
+        # leaving response_generator suspended (open) before chunk 2.
+        first_result_set = self._make_streamed_result_set([1, 2], on_close=on_close)
+        second_result_set = self._make_streamed_result_set([1, 2, 3])
+        connection.run_statement = mock.Mock(
+            side_effect=[first_result_set, second_result_set]
+        )
+
+        cursor.execute("SELECT id FROM table_name")
+        self.assertFalse(superseded_closed)
+
+        original_itr = cursor._itr
+
+        # Simulate Aborted occurring while the superseded generator is still open.
+        def aborting_iterator():
+            self.assertFalse(superseded_closed)
+            yield next(original_itr)
+            self.assertFalse(superseded_closed)
+            raise Aborted("Aborted while stream open")
+
+        cursor._itr = aborting_iterator()
+        rows = cursor.fetchall()
+
+        self.assertTrue(superseded_closed)
+        self.assertEqual(rows, [(1,), (2,), (3,)])
+        self.assertIs(cursor._result_set, second_result_set)
+
+    def test_close_result_set_edge_cases(self):
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        cursor = self._make_one(connection)
+
+        # 1. No active result set: should be a safe no-op.
+        cursor._result_set = None
+        cursor._close_result_set()
+
+        # 2. result_set.close() raises and _response_iterator is None: error is
+        # suppressed and missing _response_iterator is ignored.
+        failing_result_set = mock.Mock()
+        failing_result_set.close.side_effect = RuntimeError("close failed")
+        failing_result_set._response_iterator = None
+        cursor._result_set = failing_result_set
+        cursor._close_result_set()
+        failing_result_set.close.assert_called_once_with()
+
+        # 3. Result set without .close() whose _response_iterator is a plain
+        # iterator (e.g. iter([...]) used by client-side statements) without .close().
+        non_closable_iter_result_set = mock.Mock(spec=["_response_iterator"])
+        non_closable_iter_result_set._response_iterator = iter([])
+        cursor._result_set = non_closable_iter_result_set
+        cursor._close_result_set()
+
+        # 4. _response_iterator.close() raises: error is suppressed so cleanup
+        # never masks the Aborted retry flow.
+        failing_iter_result_set = mock.Mock(spec=["_response_iterator"])
+        failing_iter_result_set._response_iterator = mock.Mock()
+        failing_iter_result_set._response_iterator.close.side_effect = RuntimeError(
+            "iterator close failed"
+        )
+        cursor._result_set = failing_iter_result_set
+        cursor._close_result_set()
+        failing_iter_result_set._response_iterator.close.assert_called_once_with()
+
+    def test_fetch_unsupported_statement_type_raises(self):
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        cursor = self._make_one(connection)
+        with self.assertRaisesRegex(
+            ValueError, "Unsupported cursor statement type: INVALID_TYPE"
+        ):
+            cursor._fetch("INVALID_TYPE")
 
     @mock.patch("google.cloud.spanner_v1.Client")
     def test_ddls_with_semicolon(self, mock_client):
@@ -1251,3 +1758,859 @@ class TestCursor(unittest.TestCase):
         )
 
         self.assertEqual(connection._ddl_statements, EXP_DDLS)
+
+    def test_execute_ddl_statement_not_added_to_transaction_helper(self):
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        cursor = self._make_one(connection)
+        sql = "CREATE TABLE table_name (row_id INT64) PRIMARY KEY (row_id)"
+        transaction_helper_mock = cursor.transaction_helper = mock.Mock()
+
+        cursor.execute(sql=sql)
+
+        self.assertEqual(connection._ddl_statements, [sql])
+        transaction_helper_mock.add_execute_statement_for_retry.assert_not_called()
+
+    @mock.patch("google.cloud.spanner_dbapi.cursor.PeekIterator")
+    def test_execute_ddl_statement_exception_not_retried_on_aborted_dml(
+        self, mock_peek_iterator
+    ):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        invalid_ddl_sql = (
+            "CREATE TABLE table_name (row_id INT64) PRIMARY KEY (row_id);"
+            "UPDATE table_name SET row_id = 1"
+        )
+        update_sql = "UPDATE table_name SET row_id = 1"
+
+        orig_batch_ddls = cursor.__class__._batch_DDLs
+        with mock.patch.object(
+            cursor.__class__,
+            "_batch_DDLs",
+            side_effect=lambda sql: orig_batch_ddls(cursor, sql),
+        ) as mock_batch_ddls:
+            with self.assertRaises(ValueError):
+                cursor.execute(sql=invalid_ddl_sql)
+
+            self.assertEqual(connection._ddl_statements, [])
+            self.assertEqual(
+                cursor.transaction_helper._statement_result_details_list, []
+            )
+            self.assertEqual(mock_batch_ddls.call_count, 1)
+
+            metadata_mock = mock.Mock()
+            metadata_mock.trailing_metadata.return_value = {}
+            connection.run_statement = mock.Mock(
+                side_effect=[
+                    Aborted("Aborted", errors=[metadata_mock]),
+                    mock.MagicMock(),
+                ]
+            )
+
+            cursor.execute(sql=update_sql)
+            self.assertEqual(connection.run_statement.call_count, 2)
+            self.assertEqual(mock_batch_ddls.call_count, 1)
+            mock_database.update_ddl.assert_not_called()
+
+    @mock.patch("google.cloud.spanner_dbapi.cursor.PeekIterator")
+    def test_execute_ddl_then_aborted_dml_does_not_requeue_ddl(
+        self, mock_peek_iterator
+    ):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        ddl_sql = "CREATE TABLE table_name (row_id INT64) PRIMARY KEY (row_id)"
+        insert_sql = "INSERT INTO table_name (row_id) VALUES (1)"
+        select_sql = "SELECT row_id FROM table_name"
+
+        cursor.execute(sql=ddl_sql)
+        self.assertEqual(connection._ddl_statements, [ddl_sql])
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+        connection.run_statement = mock.Mock(
+            side_effect=[
+                Aborted("Aborted", errors=[metadata_mock]),
+                mock.MagicMock(),
+                mock.MagicMock(),
+            ]
+        )
+
+        cursor.execute(sql=insert_sql)
+        self.assertEqual(connection._ddl_statements, [])
+        mock_database.update_ddl.assert_called_once_with([ddl_sql])
+
+        cursor.execute(sql=select_sql)
+        mock_database.update_ddl.assert_called_once_with([ddl_sql])
+
+    @mock.patch("google.cloud.spanner_dbapi.cursor.PeekIterator")
+    def test_execute_ddl_then_dml_retry_replays_prior_dml_without_replaying_ddl(
+        self, mock_peek_iterator
+    ):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        ddl_sql = "CREATE TABLE table_name (row_id INT64) PRIMARY KEY (row_id)"
+        insert_1_sql = "INSERT INTO table_name (row_id) VALUES (1)"
+        insert_2_sql = "INSERT INTO table_name (row_id) VALUES (2)"
+
+        # 1. Execute DDL
+        cursor.execute(sql=ddl_sql)
+        self.assertEqual(connection._ddl_statements, [ddl_sql])
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+
+        # 2. insert_1 succeeds; insert_2 aborts on attempt 1, triggering retry of insert_1 and retry of insert_2
+        connection.run_statement = mock.Mock(
+            side_effect=[
+                mock.MagicMock(),  # insert_1 (attempt 1 -> succeeds)
+                Aborted(
+                    "Aborted", errors=[metadata_mock]
+                ),  # insert_2 (attempt 1 -> aborts)
+                mock.MagicMock(),  # insert_1 (replayed by retry_transaction)
+                mock.MagicMock(),  # insert_2 (attempt 2 -> succeeds)
+            ]
+        )
+
+        cursor.execute(sql=insert_1_sql)
+        mock_database.update_ddl.assert_called_once_with([ddl_sql])
+        self.assertEqual(connection._ddl_statements, [])
+        self.assertEqual(
+            len(cursor.transaction_helper._statement_result_details_list), 1
+        )
+
+        # 3. insert_2 aborts and triggers retry_transaction()
+        cursor.execute(sql=insert_2_sql)
+
+        # Assert insert_1 was replayed, insert_2 was retried, and update_ddl was NOT called a second time
+        self.assertEqual(connection.run_statement.call_count, 4)
+        mock_database.update_ddl.assert_called_once_with([ddl_sql])
+        self.assertEqual(connection._ddl_statements, [])
+
+    def test_execute_ddl_then_close_clears_ddl(self):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        ddl_sql = "CREATE TABLE canceled_table (id INT64) PRIMARY KEY (id)"
+
+        cursor.execute(sql=ddl_sql)
+        self.assertEqual(connection._ddl_statements, [ddl_sql])
+
+        connection.close()
+        self.assertEqual(connection._ddl_statements, [])
+        mock_database.update_ddl.assert_not_called()
+
+    def test_execute_ddl_then_rollback_and_close_clears_ddl(self):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        ddl_sql = "CREATE TABLE canceled_table (id INT64) PRIMARY KEY (id)"
+
+        cursor.execute(sql=ddl_sql)
+        self.assertEqual(connection._ddl_statements, [ddl_sql])
+
+        connection.rollback()
+        self.assertEqual(connection._ddl_statements, [])
+
+        connection.close()
+        mock_database.update_ddl.assert_not_called()
+
+    @mock.patch("google.cloud.spanner_dbapi.cursor.PeekIterator")
+    def test_execute_ddl_then_rollback_and_autocommit_query_does_not_execute_ddl(
+        self, mock_peek_iterator
+    ):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        ddl_sql = "CREATE TABLE canceled_table (id INT64) PRIMARY KEY (id)"
+
+        cursor.execute(sql=ddl_sql)
+        self.assertEqual(connection._ddl_statements, [ddl_sql])
+
+        connection.rollback()
+        self.assertEqual(connection._ddl_statements, [])
+
+        connection.autocommit = True
+        cursor.execute(sql="SELECT 1")
+
+        mock_database.update_ddl.assert_not_called()
+
+    @mock.patch("google.cloud.spanner_dbapi.cursor.PeekIterator")
+    def test_execute_ddl_then_autocommit_without_rollback_executes_ddl(
+        self, mock_peek_iterator
+    ):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        ddl_sql = "CREATE TABLE valid_table (id INT64) PRIMARY KEY (id)"
+
+        cursor.execute(sql=ddl_sql)
+        self.assertEqual(connection._ddl_statements, [ddl_sql])
+
+        connection.autocommit = True
+        self.assertEqual(connection._ddl_statements, [])
+        mock_database.update_ddl.assert_called_once_with([ddl_sql])
+
+        cursor.execute(sql="SELECT 1")
+        mock_database.update_ddl.assert_called_once_with([ddl_sql])
+
+    @mock.patch("google.cloud.spanner_dbapi.cursor.PeekIterator")
+    def test_execute_ddl_then_rollback_and_dml_does_not_execute_ddl(
+        self, mock_peek_iterator
+    ):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        ddl_sql = "CREATE TABLE canceled_table (id INT64) PRIMARY KEY (id)"
+        insert_sql = "INSERT INTO users (id) VALUES (1)"
+
+        cursor.execute(sql=ddl_sql)
+        self.assertEqual(connection._ddl_statements, [ddl_sql])
+
+        connection.rollback()
+
+        connection.run_statement = mock.Mock(return_value=mock.MagicMock())
+        cursor.execute(sql=insert_sql)
+        connection.commit()
+
+        mock_database.update_ddl.assert_not_called()
+
+    @mock.patch("google.cloud.spanner_dbapi.cursor.batch_dml_executor.run_batch_dml")
+    def test_execute_ddl_then_rollback_and_executemany_does_not_execute_ddl(
+        self, mock_run_batch_dml
+    ):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        ddl_sql = "CREATE TABLE canceled_table (id INT64) PRIMARY KEY (id)"
+        insert_sql = "INSERT INTO users (id) VALUES (%s)"
+
+        cursor.execute(sql=ddl_sql)
+        self.assertEqual(connection._ddl_statements, [ddl_sql])
+
+        connection.rollback()
+
+        cursor.executemany(insert_sql, [(1,), (2,)])
+        connection.commit()
+
+        mock_database.update_ddl.assert_not_called()
+
+    def test_execute_ddl_then_rollback_and_ddl_does_not_execute_canceled_ddl(self):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        canceled_ddl = "CREATE TABLE canceled_table (id INT64) PRIMARY KEY (id)"
+        valid_ddl = "CREATE TABLE valid_table (id INT64) PRIMARY KEY (id)"
+
+        cursor.execute(sql=canceled_ddl)
+        self.assertEqual(connection._ddl_statements, [canceled_ddl])
+
+        connection.rollback()
+
+        cursor.execute(sql=valid_ddl)
+        connection.commit()
+
+        mock_database.update_ddl.assert_called_once_with([valid_ddl])
+        self.assertEqual(connection._ddl_statements, [])
+
+    @mock.patch("google.cloud.spanner_dbapi.cursor.PeekIterator")
+    def test_execute_dml_then_ddl_then_rollback_discards_ddl(self, mock_peek_iterator):
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        cursor = self._make_one(connection)
+        connection.run_statement = mock.Mock(return_value=mock.MagicMock())
+        dml_sql = "INSERT INTO users (id) VALUES (1)"
+        ddl_sql = "CREATE TABLE canceled_table (id INT64) PRIMARY KEY (id)"
+
+        cursor.execute(sql=dml_sql)
+        cursor.execute(sql=ddl_sql)
+        self.assertEqual(connection._ddl_statements, [ddl_sql])
+
+        connection.rollback()
+        self.assertEqual(connection._ddl_statements, [])
+
+        cursor.execute(sql="SELECT 1")
+        connection.commit()
+        mock_database.update_ddl.assert_not_called()
+
+    def test_execute_partitioned_dml_passes_statement_params(self):
+        from google.cloud.spanner_v1 import Type, TypeCode
+
+        mock_database = mock.MagicMock()
+        mock_database.execute_partitioned_dml.return_value = 10
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        connection.autocommit = True
+        connection.set_autocommit_dml_mode(AutocommitDmlMode.PARTITIONED_NON_ATOMIC)
+        cursor = self._make_one(connection)
+
+        # 1. Pyformat positional parameters (list)
+        cursor.execute("DELETE FROM users WHERE id = %s", [42])
+        self.assertEqual(cursor.rowcount, 10)
+        mock_database.execute_partitioned_dml.assert_called_once_with(
+            "DELETE FROM users WHERE id = @a0",
+            params={"a0": 42},
+            param_types={"a0": Type(code=TypeCode.INT64)},
+            request_options=None,
+        )
+
+        # 2. Pyformat positional parameters (tuple)
+        mock_database.reset_mock()
+        cursor.execute("DELETE FROM users WHERE id = %s", (42,))
+        self.assertEqual(cursor.rowcount, 10)
+        mock_database.execute_partitioned_dml.assert_called_once_with(
+            "DELETE FROM users WHERE id = @a0",
+            params={"a0": 42},
+            param_types={"a0": Type(code=TypeCode.INT64)},
+            request_options=None,
+        )
+
+        # 3. Named Spanner parameters
+        mock_database.reset_mock()
+        mock_database.execute_partitioned_dml.return_value = 5
+        cursor.execute(
+            "UPDATE users SET active = @status WHERE id = @user_id",
+            {"status": False, "user_id": 100},
+        )
+        self.assertEqual(cursor.rowcount, 5)
+        mock_database.execute_partitioned_dml.assert_called_once_with(
+            "UPDATE users SET active = @status WHERE id = @user_id",
+            params={"status": False, "user_id": 100},
+            param_types={
+                "status": Type(code=TypeCode.BOOL),
+                "user_id": Type(code=TypeCode.INT64),
+            },
+            request_options=None,
+        )
+
+        # 4. Pyformat named parameters (%(key)s)
+        mock_database.reset_mock()
+        mock_database.execute_partitioned_dml.return_value = 7
+        cursor.execute(
+            "UPDATE users SET active = %(status)s WHERE id = %(user_id)s",
+            {"status": True, "user_id": 200},
+        )
+        self.assertEqual(cursor.rowcount, 7)
+        mock_database.execute_partitioned_dml.assert_called_once_with(
+            "UPDATE users SET active = @a0 WHERE id = @a1",
+            params={"a0": "True", "a1": "200"},
+            param_types={
+                "a0": Type(code=TypeCode.STRING),
+                "a1": Type(code=TypeCode.STRING),
+            },
+            request_options=None,
+        )
+
+        # 5. Parameterless query with explicit WHERE 1=1
+        mock_database.reset_mock()
+        mock_database.execute_partitioned_dml.return_value = 100
+        cursor.execute("DELETE FROM users WHERE 1=1")
+        self.assertEqual(cursor.rowcount, 100)
+        mock_database.execute_partitioned_dml.assert_called_once_with(
+            "DELETE FROM users WHERE 1=1",
+            params=None,
+            param_types=None,
+            request_options=None,
+        )
+
+    def test_execute_partitioned_dml_does_not_add_dummy_where(self):
+        """Partitioned DML statements must NOT automatically receive a dummy WHERE 1=1."""
+        from google.cloud.spanner_v1 import Type, TypeCode
+
+        mock_database = mock.MagicMock()
+        mock_database.execute_partitioned_dml.return_value = 50
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        connection.autocommit = True
+        connection.set_autocommit_dml_mode(AutocommitDmlMode.PARTITIONED_NON_ATOMIC)
+        cursor = self._make_one(connection)
+
+        # Unqualified UPDATE with parameters must NOT have WHERE 1=1 appended
+        cursor.execute("UPDATE users SET active = %s", [True])
+        self.assertEqual(cursor.rowcount, 50)
+        mock_database.execute_partitioned_dml.assert_called_once_with(
+            "UPDATE users SET active = @a0",
+            params={"a0": True},
+            param_types={"a0": Type(code=TypeCode.BOOL)},
+            request_options=None,
+        )
+
+        # Unqualified DELETE must NOT have WHERE 1=1 appended
+        mock_database.reset_mock()
+        cursor.execute("DELETE FROM users")
+        self.assertEqual(cursor.rowcount, 50)
+        mock_database.execute_partitioned_dml.assert_called_once_with(
+            "DELETE FROM users",
+            params=None,
+            param_types=None,
+            request_options=None,
+        )
+
+    def test_execute_partitioned_dml_skipped_when_in_transaction(self):
+        """Statements executed in an explicit transaction must not run as Partitioned DML."""
+        mock_database = mock.MagicMock()
+        connection = self._make_connection(self.INSTANCE, mock_database)
+        connection.autocommit = True
+        connection.set_autocommit_dml_mode(AutocommitDmlMode.PARTITIONED_NON_ATOMIC)
+        # Transaction started at client side
+        connection.autocommit = False
+        cursor = self._make_one(connection)
+        connection.run_statement = mock.MagicMock()
+
+        cursor.execute("UPDATE users SET active = true WHERE id = 1")
+        mock_database.execute_partitioned_dml.assert_not_called()
+
+    def test_executemany_unqualified_update_adds_dummy_where(self):
+        """Unqualified updates/deletes in executemany should receive a dummy WHERE 1=1."""
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        cursor = self._make_one(connection)
+
+        with mock.patch(
+            "google.cloud.spanner_dbapi.batch_dml_executor.run_batch_dml"
+        ) as mock_batch:
+            cursor.executemany("UPDATE users SET active = %s", [(True,), (False,)])
+            statements = mock_batch.call_args[0][1]
+            self.assertEqual(len(statements), 2)
+            self.assertEqual(
+                statements[0].sql, "UPDATE users SET active = @a0 WHERE 1=1"
+            )
+            self.assertEqual(
+                statements[1].sql, "UPDATE users SET active = @a0 WHERE 1=1"
+            )
+
+    def test_execute_unqualified_update_in_transaction_adds_dummy_where(self):
+        """Unqualified UPDATE in an explicit transaction must receive a dummy WHERE 1=1."""
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = False
+        cursor = self._make_one(connection)
+        connection.run_statement = mock.MagicMock()
+
+        cursor.execute("UPDATE users SET active = true")
+        connection.run_statement.assert_called_once()
+        statement = connection.run_statement.call_args[0][0]
+        self.assertEqual(statement.sql, "UPDATE users SET active = true WHERE 1=1")
+
+    def test_execute_batch_mode_dml_unqualified_update_adds_dummy_where(self):
+        """Unqualified UPDATE in batch DML mode must receive a dummy WHERE 1=1."""
+        from google.cloud.spanner_dbapi.connection import BatchMode
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection._batch_mode = BatchMode.DML
+        connection.execute_batch_dml_statement = mock.MagicMock()
+        cursor = self._make_one(connection)
+
+        cursor.execute("UPDATE users SET active = true")
+        connection.execute_batch_dml_statement.assert_called_once()
+        parsed_statement = connection.execute_batch_dml_statement.call_args[0][0]
+        self.assertEqual(
+            parsed_statement.statement.sql, "UPDATE users SET active = true WHERE 1=1"
+        )
+
+    def test_transaction_retry_unqualified_dml_does_not_duplicate_where_clause(self):
+        """Transaction retry of an unqualified UPDATE must not add WHERE 1=1 a second time."""
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = False
+        cursor = self._make_one(connection)
+
+        update_1_sql = "UPDATE table_name SET col = 1"
+        update_2_sql = "UPDATE table_name SET col = 2"
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+
+        mock_result_set = mock.MagicMock()
+        mock_result_set.metadata.row_type = None
+
+        connection.run_statement = mock.Mock(
+            side_effect=[
+                mock_result_set,  # update_1 (attempt 1 -> succeeds)
+                Aborted(
+                    "Aborted", errors=[metadata_mock]
+                ),  # update_2 (attempt 1 -> aborts)
+                mock_result_set,  # update_1 (replayed by retry_transaction)
+                mock_result_set,  # update_2 (attempt 2 -> succeeds)
+            ]
+        )
+
+        cursor.execute(sql=update_1_sql)
+        cursor.execute(sql=update_2_sql)
+
+        self.assertEqual(connection.run_statement.call_count, 4)
+        # Attempt 1 of update_1
+        statement_attempt_1 = connection.run_statement.call_args_list[0][0][0]
+        self.assertEqual(
+            statement_attempt_1.sql, "UPDATE table_name SET col = 1 WHERE 1=1"
+        )
+
+        # Retry replay of update_1
+        statement_retry = connection.run_statement.call_args_list[2][0][0]
+        self.assertEqual(statement_retry.sql, "UPDATE table_name SET col = 1 WHERE 1=1")
+        self.assertNotIn("WHERE 1=1 WHERE 1=1", statement_retry.sql)
+
+    def test_transaction_retry_unqualified_executemany_does_not_duplicate_where_clause(
+        self,
+    ):
+        """Transaction retry of an unqualified executemany must not add WHERE 1=1 a second time."""
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = False
+        cursor = self._make_one(connection)
+
+        operation = "UPDATE table_name SET col = %s"
+        params_seq = [(1,), (2,)]
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+
+        mock_result_set = mock.MagicMock()
+
+        # Step 1: executemany succeeds
+        with mock.patch(
+            "google.cloud.spanner_dbapi.batch_dml_executor.run_batch_dml",
+            return_value=mock_result_set,
+        ) as mock_batch:
+            cursor.executemany(operation, params_seq)
+            first_statements = mock_batch.call_args[0][1]
+            self.assertEqual(
+                first_statements[0].sql, "UPDATE table_name SET col = @a0 WHERE 1=1"
+            )
+            self.assertEqual(
+                first_statements[1].sql, "UPDATE table_name SET col = @a0 WHERE 1=1"
+            )
+
+        # Step 2: a subsequent execute aborts, triggering retry of executemany and the subsequent execute
+        connection.run_statement = mock.Mock(
+            side_effect=[
+                Aborted("Aborted", errors=[metadata_mock]),  # aborts
+                mock.MagicMock(),  # retry succeeds
+            ]
+        )
+
+        with mock.patch(
+            "google.cloud.spanner_dbapi.batch_dml_executor.run_batch_dml",
+            return_value=mock_result_set,
+        ) as mock_batch_retry:
+            cursor.execute("UPDATE other_table SET col = 3")
+
+            # Verify that executemany was replayed by retry_transaction
+            mock_batch_retry.assert_called_once()
+            retried_statements = mock_batch_retry.call_args[0][1]
+            self.assertEqual(
+                retried_statements[0].sql, "UPDATE table_name SET col = @a0 WHERE 1=1"
+            )
+            self.assertEqual(
+                retried_statements[1].sql, "UPDATE table_name SET col = @a0 WHERE 1=1"
+            )
+            self.assertNotIn("WHERE 1=1 WHERE 1=1", retried_statements[0].sql)
+            self.assertNotIn("WHERE 1=1 WHERE 1=1", retried_statements[1].sql)
+
+    def _assert_autocommit_begin_retry_preserves_state(self, use_sql_begin: bool):
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        cursor = self._make_one(connection)
+        if use_sql_begin:
+            cursor.execute("BEGIN")
+            self.assertEqual(
+                cursor.transaction_helper._statement_result_details_list, []
+            )
+        else:
+            connection.begin()
+        self.assertTrue(connection._transaction_begin_marked)
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+        mock_result_set = mock.MagicMock()
+        mock_result_set.metadata.row_type = None
+        mock_result_set.stats.row_count_exact = 1
+
+        connection.run_statement = mock.Mock(
+            side_effect=[
+                mock_result_set,
+                Aborted("Aborted", errors=[metadata_mock]),
+                mock_result_set,
+                mock_result_set,
+            ]
+        )
+
+        cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
+        cursor.execute("UPDATE singers SET name = 'b' WHERE id = 2")
+
+        self.assertTrue(connection._transaction_begin_marked)
+        self.assertTrue(connection._client_transaction_started)
+        self.assertEqual(connection.run_statement.call_count, 4)
+        connection.database.run_in_transaction.assert_not_called()
+
+    def test_autocommit_explicit_begin_retry_preserves_transaction_state(self):
+        """Retrying after Aborted in an autocommit + begin() transaction must not fall back to autocommit."""
+        self._assert_autocommit_begin_retry_preserves_state(use_sql_begin=False)
+
+    def test_autocommit_sql_begin_retry_preserves_transaction_state(self):
+        """Successful SQL BEGIN is not replayed as a statement and preserves transaction state on retry."""
+        self._assert_autocommit_begin_retry_preserves_state(use_sql_begin=True)
+
+    def test_failed_sql_begin_is_recorded_and_verified_on_retry(self):
+        """A failing SQL BEGIN must still be recorded and fail deterministically on retry."""
+        from google.cloud.spanner_dbapi.exceptions import OperationalError
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        connection.begin()
+        cursor = self._make_one(connection)
+
+        with self.assertRaisesRegex(
+            OperationalError, "A transaction has already started"
+        ):
+            cursor.execute("BEGIN")
+
+        self.assertEqual(
+            len(cursor.transaction_helper._statement_result_details_list), 1
+        )
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+        mock_result_set = mock.MagicMock()
+        mock_result_set.metadata.row_type = None
+        mock_result_set.stats.row_count_exact = 1
+
+        connection.run_statement = mock.Mock(
+            side_effect=[
+                Aborted("Aborted", errors=[metadata_mock]),
+                mock_result_set,
+            ]
+        )
+
+        cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
+
+        self.assertTrue(connection._transaction_begin_marked)
+        self.assertEqual(connection.run_statement.call_count, 2)
+        connection.database.run_in_transaction.assert_not_called()
+
+    def test_should_record_execute_for_retry_matrix(self):
+        """Verify _should_record_execute_for_retry across all statement types and outcomes."""
+        from google.cloud.spanner_dbapi.parsed_statement import ClientSideStatementType
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        cursor = self._make_one(connection)
+        error = RuntimeError("failure")
+
+        cursor._in_retry_mode = True
+        cursor._parsed_statement = ParsedStatement(StatementType.UPDATE, Statement("u"))
+        self.assertFalse(cursor._should_record_execute_for_retry(None))
+        self.assertFalse(cursor._should_record_execute_for_retry(error))
+
+        cursor._in_retry_mode = False
+        cursor._parsed_statement = None
+        self.assertTrue(cursor._should_record_execute_for_retry(None))
+        self.assertTrue(cursor._should_record_execute_for_retry(error))
+
+        cursor._parsed_statement = ParsedStatement(
+            StatementType.DDL, Statement("CREATE TABLE T (Id INT64) PRIMARY KEY (Id)")
+        )
+        self.assertFalse(cursor._should_record_execute_for_retry(None))
+        self.assertFalse(cursor._should_record_execute_for_retry(error))
+
+        cursor._parsed_statement = ParsedStatement(
+            StatementType.CLIENT_SIDE, Statement("CUSTOM"), None
+        )
+        self.assertTrue(cursor._should_record_execute_for_retry(None))
+        self.assertTrue(cursor._should_record_execute_for_retry(error))
+
+        for statement_type in ClientSideStatementType:
+            cursor._parsed_statement = ParsedStatement(
+                StatementType.CLIENT_SIDE,
+                Statement(statement_type.name),
+                statement_type,
+            )
+            self.assertEqual(
+                cursor._should_record_execute_for_retry(None),
+                statement_type.should_record_success_for_retry,
+            )
+            self.assertEqual(
+                cursor._should_record_execute_for_retry(error),
+                statement_type.should_record_failure_for_retry,
+            )
+
+        for statement_type in (
+            StatementType.QUERY,
+            StatementType.UPDATE,
+            StatementType.INSERT,
+            StatementType.UNKNOWN,
+        ):
+            cursor._parsed_statement = ParsedStatement(statement_type, Statement("SQL"))
+            self.assertTrue(cursor._should_record_execute_for_retry(None))
+            self.assertTrue(cursor._should_record_execute_for_retry(error))
+
+    def test_autocommit_false_sql_commit_and_rollback_not_recorded(self):
+        """Successful and failed SQL COMMIT/ROLLBACK must not leak into the next transaction."""
+        from google.cloud.spanner_dbapi.exceptions import OperationalError
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = False
+        cursor = self._make_one(connection)
+
+        cursor.execute("COMMIT")
+        self.assertEqual(cursor.transaction_helper._statement_result_details_list, [])
+
+        cursor.execute("ROLLBACK")
+        self.assertEqual(cursor.transaction_helper._statement_result_details_list, [])
+
+        with mock.patch.object(
+            connection,
+            "commit",
+            side_effect=OperationalError("commit failed"),
+        ):
+            with self.assertRaisesRegex(OperationalError, "commit failed"):
+                cursor.execute("COMMIT")
+        self.assertEqual(cursor.transaction_helper._statement_result_details_list, [])
+
+        with mock.patch.object(
+            connection,
+            "rollback",
+            side_effect=OperationalError("rollback failed"),
+        ):
+            with self.assertRaisesRegex(OperationalError, "rollback failed"):
+                cursor.execute("ROLLBACK")
+        self.assertEqual(cursor.transaction_helper._statement_result_details_list, [])
+
+    def test_autocommit_false_explicit_begin_retry_preserves_begin_marked(self):
+        """With autocommit=False, explicit begin() remains marked across retry."""
+        from google.cloud.spanner_dbapi.exceptions import OperationalError
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = False
+        connection.begin()
+        cursor = self._make_one(connection)
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+        mock_result_set = mock.MagicMock()
+        mock_result_set.metadata.row_type = None
+        mock_result_set.stats.row_count_exact = 1
+
+        connection.run_statement = mock.Mock(
+            side_effect=[
+                Aborted("Aborted", errors=[metadata_mock]),
+                mock_result_set,
+            ]
+        )
+
+        cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
+
+        self.assertTrue(connection._transaction_begin_marked)
+        with self.assertRaisesRegex(
+            OperationalError, "A transaction has already started"
+        ):
+            connection.begin()
+
+    def test_autocommit_explicit_begin_multiple_aborts_and_first_statement_abort(self):
+        """Repeated Aborted errors on the first statement preserve begin state without crashing."""
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        connection.begin()
+        cursor = self._make_one(connection)
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+        mock_result_set = mock.MagicMock()
+        mock_result_set.metadata.row_type = None
+        mock_result_set.stats.row_count_exact = 1
+
+        connection.run_statement = mock.Mock(
+            side_effect=[
+                Aborted("Aborted 1", errors=[metadata_mock]),
+                Aborted("Aborted 2", errors=[metadata_mock]),
+                mock_result_set,
+            ]
+        )
+
+        cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
+
+        self.assertTrue(connection._transaction_begin_marked)
+        self.assertTrue(connection._client_transaction_started)
+        self.assertEqual(connection.run_statement.call_count, 3)
+        connection.database.run_in_transaction.assert_not_called()
+
+    def test_autocommit_explicit_begin_invalid_statement_caught_then_aborted(self):
+        """A caught Invalid Statement (_parsed_statement is None) is recorded and verified on retry."""
+        from google.cloud.spanner_dbapi.exceptions import ProgrammingError
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        connection.begin()
+        cursor = self._make_one(connection)
+
+        with self.assertRaisesRegex(ProgrammingError, "Invalid Statement."):
+            cursor.execute("")
+
+        self.assertEqual(
+            len(cursor.transaction_helper._statement_result_details_list), 1
+        )
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+        mock_result_set = mock.MagicMock()
+        mock_result_set.metadata.row_type = None
+        mock_result_set.stats.row_count_exact = 1
+
+        connection.run_statement = mock.Mock(
+            side_effect=[
+                Aborted("Aborted", errors=[metadata_mock]),
+                mock_result_set,
+            ]
+        )
+
+        cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")
+
+        self.assertTrue(connection._transaction_begin_marked)
+        self.assertEqual(connection.run_statement.call_count, 2)
+        connection.database.run_in_transaction.assert_not_called()
+
+    def test_reset_clears_parsed_statement_on_classify_failure(self):
+        """A classify_statement failure after COMMIT/DDL must not inherit stale _parsed_statement."""
+        from google.cloud.spanner_dbapi.exceptions import Error
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        connection.begin()
+        cursor = self._make_one(connection)
+
+        cursor.execute(
+            "CREATE TABLE Singers (SingerId INT64 NOT NULL) PRIMARY KEY (SingerId)"
+        )
+        self.assertIsNotNone(cursor._parsed_statement)
+
+        with self.assertRaisesRegex(Error, "pyformat_args"):
+            cursor.execute("SELECT %s", (1, 2))
+
+        self.assertIsNone(cursor._parsed_statement)
+        self.assertEqual(
+            len(cursor.transaction_helper._statement_result_details_list), 1
+        )
+
+    def test_caught_statement_failure_succeeds_on_retry_raises_retry_aborted(self):
+        """If a caught failing statement succeeds during replay, retry must raise RetryAborted."""
+        from google.cloud.spanner_dbapi.exceptions import OperationalError, RetryAborted
+        from google.cloud.spanner_dbapi.transaction_helper import RETRY_ABORTED_ERROR
+
+        connection = self._make_connection(self.INSTANCE, mock.MagicMock())
+        connection.autocommit = True
+        connection.begin()
+        cursor = self._make_one(connection)
+
+        with self.assertRaisesRegex(
+            OperationalError, "A transaction has already started"
+        ):
+            cursor.execute("BEGIN")
+
+        metadata_mock = mock.Mock()
+        metadata_mock.trailing_metadata.return_value = {}
+        connection.run_statement = mock.Mock(
+            side_effect=Aborted("Aborted", errors=[metadata_mock])
+        )
+
+        # Simulate the first BEGIN no longer failing on replay (e.g. if state diverged).
+        with mock.patch.object(
+            connection,
+            "begin",
+            return_value=None,
+        ):
+            with self.assertRaisesRegex(RetryAborted, RETRY_ABORTED_ERROR):
+                cursor.execute("UPDATE singers SET name = 'a' WHERE id = 1")

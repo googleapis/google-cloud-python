@@ -353,6 +353,44 @@ class MemorystoreGrpcAsyncIOTransport(MemorystoreTransport):
         return self._operations_client
 
     @property
+    def list_acl_policies(
+        self,
+    ) -> Callable[
+        [memorystore.ListAclPoliciesRequest],
+        Awaitable[memorystore.ListAclPoliciesResponse],
+    ]:
+        r"""Return a callable for the list acl policies method over gRPC.
+
+        Lists all ACL policies owned by a project in either the
+        specified location (region) or all locations.
+
+        The location should have the following format:
+
+        - ``projects/{project_id}/locations/{location_id}``
+
+        If ``location_id`` is specified as ``-`` (wildcard), then all
+        regions available to the project are queried, and the results
+        are aggregated.
+
+        Returns:
+            Callable[[~.ListAclPoliciesRequest],
+                    Awaitable[~.ListAclPoliciesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_acl_policies" not in self._stubs:
+            self._stubs["list_acl_policies"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/ListAclPolicies",
+                request_serializer=memorystore.ListAclPoliciesRequest.serialize,
+                response_deserializer=memorystore.ListAclPoliciesResponse.deserialize,
+            )
+        return self._stubs["list_acl_policies"]
+
+    @property
     def list_instances(
         self,
     ) -> Callable[
@@ -381,6 +419,33 @@ class MemorystoreGrpcAsyncIOTransport(MemorystoreTransport):
         return self._stubs["list_instances"]
 
     @property
+    def get_acl_policy(
+        self,
+    ) -> Callable[[memorystore.GetAclPolicyRequest], Awaitable[memorystore.AclPolicy]]:
+        r"""Return a callable for the get acl policy method over gRPC.
+
+        Gets the details of a specific Memorystore ACL
+        policy.
+
+        Returns:
+            Callable[[~.GetAclPolicyRequest],
+                    Awaitable[~.AclPolicy]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_acl_policy" not in self._stubs:
+            self._stubs["get_acl_policy"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/GetAclPolicy",
+                request_serializer=memorystore.GetAclPolicyRequest.serialize,
+                response_deserializer=memorystore.AclPolicy.deserialize,
+            )
+        return self._stubs["get_acl_policy"]
+
+    @property
     def get_instance(
         self,
     ) -> Callable[[memorystore.GetInstanceRequest], Awaitable[memorystore.Instance]]:
@@ -405,6 +470,36 @@ class MemorystoreGrpcAsyncIOTransport(MemorystoreTransport):
                 response_deserializer=memorystore.Instance.deserialize,
             )
         return self._stubs["get_instance"]
+
+    @property
+    def create_acl_policy(
+        self,
+    ) -> Callable[
+        [memorystore.CreateAclPolicyRequest], Awaitable[memorystore.AclPolicy]
+    ]:
+        r"""Return a callable for the create acl policy method over gRPC.
+
+        Creates an ACL policy.
+        The creation is executed synchronously and the policy is
+        available for use immediately after the RPC returns.
+
+        Returns:
+            Callable[[~.CreateAclPolicyRequest],
+                    Awaitable[~.AclPolicy]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_acl_policy" not in self._stubs:
+            self._stubs["create_acl_policy"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/CreateAclPolicy",
+                request_serializer=memorystore.CreateAclPolicyRequest.serialize,
+                response_deserializer=memorystore.AclPolicy.deserialize,
+            )
+        return self._stubs["create_acl_policy"]
 
     @property
     def create_instance(
@@ -436,6 +531,45 @@ class MemorystoreGrpcAsyncIOTransport(MemorystoreTransport):
         return self._stubs["create_instance"]
 
     @property
+    def update_acl_policy(
+        self,
+    ) -> Callable[
+        [memorystore.UpdateAclPolicyRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the update acl policy method over gRPC.
+
+        Updates the ACL policy.
+
+        The operation will apply the updated ACL policy to all
+        the linked instances. The operation will return success
+        if it successfully applied the policy to all the
+        instances. If the operation completed with a failure,
+        the service will continue to apply the policy via
+        reconciliation for the failed instances even after
+        operation completion to ensure eventual consistency.
+
+        Completed longrunning.Operation will contain the new ACL
+        policy object in the response field.
+
+        Returns:
+            Callable[[~.UpdateAclPolicyRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_acl_policy" not in self._stubs:
+            self._stubs["update_acl_policy"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/UpdateAclPolicy",
+                request_serializer=memorystore.UpdateAclPolicyRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_acl_policy"]
+
+    @property
     def update_instance(
         self,
     ) -> Callable[
@@ -462,6 +596,95 @@ class MemorystoreGrpcAsyncIOTransport(MemorystoreTransport):
                 response_deserializer=operations_pb2.Operation.FromString,
             )
         return self._stubs["update_instance"]
+
+    @property
+    def delete_acl_policy(
+        self,
+    ) -> Callable[
+        [memorystore.DeleteAclPolicyRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the delete acl policy method over gRPC.
+
+        Deletes a specific ACL policy. This action will
+        delete the ACL policy and all the rules associated with
+        it. An ACL policy cannot be deleted if it is attached to
+        an instance.
+
+        Returns:
+            Callable[[~.DeleteAclPolicyRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_acl_policy" not in self._stubs:
+            self._stubs["delete_acl_policy"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/DeleteAclPolicy",
+                request_serializer=memorystore.DeleteAclPolicyRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["delete_acl_policy"]
+
+    @property
+    def get_acl_policy_revision(
+        self,
+    ) -> Callable[
+        [memorystore.GetAclPolicyRevisionRequest],
+        Awaitable[memorystore.AclPolicyRevision],
+    ]:
+        r"""Return a callable for the get acl policy revision method over gRPC.
+
+        Gets details of a specific ACL policy revision.
+
+        Returns:
+            Callable[[~.GetAclPolicyRevisionRequest],
+                    Awaitable[~.AclPolicyRevision]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_acl_policy_revision" not in self._stubs:
+            self._stubs["get_acl_policy_revision"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/GetAclPolicyRevision",
+                request_serializer=memorystore.GetAclPolicyRevisionRequest.serialize,
+                response_deserializer=memorystore.AclPolicyRevision.deserialize,
+            )
+        return self._stubs["get_acl_policy_revision"]
+
+    @property
+    def list_acl_policy_revisions(
+        self,
+    ) -> Callable[
+        [memorystore.ListAclPolicyRevisionsRequest],
+        Awaitable[memorystore.ListAclPolicyRevisionsResponse],
+    ]:
+        r"""Return a callable for the list acl policy revisions method over gRPC.
+
+        Lists all ACL policy revisions in a given ACL policy.
+
+        Returns:
+            Callable[[~.ListAclPolicyRevisionsRequest],
+                    Awaitable[~.ListAclPolicyRevisionsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_acl_policy_revisions" not in self._stubs:
+            self._stubs["list_acl_policy_revisions"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/ListAclPolicyRevisions",
+                request_serializer=memorystore.ListAclPolicyRevisionsRequest.serialize,
+                response_deserializer=memorystore.ListAclPolicyRevisionsResponse.deserialize,
+            )
+        return self._stubs["list_acl_policy_revisions"]
 
     @property
     def delete_instance(
@@ -799,11 +1022,341 @@ class MemorystoreGrpcAsyncIOTransport(MemorystoreTransport):
             )
         return self._stubs["backup_instance"]
 
+    @property
+    def start_migration(
+        self,
+    ) -> Callable[
+        [memorystore.StartMigrationRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the start migration method over gRPC.
+
+        Initiates the migration of a source instance to the
+        target Memorystore instance.
+
+        After the successful completion of this operation, the
+        target instance will:
+
+        1. Set up replication with the source instance and
+            replicate any writes to the source instance.
+        2. Only allow reads.
+
+        Returns:
+            Callable[[~.StartMigrationRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "start_migration" not in self._stubs:
+            self._stubs["start_migration"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/StartMigration",
+                request_serializer=memorystore.StartMigrationRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["start_migration"]
+
+    @property
+    def finish_migration(
+        self,
+    ) -> Callable[
+        [memorystore.FinishMigrationRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the finish migration method over gRPC.
+
+        Finalizes the migration process.
+
+        After the successful completion of this operation, the
+        target instance will:
+
+        1. Stop replicating from the source instance.
+        2. Allow both reads and writes.
+
+        Returns:
+            Callable[[~.FinishMigrationRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "finish_migration" not in self._stubs:
+            self._stubs["finish_migration"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/FinishMigration",
+                request_serializer=memorystore.FinishMigrationRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["finish_migration"]
+
+    @property
+    def list_token_auth_users(
+        self,
+    ) -> Callable[
+        [memorystore.ListTokenAuthUsersRequest],
+        Awaitable[memorystore.ListTokenAuthUsersResponse],
+    ]:
+        r"""Return a callable for the list token auth users method over gRPC.
+
+        Lists all the token auth users for a token based auth
+        enabled instance.
+
+        Returns:
+            Callable[[~.ListTokenAuthUsersRequest],
+                    Awaitable[~.ListTokenAuthUsersResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_token_auth_users" not in self._stubs:
+            self._stubs["list_token_auth_users"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/ListTokenAuthUsers",
+                request_serializer=memorystore.ListTokenAuthUsersRequest.serialize,
+                response_deserializer=memorystore.ListTokenAuthUsersResponse.deserialize,
+            )
+        return self._stubs["list_token_auth_users"]
+
+    @property
+    def get_token_auth_user(
+        self,
+    ) -> Callable[
+        [memorystore.GetTokenAuthUserRequest], Awaitable[memorystore.TokenAuthUser]
+    ]:
+        r"""Return a callable for the get token auth user method over gRPC.
+
+        Gets a specific token auth user for a token based
+        auth enabled instance.
+
+        Returns:
+            Callable[[~.GetTokenAuthUserRequest],
+                    Awaitable[~.TokenAuthUser]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_token_auth_user" not in self._stubs:
+            self._stubs["get_token_auth_user"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/GetTokenAuthUser",
+                request_serializer=memorystore.GetTokenAuthUserRequest.serialize,
+                response_deserializer=memorystore.TokenAuthUser.deserialize,
+            )
+        return self._stubs["get_token_auth_user"]
+
+    @property
+    def list_auth_tokens(
+        self,
+    ) -> Callable[
+        [memorystore.ListAuthTokensRequest],
+        Awaitable[memorystore.ListAuthTokensResponse],
+    ]:
+        r"""Return a callable for the list auth tokens method over gRPC.
+
+        Lists all the auth tokens for a specific token auth
+        user.
+
+        Returns:
+            Callable[[~.ListAuthTokensRequest],
+                    Awaitable[~.ListAuthTokensResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_auth_tokens" not in self._stubs:
+            self._stubs["list_auth_tokens"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/ListAuthTokens",
+                request_serializer=memorystore.ListAuthTokensRequest.serialize,
+                response_deserializer=memorystore.ListAuthTokensResponse.deserialize,
+            )
+        return self._stubs["list_auth_tokens"]
+
+    @property
+    def get_auth_token(
+        self,
+    ) -> Callable[[memorystore.GetAuthTokenRequest], Awaitable[memorystore.AuthToken]]:
+        r"""Return a callable for the get auth token method over gRPC.
+
+        Gets a token based auth enabled instance's auth token
+        for a given user.
+
+        Returns:
+            Callable[[~.GetAuthTokenRequest],
+                    Awaitable[~.AuthToken]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_auth_token" not in self._stubs:
+            self._stubs["get_auth_token"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/GetAuthToken",
+                request_serializer=memorystore.GetAuthTokenRequest.serialize,
+                response_deserializer=memorystore.AuthToken.deserialize,
+            )
+        return self._stubs["get_auth_token"]
+
+    @property
+    def add_token_auth_user(
+        self,
+    ) -> Callable[
+        [memorystore.AddTokenAuthUserRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the add token auth user method over gRPC.
+
+        Adds a token auth user for a token based auth enabled
+        instance.
+
+        Returns:
+            Callable[[~.AddTokenAuthUserRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "add_token_auth_user" not in self._stubs:
+            self._stubs["add_token_auth_user"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/AddTokenAuthUser",
+                request_serializer=memorystore.AddTokenAuthUserRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["add_token_auth_user"]
+
+    @property
+    def delete_token_auth_user(
+        self,
+    ) -> Callable[
+        [memorystore.DeleteTokenAuthUserRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the delete token auth user method over gRPC.
+
+        Deletes a token auth user for a token based auth
+        enabled instance.
+
+        Returns:
+            Callable[[~.DeleteTokenAuthUserRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_token_auth_user" not in self._stubs:
+            self._stubs["delete_token_auth_user"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/DeleteTokenAuthUser",
+                request_serializer=memorystore.DeleteTokenAuthUserRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["delete_token_auth_user"]
+
+    @property
+    def add_auth_token(
+        self,
+    ) -> Callable[
+        [memorystore.AddAuthTokenRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the add auth token method over gRPC.
+
+        Adds a token for a user of a token based auth enabled
+        instance.
+
+        Returns:
+            Callable[[~.AddAuthTokenRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "add_auth_token" not in self._stubs:
+            self._stubs["add_auth_token"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/AddAuthToken",
+                request_serializer=memorystore.AddAuthTokenRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["add_auth_token"]
+
+    @property
+    def delete_auth_token(
+        self,
+    ) -> Callable[
+        [memorystore.DeleteAuthTokenRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the delete auth token method over gRPC.
+
+        Deletes a token for a user of a token based auth
+        enabled instance.
+
+        Returns:
+            Callable[[~.DeleteAuthTokenRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_auth_token" not in self._stubs:
+            self._stubs["delete_auth_token"] = self._logged_channel.unary_unary(
+                "/google.cloud.memorystore.v1.Memorystore/DeleteAuthToken",
+                request_serializer=memorystore.DeleteAuthTokenRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["delete_auth_token"]
+
     def _prep_wrapped_messages(self, client_info):
         """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
         self._wrapped_methods = {
+            self.list_acl_policies: self._wrap_method(
+                self.list_acl_policies,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
             self.list_instances: self._wrap_method(
                 self.list_instances,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_acl_policy: self._wrap_method(
+                self.get_acl_policy,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
                     maximum=10.0,
@@ -830,14 +1383,57 @@ class MemorystoreGrpcAsyncIOTransport(MemorystoreTransport):
                 default_timeout=60.0,
                 client_info=client_info,
             ),
+            self.create_acl_policy: self._wrap_method(
+                self.create_acl_policy,
+                default_timeout=600.0,
+                client_info=client_info,
+            ),
             self.create_instance: self._wrap_method(
                 self.create_instance,
+                default_timeout=600.0,
+                client_info=client_info,
+            ),
+            self.update_acl_policy: self._wrap_method(
+                self.update_acl_policy,
                 default_timeout=600.0,
                 client_info=client_info,
             ),
             self.update_instance: self._wrap_method(
                 self.update_instance,
                 default_timeout=600.0,
+                client_info=client_info,
+            ),
+            self.delete_acl_policy: self._wrap_method(
+                self.delete_acl_policy,
+                default_timeout=600.0,
+                client_info=client_info,
+            ),
+            self.get_acl_policy_revision: self._wrap_method(
+                self.get_acl_policy_revision,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_acl_policy_revisions: self._wrap_method(
+                self.list_acl_policy_revisions,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
                 client_info=client_info,
             ),
             self.delete_instance: self._wrap_method(
@@ -901,6 +1497,56 @@ class MemorystoreGrpcAsyncIOTransport(MemorystoreTransport):
             ),
             self.backup_instance: self._wrap_method(
                 self.backup_instance,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.start_migration: self._wrap_method(
+                self.start_migration,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.finish_migration: self._wrap_method(
+                self.finish_migration,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_token_auth_users: self._wrap_method(
+                self.list_token_auth_users,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_token_auth_user: self._wrap_method(
+                self.get_token_auth_user,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_auth_tokens: self._wrap_method(
+                self.list_auth_tokens,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_auth_token: self._wrap_method(
+                self.get_auth_token,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.add_token_auth_user: self._wrap_method(
+                self.add_token_auth_user,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_token_auth_user: self._wrap_method(
+                self.delete_token_auth_user,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.add_auth_token: self._wrap_method(
+                self.add_auth_token,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_auth_token: self._wrap_method(
+                self.delete_auth_token,
                 default_timeout=None,
                 client_info=client_info,
             ),

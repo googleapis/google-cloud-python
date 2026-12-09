@@ -13,20 +13,77 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import sys
-
 import google.api_core as api_core
 
 from google.cloud.backupdr_v1 import gapic_version as package_version
 
 __version__ = package_version.__version__
 
-from importlib import metadata
+# PEP 0810: Explicit Lazy Imports
+# Python 3.15+ natively intercepts and defers these imports.
+# Developers can disable this behavior and force eager imports.
+# For more information, see:
+# https://docs.python.org/3.15/library/sys.html#sys.set_lazy_imports_filter
+# Older Python versions safely ignore this variable.
+__lazy_modules__ = {
+    "google.cloud.backupdr_v1.services.backup_dr",
+    "google.cloud.backupdr_v1.services.backup_dr_protection_summary",
+    "google.cloud.backupdr_v1.types.appliedautoprotectionpolicy",
+    "google.cloud.backupdr_v1.types.autoprotectionpolicy",
+    "google.cloud.backupdr_v1.types.autoprotectionpolicybinding",
+    "google.cloud.backupdr_v1.types.backupdr",
+    "google.cloud.backupdr_v1.types.backupplan",
+    "google.cloud.backupdr_v1.types.backupplanassociation",
+    "google.cloud.backupdr_v1.types.backupvault",
+    "google.cloud.backupdr_v1.types.backupvault_alloydb",
+    "google.cloud.backupdr_v1.types.backupvault_ba",
+    "google.cloud.backupdr_v1.types.backupvault_cloudsql",
+    "google.cloud.backupdr_v1.types.backupvault_disk",
+    "google.cloud.backupdr_v1.types.backupvault_gce",
+    "google.cloud.backupdr_v1.types.bindingmatchingresource",
+    "google.cloud.backupdr_v1.types.datasourcereference",
+    "google.cloud.backupdr_v1.types.protection_summary",
+    "google.cloud.backupdr_v1.types.restore_template",
+    "google.cloud.backupdr_v1.types.restore_template_common",
+    "google.cloud.backupdr_v1.types.restore_template_execution",
+    "google.cloud.backupdr_v1.types.restore_verification_plan",
+    "google.cloud.backupdr_v1.types.restore_verification_plan_association",
+}
+
 
 from .services.backup_dr import BackupDRAsyncClient, BackupDRClient
 from .services.backup_dr_protection_summary import (
     BackupDrProtectionSummaryAsyncClient,
     BackupDrProtectionSummaryClient,
+)
+from .types.appliedautoprotectionpolicy import (
+    AppliedAutoProtectionPolicy,
+    ListAppliedAutoProtectionPoliciesRequest,
+    ListAppliedAutoProtectionPoliciesResponse,
+)
+from .types.autoprotectionpolicy import (
+    AutoProtectionPolicy,
+    BackupPlanDetail,
+    BindingSummary,
+    CreateAutoProtectionPolicyRequest,
+    Criteria,
+    DeleteAutoProtectionPolicyRequest,
+    GetAutoProtectionPolicyRequest,
+    KeyValuePair,
+    ListAutoProtectionPoliciesRequest,
+    ListAutoProtectionPoliciesResponse,
+    MatchingCondition,
+    PolicyEvaluationSummary,
+    UpdateAutoProtectionPolicyRequest,
+)
+from .types.autoprotectionpolicybinding import (
+    AutoProtectionPolicyBinding,
+    BindingEvaluationSummary,
+    CreateAutoProtectionPolicyBindingRequest,
+    GetAutoProtectionPolicyBindingRequest,
+    InitiateDeleteAutoProtectionPolicyBindingRequest,
+    ListAutoProtectionPolicyBindingsRequest,
+    ListAutoProtectionPolicyBindingsResponse,
 )
 from .types.backupdr import (
     CreateManagementServerRequest,
@@ -112,6 +169,7 @@ from .types.backupvault import (
     UpdateBackupRequest,
     UpdateBackupVaultRequest,
     UpdateDataSourceRequest,
+    VerificationSummary,
 )
 from .types.backupvault_alloydb import (
     AlloyDBClusterBackupPlanAssociationProperties,
@@ -159,6 +217,12 @@ from .types.backupvault_gce import (
     ServiceAccount,
     Tags,
 )
+from .types.bindingmatchingresource import (
+    AutoProtectionDetails,
+    BindingMatchingResource,
+    ListBindingMatchingResourcesRequest,
+    ListBindingMatchingResourcesResponse,
+)
 from .types.datasourcereference import (
     DataSourceBackupConfigInfo,
     DataSourceGcpResourceInfo,
@@ -180,89 +244,58 @@ from .types.protection_summary import (
     PitrSettings,
     ResourceBackupConfig,
 )
-
-if hasattr(api_core, "check_python_version") and hasattr(
-    api_core, "check_dependency_versions"
-):  # pragma: NO COVER
-    api_core.check_python_version("google.cloud.backupdr_v1")  # type: ignore
-    api_core.check_dependency_versions("google.cloud.backupdr_v1")  # type: ignore
-else:  # pragma: NO COVER
-    # An older version of api_core is installed which does not define the
-    # functions above. We do equivalent checks manually.
-    try:
-        import warnings
-
-        _py_version_str = sys.version.split()[0]
-        _package_label = "google.cloud.backupdr_v1"
-        if sys.version_info < (3, 10):
-            warnings.warn(
-                "You are using a non-supported Python version "
-                + f"({_py_version_str}).  Google will not post any further "
-                + f"updates to {_package_label} supporting this Python version. "
-                + "Please upgrade to the latest Python version, or at "
-                + f"least to Python 3.10, and then update {_package_label}.",
-                FutureWarning,
-            )
-
-        def parse_version_to_tuple(version_string: str):
-            """Safely converts a semantic version string to a comparable tuple of integers.
-            Example: "4.25.8" -> (4, 25, 8)
-            Ignores non-numeric parts and handles common version formats.
-            Args:
-                version_string: Version string in the format "x.y.z" or "x.y.z<suffix>"
-            Returns:
-                Tuple of integers for the parsed version string.
-            """
-            parts = []
-            for part in version_string.split("."):
-                try:
-                    parts.append(int(part))
-                except ValueError:
-                    # If it's a non-numeric part (e.g., '1.0.0b1' -> 'b1'), stop here.
-                    # This is a simplification compared to 'packaging.parse_version', but sufficient
-                    # for comparing strictly numeric semantic versions.
-                    break
-            return tuple(parts)
-
-        def _get_version(dependency_name):
-            try:
-                version_string: str = metadata.version(dependency_name)
-                parsed_version = parse_version_to_tuple(version_string)
-                return (parsed_version, version_string)
-            except Exception:
-                # Catch exceptions from metadata.version() (e.g., PackageNotFoundError)
-                # or errors during parse_version_to_tuple
-                return (None, "--")
-
-        _dependency_package = "google.protobuf"
-        _next_supported_version = "4.25.8"
-        _next_supported_version_tuple = (4, 25, 8)
-        _recommendation = " (we recommend 6.x)"
-        (_version_used, _version_used_string) = _get_version(_dependency_package)
-        if _version_used and _version_used < _next_supported_version_tuple:
-            warnings.warn(
-                f"Package {_package_label} depends on "
-                + f"{_dependency_package}, currently installed at version "
-                + f"{_version_used_string}. Future updates to "
-                + f"{_package_label} will require {_dependency_package} at "
-                + f"version {_next_supported_version} or higher{_recommendation}."
-                + " Please ensure "
-                + "that either (a) your Python environment doesn't pin the "
-                + f"version of {_dependency_package}, so that updates to "
-                + f"{_package_label} can require the higher version, or "
-                + "(b) you manually update your Python environment to use at "
-                + f"least version {_next_supported_version} of "
-                + f"{_dependency_package}.",
-                FutureWarning,
-            )
-    except Exception:
-        warnings.warn(
-            "Could not determine the version of Python "
-            + "currently being used. To continue receiving "
-            + "updates for {_package_label}, ensure you are "
-            + "using a supported version of Python; see "
-            + "https://devguide.python.org/versions/"
-        )
+from .types.restore_template import (
+    CreateRestoreTemplateRequest,
+    DeleteRestoreTemplateRequest,
+    ExecutionSummary,
+    GetRestoreTemplateRequest,
+    ListRestoreTemplatesRequest,
+    ListRestoreTemplatesResponse,
+    RestoreTemplate,
+    RunRestoreTemplateRequest,
+    RunRestoreTemplateResponse,
+    UpdateRestoreTemplateRequest,
+)
+from .types.restore_template_common import (
+    BackupSelectionConfig,
+    PostRestoreConfig,
+    PreRestoreConfig,
+    VerificationConfig,
+)
+from .types.restore_template_execution import (
+    CleanupPhaseInfo,
+    GetRestoreTemplateExecutionRequest,
+    ListRestoreTemplateExecutionsRequest,
+    ListRestoreTemplateExecutionsResponse,
+    PhaseState,
+    PostRestorePhaseInfo,
+    PreparePhaseInfo,
+    PreRestorePhaseInfo,
+    RestorePhaseInfo,
+    RestoreTemplateExecution,
+    TriggerRestoreCleanupRequest,
+    VerificationPhaseInfo,
+)
+from .types.restore_verification_plan import (
+    CreateRestoreVerificationPlanRequest,
+    DeleteRestoreVerificationPlanRequest,
+    GetRestoreVerificationPlanRequest,
+    ListRestoreVerificationPlansRequest,
+    ListRestoreVerificationPlansResponse,
+    RestoreVerificationCleanupRule,
+    RestoreVerificationPlan,
+)
+from .types.restore_verification_plan_association import (
+    CreateRestoreVerificationPlanAssociationRequest,
+    DeleteRestoreVerificationPlanAssociationRequest,
+    GetRestoreVerificationPlanAssociationRequest,
+    ListRestoreVerificationPlanAssociationsRequest,
+    ListRestoreVerificationPlanAssociationsResponse,
+    RestoreVerificationPlanAssociation,
+    TriggerRestoreVerificationRequest,
+    TriggerRestoreVerificationResponse,
+    TriggerSummary,
+)
 
 __all__ = (
     "BackupDRAsyncClient",
@@ -275,7 +308,11 @@ __all__ = (
     "AlloyDBClusterBackupPlanAssociationProperties",
     "AlloyDBClusterDataSourceProperties",
     "AlloyDbClusterBackupProperties",
+    "AppliedAutoProtectionPolicy",
     "AttachedDisk",
+    "AutoProtectionDetails",
+    "AutoProtectionPolicy",
+    "AutoProtectionPolicyBinding",
     "Backup",
     "BackupApplianceBackupConfig",
     "BackupApplianceBackupProperties",
@@ -293,12 +330,18 @@ __all__ = (
     "BackupLock",
     "BackupPlan",
     "BackupPlanAssociation",
+    "BackupPlanDetail",
     "BackupPlanRevision",
     "BackupRule",
+    "BackupSelectionConfig",
     "BackupVault",
     "BackupVaultView",
     "BackupView",
     "BackupWindow",
+    "BindingEvaluationSummary",
+    "BindingMatchingResource",
+    "BindingSummary",
+    "CleanupPhaseInfo",
     "CloudSqlInstanceBackupPlanAssociationProperties",
     "CloudSqlInstanceBackupProperties",
     "CloudSqlInstanceDataSourceProperties",
@@ -309,10 +352,16 @@ __all__ = (
     "ComputeInstanceRestoreProperties",
     "ComputeInstanceTargetEnvironment",
     "ConfidentialInstanceConfig",
+    "CreateAutoProtectionPolicyBindingRequest",
+    "CreateAutoProtectionPolicyRequest",
     "CreateBackupPlanAssociationRequest",
     "CreateBackupPlanRequest",
     "CreateBackupVaultRequest",
     "CreateManagementServerRequest",
+    "CreateRestoreTemplateRequest",
+    "CreateRestoreVerificationPlanAssociationRequest",
+    "CreateRestoreVerificationPlanRequest",
+    "Criteria",
     "CustomerEncryptionKey",
     "DataSource",
     "DataSourceBackupApplianceApplication",
@@ -320,17 +369,22 @@ __all__ = (
     "DataSourceGcpResource",
     "DataSourceGcpResourceInfo",
     "DataSourceReference",
+    "DeleteAutoProtectionPolicyRequest",
     "DeleteBackupPlanAssociationRequest",
     "DeleteBackupPlanRequest",
     "DeleteBackupRequest",
     "DeleteBackupVaultRequest",
     "DeleteManagementServerRequest",
+    "DeleteRestoreTemplateRequest",
+    "DeleteRestoreVerificationPlanAssociationRequest",
+    "DeleteRestoreVerificationPlanRequest",
     "DiskBackupProperties",
     "DiskDataSourceProperties",
     "DiskRestoreProperties",
     "DiskTargetEnvironment",
     "DisplayDevice",
     "Entry",
+    "ExecutionSummary",
     "FetchBackupPlanAssociationsForResourceTypeRequest",
     "FetchBackupPlanAssociationsForResourceTypeResponse",
     "FetchBackupsForResourceTypeRequest",
@@ -341,6 +395,8 @@ __all__ = (
     "FetchUsableBackupVaultsResponse",
     "GcpBackupConfig",
     "GcpResource",
+    "GetAutoProtectionPolicyBindingRequest",
+    "GetAutoProtectionPolicyRequest",
     "GetBackupPlanAssociationRequest",
     "GetBackupPlanRequest",
     "GetBackupPlanRevisionRequest",
@@ -349,11 +405,23 @@ __all__ = (
     "GetDataSourceReferenceRequest",
     "GetDataSourceRequest",
     "GetManagementServerRequest",
+    "GetRestoreTemplateExecutionRequest",
+    "GetRestoreTemplateRequest",
+    "GetRestoreVerificationPlanAssociationRequest",
+    "GetRestoreVerificationPlanRequest",
     "GuestOsFeature",
     "InitializeServiceRequest",
     "InitializeServiceResponse",
+    "InitiateDeleteAutoProtectionPolicyBindingRequest",
     "InstanceParams",
     "KeyRevocationActionType",
+    "KeyValuePair",
+    "ListAppliedAutoProtectionPoliciesRequest",
+    "ListAppliedAutoProtectionPoliciesResponse",
+    "ListAutoProtectionPoliciesRequest",
+    "ListAutoProtectionPoliciesResponse",
+    "ListAutoProtectionPolicyBindingsRequest",
+    "ListAutoProtectionPolicyBindingsResponse",
     "ListBackupPlanAssociationsRequest",
     "ListBackupPlanAssociationsResponse",
     "ListBackupPlanRevisionsRequest",
@@ -364,6 +432,8 @@ __all__ = (
     "ListBackupVaultsResponse",
     "ListBackupsRequest",
     "ListBackupsResponse",
+    "ListBindingMatchingResourcesRequest",
+    "ListBindingMatchingResourcesResponse",
     "ListDataSourceReferencesRequest",
     "ListDataSourceReferencesResponse",
     "ListDataSourcesRequest",
@@ -372,19 +442,43 @@ __all__ = (
     "ListManagementServersResponse",
     "ListResourceBackupConfigsRequest",
     "ListResourceBackupConfigsResponse",
+    "ListRestoreTemplateExecutionsRequest",
+    "ListRestoreTemplateExecutionsResponse",
+    "ListRestoreTemplatesRequest",
+    "ListRestoreTemplatesResponse",
+    "ListRestoreVerificationPlanAssociationsRequest",
+    "ListRestoreVerificationPlanAssociationsResponse",
+    "ListRestoreVerificationPlansRequest",
+    "ListRestoreVerificationPlansResponse",
     "ManagementServer",
     "ManagementURI",
+    "MatchingCondition",
     "Metadata",
     "NetworkConfig",
     "NetworkInterface",
     "NetworkPerformanceConfig",
     "OperationMetadata",
+    "PhaseState",
     "PitrSettings",
+    "PolicyEvaluationSummary",
+    "PostRestoreConfig",
+    "PostRestorePhaseInfo",
+    "PreRestoreConfig",
+    "PreRestorePhaseInfo",
+    "PreparePhaseInfo",
     "RegionDiskTargetEnvironment",
     "ResourceBackupConfig",
     "RestoreBackupRequest",
     "RestoreBackupResponse",
+    "RestorePhaseInfo",
+    "RestoreTemplate",
+    "RestoreTemplateExecution",
+    "RestoreVerificationCleanupRule",
+    "RestoreVerificationPlan",
+    "RestoreVerificationPlanAssociation",
     "RuleConfigInfo",
+    "RunRestoreTemplateRequest",
+    "RunRestoreTemplateResponse",
     "Scheduling",
     "SchedulingDuration",
     "ServiceAccount",
@@ -393,12 +487,24 @@ __all__ = (
     "Tags",
     "TargetResource",
     "TriggerBackupRequest",
+    "TriggerRestoreCleanupRequest",
+    "TriggerRestoreVerificationRequest",
+    "TriggerRestoreVerificationResponse",
+    "TriggerSummary",
+    "UpdateAutoProtectionPolicyRequest",
     "UpdateBackupPlanAssociationRequest",
     "UpdateBackupPlanRequest",
     "UpdateBackupRequest",
     "UpdateBackupVaultRequest",
     "UpdateDataSourceRequest",
+    "UpdateRestoreTemplateRequest",
+    "VerificationConfig",
+    "VerificationPhaseInfo",
+    "VerificationSummary",
     "WeekDayOfMonth",
     "WorkforceIdentityBasedManagementURI",
     "WorkforceIdentityBasedOAuth2ClientID",
 )
+
+api_core.check_python_version("google.cloud.backupdr_v1")
+api_core.check_dependency_versions("google.cloud.backupdr_v1")

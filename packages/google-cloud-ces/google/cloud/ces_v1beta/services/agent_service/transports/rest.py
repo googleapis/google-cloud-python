@@ -31,6 +31,7 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.cloud.ces_v1beta._compat import transcode_request
 from google.cloud.ces_v1beta.types import (
     agent,
     agent_service,
@@ -78,8 +79,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class AgentServiceRestInterceptor:
@@ -422,6 +422,14 @@ class AgentServiceRestInterceptor:
                 return request, metadata
 
             def post_update_app(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_update_app_version(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_app_version(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -2334,6 +2342,54 @@ class AgentServiceRestInterceptor:
         """
         return response, metadata
 
+    def pre_update_app_version(
+        self,
+        request: agent_service.UpdateAppVersionRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_service.UpdateAppVersionRequest, Sequence[Tuple[str, Union[str, bytes]]]
+    ]:
+        """Pre-rpc interceptor for update_app_version
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentService server.
+        """
+        return request, metadata
+
+    def post_update_app_version(
+        self, response: gcc_app_version.AppVersion
+    ) -> gcc_app_version.AppVersion:
+        """Post-rpc interceptor for update_app_version
+
+        DEPRECATED. Please use the `post_update_app_version_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentService server but before
+        it is returned to user code. This `post_update_app_version` interceptor runs
+        before the `post_update_app_version_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_app_version_with_metadata(
+        self,
+        response: gcc_app_version.AppVersion,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[gcc_app_version.AppVersion, Sequence[Tuple[str, Union[str, bytes]]]]:
+        """Post-rpc interceptor for update_app_version
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentService server but before it is returned to user code.
+
+        We recommend only using this `post_update_app_version_with_metadata`
+        interceptor in new development instead of the `post_update_app_version` interceptor.
+        When both interceptors are used, this `post_update_app_version_with_metadata` interceptor runs after the
+        `post_update_app_version` interceptor. The (possibly modified) response returned by
+        `post_update_app_version` will be passed to
+        `post_update_app_version_with_metadata`.
+        """
+        return response, metadata
+
     def pre_update_deployment(
         self,
         request: agent_service.UpdateDeploymentRequest,
@@ -2974,21 +3030,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             """
 
             http_options = _BaseAgentServiceRestTransport._BaseBatchDeleteConversations._get_http_options()
-
             request, metadata = self._interceptor.pre_batch_delete_conversations(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseBatchDeleteConversations._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseBatchDeleteConversations._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseBatchDeleteConversations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseBatchDeleteConversations,
+                    "_BaseBatchDeleteConversations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3131,25 +3184,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseCreateAgent._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_agent(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseCreateAgent._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = (
-                _BaseAgentServiceRestTransport._BaseCreateAgent._get_request_body_json(
-                    transcoded_request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseCreateAgent._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseCreateAgent,
+                    "_BaseCreateAgent__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3291,23 +3335,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseCreateApp._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_app(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseCreateApp._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseCreateApp._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseCreateApp._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseCreateApp,
+                    "_BaseCreateApp__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3449,21 +3486,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseCreateAppVersion._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_app_version(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseCreateAppVersion._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseCreateAppVersion._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseCreateAppVersion._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseCreateAppVersion,
+                    "_BaseCreateAppVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3606,21 +3640,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseCreateDeployment._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_deployment(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseCreateDeployment._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseCreateDeployment._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseCreateDeployment._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseCreateDeployment,
+                    "_BaseCreateDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3762,19 +3793,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseCreateExample._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_example(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseCreateExample._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseCreateExample._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseCreateExample._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseCreateExample,
+                    "_BaseCreateExample__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -3916,21 +3944,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseCreateGuardrail._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_guardrail(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseCreateGuardrail._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseCreateGuardrail._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseCreateGuardrail._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseCreateGuardrail,
+                    "_BaseCreateGuardrail__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4072,25 +4097,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseCreateTool._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_tool(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseCreateTool._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = (
-                _BaseAgentServiceRestTransport._BaseCreateTool._get_request_body_json(
-                    transcoded_request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseCreateTool._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseCreateTool,
+                    "_BaseCreateTool__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4232,19 +4248,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseCreateToolset._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_create_toolset(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseCreateToolset._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseCreateToolset._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseCreateToolset._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseCreateToolset,
+                    "_BaseCreateToolset__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4378,19 +4391,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseDeleteAgent._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_agent(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseDeleteAgent._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseDeleteAgent._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseDeleteAgent,
+                    "_BaseDeleteAgent__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4496,19 +4506,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseDeleteApp._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_app(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseDeleteApp._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseDeleteApp._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseDeleteApp,
+                    "_BaseDeleteApp__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4639,17 +4646,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseDeleteAppVersion._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_app_version(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseDeleteAppVersion._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseDeleteAppVersion._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseDeleteAppVersion,
+                    "_BaseDeleteAppVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4746,17 +4754,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             """
 
             http_options = _BaseAgentServiceRestTransport._BaseDeleteConversation._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_conversation(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseDeleteConversation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseDeleteConversation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseDeleteConversation,
+                    "_BaseDeleteConversation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4855,17 +4864,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseDeleteDeployment._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_deployment(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseDeleteDeployment._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseDeleteDeployment._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseDeleteDeployment,
+                    "_BaseDeleteDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -4964,15 +4974,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseDeleteExample._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_example(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseDeleteExample._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseDeleteExample._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseDeleteExample,
+                    "_BaseDeleteExample__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5071,17 +5082,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseDeleteGuardrail._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_guardrail(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseDeleteGuardrail._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseDeleteGuardrail._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseDeleteGuardrail,
+                    "_BaseDeleteGuardrail__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5180,19 +5192,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseDeleteTool._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_tool(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseDeleteTool._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseDeleteTool._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseDeleteTool,
+                    "_BaseDeleteTool__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5291,15 +5300,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseDeleteToolset._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_toolset(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseDeleteToolset._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseDeleteToolset._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseDeleteToolset,
+                    "_BaseDeleteToolset__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5406,23 +5416,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseExportApp._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_export_app(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseExportApp._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseExportApp._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseExportApp._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseExportApp,
+                    "_BaseExportApp__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5560,21 +5563,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             """
 
             http_options = _BaseAgentServiceRestTransport._BaseGenerateAppResource._get_http_options()
-
             request, metadata = self._interceptor.pre_generate_app_resource(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseGenerateAppResource._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseGenerateAppResource._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseGenerateAppResource._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseGenerateAppResource,
+                    "_BaseGenerateAppResource__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5712,19 +5712,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseGetAgent._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_agent(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseGetAgent._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseGetAgent._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseGetAgent,
+                    "_BaseGetAgent__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -5866,19 +5863,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseGetApp._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_app(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseGetApp._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseGetApp._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseGetApp,
+                    "_BaseGetApp__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6020,15 +6014,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseGetAppVersion._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_app_version(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseGetAppVersion._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseGetAppVersion._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseGetAppVersion,
+                    "_BaseGetAppVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6168,17 +6163,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseGetChangelog._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_changelog(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseGetChangelog._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseGetChangelog._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseGetChangelog,
+                    "_BaseGetChangelog__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6318,17 +6312,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseGetConversation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_conversation(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseGetConversation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseGetConversation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseGetConversation,
+                    "_BaseGetConversation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6469,15 +6464,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseGetDeployment._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_deployment(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseGetDeployment._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseGetDeployment._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseGetDeployment,
+                    "_BaseGetDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6617,19 +6613,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseGetExample._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_example(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseGetExample._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseGetExample._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseGetExample,
+                    "_BaseGetExample__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6769,17 +6762,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseGetGuardrail._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_guardrail(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseGetGuardrail._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseGetGuardrail._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseGetGuardrail,
+                    "_BaseGetGuardrail__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -6916,17 +6908,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             """
 
             http_options = _BaseAgentServiceRestTransport._BaseGetSecuritySettings._get_http_options()
-
             request, metadata = self._interceptor.pre_get_security_settings(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseGetSecuritySettings._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseGetSecuritySettings._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseGetSecuritySettings,
+                    "_BaseGetSecuritySettings__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -7066,19 +7059,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseGetTool._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_tool(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseGetTool._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseGetTool._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseGetTool,
+                    "_BaseGetTool__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -7218,19 +7208,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseGetToolset._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_toolset(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseGetToolset._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseGetToolset._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseGetToolset,
+                    "_BaseGetToolset__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -7371,23 +7358,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseImportApp._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_import_app(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseImportApp._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseImportApp._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseImportApp._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseImportApp,
+                    "_BaseImportApp__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -7525,19 +7505,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseListAgents._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_agents(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseListAgents._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseListAgents._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseListAgents,
+                    "_BaseListAgents__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -7676,19 +7653,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseListApps._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_apps(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseListApps._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseListApps._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseListApps,
+                    "_BaseListApps__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -7827,17 +7801,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseListAppVersions._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_app_versions(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseListAppVersions._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseListAppVersions._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseListAppVersions,
+                    "_BaseListAppVersions__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -7978,15 +7953,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseListChangelogs._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_changelogs(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseListChangelogs._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseListChangelogs._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseListChangelogs,
+                    "_BaseListChangelogs__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -8125,17 +8101,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             """
 
             http_options = _BaseAgentServiceRestTransport._BaseListConversations._get_http_options()
-
             request, metadata = self._interceptor.pre_list_conversations(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseListConversations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseListConversations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseListConversations,
+                    "_BaseListConversations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -8276,17 +8253,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseListDeployments._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_deployments(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseListDeployments._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseListDeployments._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseListDeployments,
+                    "_BaseListDeployments__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -8427,17 +8405,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseListExamples._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_examples(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseListExamples._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseListExamples._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseListExamples,
+                    "_BaseListExamples__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -8578,15 +8555,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseListGuardrails._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_guardrails(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseListGuardrails._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseListGuardrails._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseListGuardrails,
+                    "_BaseListGuardrails__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -8727,19 +8705,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseListTools._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_tools(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseListTools._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseListTools._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseListTools,
+                    "_BaseListTools__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -8878,17 +8853,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseListToolsets._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_toolsets(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseListToolsets._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseListToolsets._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseListToolsets,
+                    "_BaseListToolsets__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -9029,21 +9003,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             """
 
             http_options = _BaseAgentServiceRestTransport._BaseRestoreAppVersion._get_http_options()
-
             request, metadata = self._interceptor.pre_restore_app_version(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseRestoreAppVersion._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseRestoreAppVersion._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseRestoreAppVersion._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseRestoreAppVersion,
+                    "_BaseRestoreAppVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -9184,25 +9155,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseUpdateAgent._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_update_agent(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseUpdateAgent._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = (
-                _BaseAgentServiceRestTransport._BaseUpdateAgent._get_request_body_json(
-                    transcoded_request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseUpdateAgent._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseUpdateAgent,
+                    "_BaseUpdateAgent__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -9348,23 +9310,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseUpdateApp._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_update_app(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseUpdateApp._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseUpdateApp._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseUpdateApp._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseUpdateApp,
+                    "_BaseUpdateApp__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -9444,6 +9399,161 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
                 )
             return resp
 
+    class _UpdateAppVersion(
+        _BaseAgentServiceRestTransport._BaseUpdateAppVersion, AgentServiceRestStub
+    ):
+        def __hash__(self):
+            return hash("AgentServiceRestTransport.UpdateAppVersion")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agent_service.UpdateAppVersionRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> gcc_app_version.AppVersion:
+            r"""Call the update app version method over HTTP.
+
+            Args:
+                request (~.agent_service.UpdateAppVersionRequest):
+                    The request object. Request message for
+                [AgentService.UpdateAppVersion][google.cloud.ces.v1beta.AgentService.UpdateAppVersion].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.gcc_app_version.AppVersion:
+                    In Customer Engagement Suite (CES),
+                an app version is a snapshot of the app
+                at a specific point in time. It is
+                immutable and cannot be modified once
+                created.
+
+            """
+
+            http_options = (
+                _BaseAgentServiceRestTransport._BaseUpdateAppVersion._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_update_app_version(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseUpdateAppVersion,
+                    "_BaseUpdateAppVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.ces_v1beta.AgentServiceClient.UpdateAppVersion",
+                    extra={
+                        "serviceName": "google.cloud.ces.v1beta.AgentService",
+                        "rpcName": "UpdateAppVersion",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentServiceRestTransport._UpdateAppVersion._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = gcc_app_version.AppVersion()
+            pb_resp = gcc_app_version.AppVersion.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_update_app_version(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_app_version_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = gcc_app_version.AppVersion.to_json(response)
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.ces_v1beta.AgentServiceClient.update_app_version",
+                    extra={
+                        "serviceName": "google.cloud.ces.v1beta.AgentService",
+                        "rpcName": "UpdateAppVersion",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _UpdateDeployment(
         _BaseAgentServiceRestTransport._BaseUpdateDeployment, AgentServiceRestStub
     ):
@@ -9507,21 +9617,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseUpdateDeployment._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_update_deployment(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseUpdateDeployment._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseUpdateDeployment._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseUpdateDeployment._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseUpdateDeployment,
+                    "_BaseUpdateDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -9663,19 +9770,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseUpdateExample._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_update_example(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseUpdateExample._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseUpdateExample._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseUpdateExample._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseUpdateExample,
+                    "_BaseUpdateExample__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -9817,21 +9921,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseUpdateGuardrail._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_update_guardrail(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseUpdateGuardrail._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseUpdateGuardrail._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseUpdateGuardrail._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseUpdateGuardrail,
+                    "_BaseUpdateGuardrail__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -9970,21 +10071,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             """
 
             http_options = _BaseAgentServiceRestTransport._BaseUpdateSecuritySettings._get_http_options()
-
             request, metadata = self._interceptor.pre_update_security_settings(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseUpdateSecuritySettings._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseUpdateSecuritySettings._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseUpdateSecuritySettings._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseUpdateSecuritySettings,
+                    "_BaseUpdateSecuritySettings__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -10128,25 +10226,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseUpdateTool._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_update_tool(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseUpdateTool._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            body = (
-                _BaseAgentServiceRestTransport._BaseUpdateTool._get_request_body_json(
-                    transcoded_request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseUpdateTool._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseUpdateTool,
+                    "_BaseUpdateTool__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -10288,19 +10377,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseUpdateToolset._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_update_toolset(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseUpdateToolset._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseUpdateToolset._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseUpdateToolset._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseUpdateToolset,
+                    "_BaseUpdateToolset__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -10752,6 +10838,14 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
         return self._UpdateApp(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def update_app_version(
+        self,
+    ) -> Callable[[agent_service.UpdateAppVersionRequest], gcc_app_version.AppVersion]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateAppVersion(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def update_deployment(
         self,
     ) -> Callable[[agent_service.UpdateDeploymentRequest], gcc_deployment.Deployment]:
@@ -10862,19 +10956,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseGetLocation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_location(request, metadata)
-            transcoded_request = (
-                _BaseAgentServiceRestTransport._BaseGetLocation._get_transcoded_request(
-                    http_options, request
-                )
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseGetLocation._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseGetLocation,
+                    "_BaseGetLocation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -11006,15 +11097,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseListLocations._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_locations(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseListLocations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseListLocations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseListLocations,
+                    "_BaseListLocations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -11144,21 +11236,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseCancelOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_cancel_operation(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseCancelOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseAgentServiceRestTransport._BaseCancelOperation._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseCancelOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseCancelOperation,
+                    "_BaseCancelOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -11263,17 +11352,18 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseDeleteOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_delete_operation(
                 request, metadata
             )
-            transcoded_request = _BaseAgentServiceRestTransport._BaseDeleteOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseDeleteOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseDeleteOperation,
+                    "_BaseDeleteOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -11380,17 +11470,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseGetOperation._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_operation(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseGetOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = (
-                _BaseAgentServiceRestTransport._BaseGetOperation._get_query_params_json(
-                    transcoded_request
-                )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseGetOperation,
+                    "_BaseGetOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -11522,15 +11611,16 @@ class AgentServiceRestTransport(_BaseAgentServiceRestTransport):
             http_options = (
                 _BaseAgentServiceRestTransport._BaseListOperations._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_list_operations(request, metadata)
-            transcoded_request = _BaseAgentServiceRestTransport._BaseListOperations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseAgentServiceRestTransport._BaseListOperations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentServiceRestTransport._BaseListOperations,
+                    "_BaseListOperations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(

@@ -4,7 +4,9 @@
 {%- set auto_populated_field_sample_value = "explicit value for autopopulate-able field" -%}
 {% with method_name = method.client_method_name|snake_case + "_unary" if method.extended_lro and not full_extended_lro else method.client_method_name|snake_case, method_output = method.extended_lro.operation_type if method.extended_lro and not full_extended_lro else method.output %}
 @pytest.mark.parametrize("request_type", [
-  {{ method.input.ident }}({
+{% if auto_populated_fields %}
+  # Pure protobuf messages (non-proto-plus) require keyword arguments.
+  {{ method.input.ident }}(**{
     {% for auto_populated_field in auto_populated_fields %}
     "{{ auto_populated_field }}": "{{ auto_populated_field_sample_value }}",
     {% endfor %}
@@ -14,6 +16,10 @@
     "{{ auto_populated_field }}": "{{ auto_populated_field_sample_value }}",
     {% endfor %}
   },
+{% else %}
+  {{ method.input.ident }}(),
+  {},
+{% endif %}
 ])
 def test_{{ method_name }}(request_type, transport: str = 'grpc'):
     client = {{ service.client_name }}(
@@ -39,6 +45,8 @@ def test_{{ method_name }}(request_type, transport: str = 'grpc'):
         call.return_value = operations_pb2.Operation(name='operations/spam')
         {% elif method.server_streaming %}
         call.return_value = iter([{{ method.output.ident }}()])
+        {% elif method.is_resumable_upload %}
+        call.return_value = {{ method.client_output.ident }}()
         {% else %}
         call.return_value = {{ method.output.ident }}(
           {% for field in method.output.fields.values() | rejectattr('message')%}
@@ -86,6 +94,8 @@ def test_{{ method_name }}(request_type, transport: str = 'grpc'):
     {% elif method.server_streaming %}
     for message in response:
         assert isinstance(message, {{ method.output.ident }})
+    {% elif method.is_resumable_upload %}
+    assert isinstance(response, {{ method.client_output.ident }})
     {% else %}
     {% if "next_page_token" in method.output.fields.values()|map(attribute='name', default="") and not method.paged_result_field %}
     {# Cheeser assertion to force code coverage for bad paginated methods #}
@@ -260,7 +270,9 @@ async def test_{{ method_name }}_async_use_cached_wrapped_rpc(transport: str = "
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("request_type", [
-  {{ method.input.ident }}({
+{% if auto_populated_fields %}
+  # Pure protobuf messages (non-proto-plus) require keyword arguments.
+  {{ method.input.ident }}(**{
     {%- for auto_populated_field in auto_populated_fields %}
     "{{ auto_populated_field }}": "{{ auto_populated_field_sample_value }}",
     {%- endfor %}
@@ -270,6 +282,10 @@ async def test_{{ method_name }}_async_use_cached_wrapped_rpc(transport: str = "
     "{{ auto_populated_field }}": "{{ auto_populated_field_sample_value }}",
     {%- endfor %}
   },
+{% else %}
+  {{ method.input.ident }}(),
+  {},
+{% endif %}
 ])
 async def test_{{ method_name }}_async(request_type, transport: str = 'grpc_asyncio'):
     client = {{ service.async_client_name }}(
@@ -301,6 +317,10 @@ async def test_{{ method_name }}_async(request_type, transport: str = 'grpc_asyn
         {% elif method.client_streaming and method.server_streaming %}
         call.return_value = mock.Mock(aio.StreamStreamCall, autospec=True)
         call.return_value.read = mock.AsyncMock(side_effect=[{{ method.output.ident }}()])
+        {% elif method.is_resumable_upload %}
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            {{ method.client_output_async.ident }}()
+        )
         {% else %}
         call.return_value ={{ '' }}
             {%- if not method.client_streaming and not method.server_streaming -%}
@@ -345,6 +365,8 @@ async def test_{{ method_name }}_async(request_type, transport: str = 'grpc_asyn
     {% elif method.server_streaming %}
     message = await response.read()
     assert isinstance(message, {{ method.output.ident }})
+    {% elif method.is_resumable_upload %}
+    assert isinstance(response, {{ method.client_output_async.ident }})
     {% else %}
     assert isinstance(response, {{ method.client_output_async.ident }})
     {% for field in method_output.fields.values() | rejectattr('message') %}
@@ -711,13 +733,11 @@ def test_{{ method_name }}_pager(transport_name: str = "grpc"):
         expected_metadata = ()
         retry = retries.Retry()
         timeout = 5
-        {% if not method.explicit_routing and method.field_headers %}
+        {% if not method.explicit_routing and method.field_headers and not method.client_streaming %}
         expected_metadata = tuple(expected_metadata) + (
             gapic_v1.routing_header.to_grpc_metadata((
                 {% for field_header in method.field_headers %}
-                {% if not method.client_streaming %}
                 ('{{ field_header.raw }}', ''),
-                {% endif %}
                 {% endfor %}
             )),
         )
@@ -733,6 +753,9 @@ def test_{{ method_name }}_pager(transport_name: str = "grpc"):
         assert pager._metadata == expected_metadata
         assert pager._retry == retry
         assert pager._timeout == timeout
+
+        assert pager.next_page_token == 'abc'
+        assert str(pager).startswith(f'{pager.__class__.__name__}<')
 
         results = list(pager)
         assert len(results) == 6
@@ -890,6 +913,8 @@ async def test_{{ method_name }}_async_pager():
         )
         async_pager = await client.{{ method_name }}(request={},)
         assert async_pager.next_page_token == 'abc'
+        assert str(async_pager).startswith(f'{async_pager.__class__.__name__}<')
+
         responses = []
         async for response in async_pager: # pragma: no branch
             responses.append(response)
@@ -1003,9 +1028,7 @@ def test_{{ method_name }}_raw_page_lro():
 {% endmacro %}
 
 {% macro rest_required_tests(api, method, service, numeric_enums=False, full_extended_lro=False) %}
-{% with method_name = method.client_method_name|snake_case + "_unary" if method.extended_lro and not full_extended_lro else method.client_method_name|snake_case, method_output = method.extended_lro.operation_type if method.extended_lro and not full_extended_lro else method.output %}{% if method.http_options %}
-{# TODO(kbandes): remove this if condition when lro and client streaming are supported. #}
-{% if not method.client_streaming %}
+{% with method_name = method.client_method_name|snake_case + "_unary" if method.extended_lro and not full_extended_lro else method.client_method_name|snake_case, method_output = method.extended_lro.operation_type if method.extended_lro and not full_extended_lro else method.output %}
 def test_{{ method_name }}_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -1055,6 +1078,8 @@ def test_{{ method_name }}_rest_use_cached_wrapped_rpc():
         assert mock_rpc.call_count == 2
 
 
+{% if method.http_options %}
+{% if not method.client_streaming %}
     {% if method.input.required_fields %}
 def test_{{ method_name }}_rest_required_fields(request_type={{ method.input.ident }}):
     transport_class = transports.{{ service.rest_transport_name }}
@@ -1084,7 +1109,12 @@ def test_{{ method_name }}_rest_required_fields(request_type={{ method.input.ide
     assert "{{ field_name }}" not in jsonified_request
     {% endfor %}
 
-    unset_fields = transport_class(credentials=ga_credentials.AnonymousCredentials()).{{ method.transport_safe_name | snake_case }}._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._Base{{ method.name }},
+        "_Base{{ method.name }}__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {k: v for k, v in default_values.items() if k not in jsonified_request}
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -1100,12 +1130,10 @@ def test_{{ method_name }}_rest_required_fields(request_type={{ method.input.ide
     jsonified_request["{{ field_name }}"] = {{ mock_value }}
     {% endfor %}
 
-    unset_fields = transport_class(credentials=ga_credentials.AnonymousCredentials()).{{ method.transport_safe_name | snake_case }}._get_unset_required_fields(jsonified_request)
     {% if method.query_params %}
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(({% for param in method.query_params|sort %}"{{param}}", {% endfor %}))
+    assert not set(unset_fields) - set(({% for param in method.query_params|sort %}"{{param | camel_case}}", {% endfor %}))
     {% endif %}
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     {% for req_field in method.input.required_fields if req_field.is_primitive %}
@@ -1222,13 +1250,6 @@ def test_{{ method_name }}_rest_required_fields(request_type={{ method.input.ide
             actual_params = req.call_args.kwargs['params']
             assert sorted(expected_params) == sorted(actual_params)
 
-
-def test_{{ method_name }}_rest_unset_required_fields():
-    transport = transports.{{ service.rest_transport_name }}(credentials=ga_credentials.AnonymousCredentials)
-
-    unset_fields = transport.{{ method.transport_safe_name|snake_case }}._get_unset_required_fields({})
-    assert set(unset_fields) == (set(({% for param in method.query_params|sort %}"{{ param|camel_case }}", {% endfor %})) & set(({% for param in method.input.required_fields %}"{{ param.name|camel_case }}", {% endfor %})))
-
     {% endif %}{# required_fields #}
 
 
@@ -1301,6 +1322,40 @@ def test_{{ method_name }}_rest_flattened():
         assert path_template.validate("%s{{ uri }}" % client.transport._host, args[1])
         {% endwith %}
         {# TODO(kbandes) - reverse-transcode request args to check all request fields #}
+
+    {% if method.flattened_oneof_fields() %}
+    # Verify flattened oneof fields on the constructed request without
+    # conflicting with HTTP path template transcoding.
+    with mock.patch.object(
+        type(client.transport.{{ method.transport_safe_name|snake_case }}),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        {% if method.void %}
+        call.return_value = None
+        {% elif method.lro %}
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        {% elif method.server_streaming %}
+        call.return_value = iter([{{ method.output.ident }}()])
+        {% elif method.is_resumable_upload %}
+        call.return_value = {{ method.client_output.ident }}()
+        {% else %}
+        call.return_value = {{ method.output.ident }}()
+        {% endif %}
+        client.{{ method_name }}(
+            {% for field in method.flattened_fields.values() %}
+            {{ field.name }}={{ field.mock_value }},
+            {% endfor %}
+        )
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        {% for oneofs in method.flattened_oneof_fields().values() %}
+        {% with field = oneofs[-1] %}
+        assert args[1].{{ method.flattened_field_to_key[field.name] }} == {{ field.mock_value }}
+        {% endwith %}
+        {% endfor %}
+    {% endif %}
 
 
 def test_{{ method_name }}_rest_flattened_error(transport: str = 'rest'):
@@ -1413,6 +1468,9 @@ def test_{{ method_name }}_rest_pager(transport: str = 'rest'):
 
         pager = client.{{ method_name }}(request=sample_request)
 
+        assert pager.next_page_token == 'abc'
+        assert str(pager).startswith(f'{pager.__class__.__name__}<')
+
         {% if method.paged_result_field.map %}
         assert isinstance(pager.get('a'), {{ method.paged_result_field.type.fields.get('value').ident }})
         assert pager.get('h') is None
@@ -1449,6 +1507,11 @@ def test_{{ method_name }}_rest_pager(transport: str = 'rest'):
         for page_, token in zip(pages, ['abc','def','ghi', '']):
             assert page_.raw_page.next_page_token == token
 
+
+{% elif method.lro and "next_page_token" in method.lro.response_type.fields.keys() %}
+def test_{{ method_name }}_rest_raw_page_lro():
+    response = {{ method.lro.response_type.ident }}()
+    assert response.raw_page is response
 
 {%- endif %}{# paged_result_field #}
 
@@ -1729,6 +1792,7 @@ def test_unsupported_parameter_rest_asyncio():
 {% if 'rest' in transport %}
 {{ bad_request_mixins_test(service, api, name, sig, transport, is_async) }}
 {{ call_success_mixins_test(service, api, name, sig, transport, is_async) }}
+{{ empty_call_mixins_test(service, api, name, sig, transport, is_async) }}
 {% endif %}{# if 'rest' in transport #}
 {% endfor %}
 {{ initialize_client_with_transport_test(service, transport, is_async) }}
@@ -1816,18 +1880,33 @@ def test_initialize_client_w_{{transport_name}}():
     # Mock the http request call within the method and fake a BadRequest error.
     with mock.patch.object({{mocked_session}}, 'request') as req, pytest.raises(core_exceptions.BadRequest):
         # Wrap the value into a proper Response obj
+        {% if method.is_resumable_upload %}
+        response_value = mock.MagicMock()
+        {% else %}
         response_value = mock.Mock()
+        {% endif %}
         {% if is_async %}
         response_value.read = mock.AsyncMock(return_value=b'{}')
+        {% if method.is_resumable_upload %}
+        response_value.close = mock.AsyncMock(return_value=None)
+        {% endif %}
         {% else %}
         json_return_value = ''
         response_value.json = mock.Mock(return_value={})
+        {% if method.is_resumable_upload %}
+        response_value.ok = False
+        {% endif %}
         {% endif %}{# if is_async #}
         response_value.status_code = 400
         response_value.request = mock.Mock()
         req.return_value = response_value
         req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        {% if method.is_resumable_upload %}
+        response = {{ await_prefix }}client.{{ method_name }}(request)
+        {{ await_prefix }}response.upload(b"")
+        {% else %}
         {{ await_prefix }}client.{{ method_name }}(request)
+        {% endif %}
 
 {% endif %}{# if 'grpc' in transport #}
 {% endmacro %}
@@ -2034,7 +2113,11 @@ def test_initialize_client_w_{{transport_name}}():
         {% endif %}{# method.void #}
 
         # Wrap the value into a proper Response obj
+        {% if method.is_resumable_upload %}
+        response_value = mock.MagicMock()
+        {% else %}
         response_value = mock.Mock()
+        {% endif %}
         response_value.status_code = 200
         {% if method.void %}
         json_return_value = ''
@@ -2060,9 +2143,33 @@ def test_initialize_client_w_{{transport_name}}():
         response_value.content = json_return_value.encode('UTF-8')
         {% endif %}{# is_async #}
         {% endif %}{# method.server_streaming #}
+        {% if method.is_resumable_upload %}
+        start_response = mock.MagicMock()
+        start_response.status_code = 200
+        start_response.headers = {"x-goog-upload-status": "active", "x-goog-upload-url": "http://localhost/upload"}
+        response_value.headers = {"x-goog-upload-status": "final", "header-1": "value-1", "header-2": "value-2"}
+        {% if is_async %}
+        start_response.read = mock.AsyncMock(return_value=b"")
+        start_response.close = mock.AsyncMock(return_value=None)
+        response_value.close = mock.AsyncMock(return_value=None)
+        {% else %}
+        start_response.ok = True
+        start_response.content = b""
+        response_value.ok = True
+        {% endif %}
+        req.side_effect = [start_response, response_value]
+        response = {{ await_prefix }}client.{{ method_name }}(request)
+        {% if is_async %}
+        assert isinstance(response, {{ method.client_output_async.ident }})
+        {% else %}
+        assert isinstance(response, {{ method.client_output.ident }})
+        {% endif %}
+        response = {{ await_prefix }}response.upload(b"test data")
+        {% else %}
         req.return_value = response_value
         req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
         response = {{ await_prefix }}client.{{ method_name }}(request)
+        {% endif %}
     {% if "next_page_token" in method_output.fields.values()|map(attribute='name', default="") and not method.paged_result_field %}
     {# TODO(https://github.com/googleapis/gapic-generator-python/issues/2199): The following assert statement is added to force
      # code coverage for bad paginated methods. Investigate what bad paginated methods are, and follow up on why this assertion is required.
@@ -2087,7 +2194,9 @@ def test_initialize_client_w_{{transport_name}}():
     {% elif method.lro %}
     json_return_value = json_format.MessageToJson(return_value)
     {% else %}
-    {% if is_async %}
+    {% if method.is_resumable_upload %}
+    assert isinstance(response, {{ method.output.ident }})
+    {% elif is_async %}
     assert isinstance(response, {{ method.client_output_async.ident }})
     {% else %}
     assert isinstance(response, {{ method.client_output.ident }})
@@ -2185,6 +2294,45 @@ def test_initialize_client_w_{{transport_name}}():
 {% endif %}{# if 'grpc' in transport #}
 {% endmacro %}{# call_success_mixins_test #}
 
+{% macro empty_call_mixins_test(service, api, name, sig, transport, is_async=False) %}
+{% set await_prefix = get_await_prefix(is_async) %}
+{% set async_prefix = get_async_prefix(is_async) %}
+{% set async_decorator = get_async_decorator(is_async) %}
+{% set transport_name = get_transport_name(transport, is_async) %}
+{% set method_name = name|snake_case %}
+{{ async_decorator }}
+@pytest.mark.parametrize(
+    "request_val",
+    [
+        pytest.param(None, id="none_request"),
+        pytest.param({}, id="empty_dict_request"),
+    ],
+)
+{{ async_prefix }}def test_{{ method_name }}_empty_call_{{ transport_name }}(request_val):
+    {% if transport_name == 'rest_asyncio' %}
+    if not HAS_ASYNC_REST_EXTRA:
+        pytest.skip("the library must be installed with the `async_rest` extra to test this feature.")
+    {% endif %}
+    client = {{ get_client(service=service, is_async=is_async) }}(
+        credentials={{ get_credentials(is_async=is_async) }},
+        transport="{{ transport_name }}",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.{{ method_name }}),
+        "__call__",
+        autospec=True,
+        spec_set=True,
+    ) as call:
+        {{ await_prefix }}client.{{ method_name }}(request=request_val)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        assert args[1] == {{ sig.request_type }}()
+{% endmacro %}{# empty_call_mixins_test #}
+
 {% macro empty_call_test(service, api, transport, is_async) %}
 {% for method in service.methods.values() %}{# method #}
 {% if not method.client_streaming %}
@@ -2194,10 +2342,6 @@ def test_initialize_client_w_{{transport_name}}():
 {% endif %}{# not method.client_streaming #}
 {% endfor %}{# method in service.methods.values() #}
 {% endmacro %}{# empty_call_test #}
-
-{% macro get_uuid4_re() -%}
-{{ uuid4_re }}
-{%- endmacro %}{# uuid_re #}
 
 {% macro routing_parameter_test(service, api, transport, is_async) %}
 {% for method in service.methods.values() %}{# method #}
@@ -2245,13 +2389,13 @@ def test_initialize_client_w_{{transport_name}}():
         {% if method.lro %}
         mock.patch.object(operation.Operation, "_set_result_from_operation"), \
         {% endif %}
-        {% if not method.void %}
+        {% if not method.void and not method.is_resumable_upload %}
         mock.patch.object(transports.{{async_method_prefix}}{{ service.name }}RestInterceptor, "post_{{method.name|snake_case}}") as post, \
         mock.patch.object(transports.{{async_method_prefix}}{{ service.name }}RestInterceptor, "post_{{method.name|snake_case}}_with_metadata") as post_with_metadata, \
         {% endif %}
         mock.patch.object(transports.{{async_method_prefix}}{{ service.name }}RestInterceptor, "pre_{{ method.name|snake_case }}") as pre:
         pre.assert_not_called()
-        {% if not method.void %}
+        {% if not method.void and not method.is_resumable_upload %}
         post.assert_not_called()
         post_with_metadata.assert_not_called()
         {% endif %}
@@ -2270,7 +2414,7 @@ def test_initialize_client_w_{{transport_name}}():
         req.return_value = mock.Mock()
         req.return_value.status_code = 200
         req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
-        {% if not method.void %}
+        {% if not method.void and not method.is_resumable_upload %}
         return_value = {% if method.output.ident.is_proto_plus_type %}{{ method.output.ident }}.to_json({{ method.output.ident }}()){% else %}json_format.MessageToJson({{ method.output.ident }}()){% endif %}
 
         {% if method.server_streaming %}
@@ -2286,7 +2430,7 @@ def test_initialize_client_w_{{transport_name}}():
         req.return_value.content = return_value
         {% endif %}{# end is_async #}
         {% endif %}{# end method.server_streaming #}
-        {% endif %}{# end not method.void #}
+        {% endif %}{# end not method.void and not method.is_resumable_upload #}
 
         request = {{ method.input.ident }}()
         metadata =[
@@ -2294,7 +2438,7 @@ def test_initialize_client_w_{{transport_name}}():
             ("cephalopod", "squid"),
         ]
         pre.return_value = request, metadata
-        {% if not method.void %}
+        {% if not method.void and not method.is_resumable_upload %}
         post.return_value = {{ method.output.ident }}()
         post_with_metadata.return_value = {{ method.output.ident }}(), metadata
         {% endif %}
@@ -2302,7 +2446,7 @@ def test_initialize_client_w_{{transport_name}}():
         {{await_prefix}}client.{{ method_name }}(request, metadata=[("key", "val"), ("cephalopod", "squid"),])
 
         pre.assert_called_once()
-        {% if not method.void %}
+        {% if not method.void and not method.is_resumable_upload %}
         post.assert_called_once()
         post_with_metadata.assert_called_once()
         {% endif %}

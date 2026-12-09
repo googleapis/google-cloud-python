@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -38,6 +39,7 @@ except ImportError:  # pragma: NO COVER
     HAS_GOOGLE_AUTH_AIO = False
 
 import google.auth
+import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.struct_pb2 as struct_pb2  # type: ignore
 import google.protobuf.wrappers_pb2 as wrappers_pb2  # type: ignore
 from google.api_core import (
@@ -80,6 +82,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -120,193 +134,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert GSuiteAddOnsClient._get_default_mtls_endpoint(None) is None
-    assert (
-        GSuiteAddOnsClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        GSuiteAddOnsClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        GSuiteAddOnsClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        GSuiteAddOnsClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert GSuiteAddOnsClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        GSuiteAddOnsClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert GSuiteAddOnsClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert GSuiteAddOnsClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert GSuiteAddOnsClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                GSuiteAddOnsClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert GSuiteAddOnsClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert GSuiteAddOnsClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert GSuiteAddOnsClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert GSuiteAddOnsClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            GSuiteAddOnsClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert GSuiteAddOnsClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert GSuiteAddOnsClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert GSuiteAddOnsClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert GSuiteAddOnsClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert GSuiteAddOnsClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert GSuiteAddOnsClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert GSuiteAddOnsClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert GSuiteAddOnsClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert GSuiteAddOnsClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert GSuiteAddOnsClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                GSuiteAddOnsClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert GSuiteAddOnsClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert GSuiteAddOnsClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -340,97 +180,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    GSuiteAddOnsClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(GSuiteAddOnsClient),
-)
-@mock.patch.object(
-    GSuiteAddOnsAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(GSuiteAddOnsAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = GSuiteAddOnsClient._DEFAULT_UNIVERSE
-    default_endpoint = GSuiteAddOnsClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = GSuiteAddOnsClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        GSuiteAddOnsClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        GSuiteAddOnsClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == GSuiteAddOnsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        GSuiteAddOnsClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        GSuiteAddOnsClient._get_api_endpoint(None, None, default_universe, "always")
-        == GSuiteAddOnsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        GSuiteAddOnsClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == GSuiteAddOnsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        GSuiteAddOnsClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        GSuiteAddOnsClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        GSuiteAddOnsClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        GSuiteAddOnsClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        GSuiteAddOnsClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        GSuiteAddOnsClient._get_universe_domain(None, None)
-        == GSuiteAddOnsClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        GSuiteAddOnsClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -930,11 +679,19 @@ def test_g_suite_add_ons_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -977,11 +734,19 @@ def test_g_suite_add_ons_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1286,7 +1051,10 @@ def test_g_suite_add_ons_client_create_channel_credentials_file(
             credentials=file_creds,
             credentials_file=None,
             quota_project_id=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+            ),
             scopes=None,
             default_host="gsuiteaddons.googleapis.com",
             ssl_credentials=None,
@@ -1300,8 +1068,8 @@ def test_g_suite_add_ons_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        gsuiteaddons.GetAuthorizationRequest,
-        dict,
+        gsuiteaddons.GetAuthorizationRequest(),
+        {},
     ],
 )
 def test_get_authorization(request_type, transport: str = "grpc"):
@@ -1312,7 +1080,7 @@ def test_get_authorization(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1364,9 +1132,10 @@ def test_get_authorization_non_empty_request_with_auto_populated_field():
         client.get_authorization(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gsuiteaddons.GetAuthorizationRequest(
+        request_msg = gsuiteaddons.GetAuthorizationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_authorization_use_cached_wrapped_rpc():
@@ -1449,9 +1218,14 @@ async def test_get_authorization_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_authorization_async(
-    transport: str = "grpc_asyncio", request_type=gsuiteaddons.GetAuthorizationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.GetAuthorizationRequest(),
+        {},
+    ],
+)
+async def test_get_authorization_async(request_type, transport: str = "grpc_asyncio"):
     client = GSuiteAddOnsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1459,7 +1233,7 @@ async def test_get_authorization_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1486,11 +1260,6 @@ async def test_get_authorization_async(
     assert response.name == "name_value"
     assert response.service_account_email == "service_account_email_value"
     assert response.oauth_client_id == "oauth_client_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_authorization_async_from_dict():
-    await test_get_authorization_async(request_type=dict)
 
 
 def test_get_authorization_field_headers():
@@ -1647,8 +1416,8 @@ async def test_get_authorization_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gsuiteaddons.CreateDeploymentRequest,
-        dict,
+        gsuiteaddons.CreateDeploymentRequest(),
+        {},
     ],
 )
 def test_create_deployment(request_type, transport: str = "grpc"):
@@ -1659,7 +1428,7 @@ def test_create_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1712,10 +1481,11 @@ def test_create_deployment_non_empty_request_with_auto_populated_field():
         client.create_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gsuiteaddons.CreateDeploymentRequest(
+        request_msg = gsuiteaddons.CreateDeploymentRequest(
             parent="parent_value",
             deployment_id="deployment_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_deployment_use_cached_wrapped_rpc():
@@ -1798,9 +1568,14 @@ async def test_create_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_deployment_async(
-    transport: str = "grpc_asyncio", request_type=gsuiteaddons.CreateDeploymentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.CreateDeploymentRequest(),
+        {},
+    ],
+)
+async def test_create_deployment_async(request_type, transport: str = "grpc_asyncio"):
     client = GSuiteAddOnsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1808,7 +1583,7 @@ async def test_create_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1835,11 +1610,6 @@ async def test_create_deployment_async(
     assert response.name == "name_value"
     assert response.oauth_scopes == ["oauth_scopes_value"]
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_create_deployment_async_from_dict():
-    await test_create_deployment_async(request_type=dict)
 
 
 def test_create_deployment_field_headers():
@@ -2016,8 +1786,8 @@ async def test_create_deployment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gsuiteaddons.ReplaceDeploymentRequest,
-        dict,
+        gsuiteaddons.ReplaceDeploymentRequest(),
+        {},
     ],
 )
 def test_replace_deployment(request_type, transport: str = "grpc"):
@@ -2028,7 +1798,7 @@ def test_replace_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2078,7 +1848,8 @@ def test_replace_deployment_non_empty_request_with_auto_populated_field():
         client.replace_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gsuiteaddons.ReplaceDeploymentRequest()
+        request_msg = gsuiteaddons.ReplaceDeploymentRequest()
+        assert args[0] == request_msg
 
 
 def test_replace_deployment_use_cached_wrapped_rpc():
@@ -2163,9 +1934,14 @@ async def test_replace_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_replace_deployment_async(
-    transport: str = "grpc_asyncio", request_type=gsuiteaddons.ReplaceDeploymentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.ReplaceDeploymentRequest(),
+        {},
+    ],
+)
+async def test_replace_deployment_async(request_type, transport: str = "grpc_asyncio"):
     client = GSuiteAddOnsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2173,7 +1949,7 @@ async def test_replace_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2200,11 +1976,6 @@ async def test_replace_deployment_async(
     assert response.name == "name_value"
     assert response.oauth_scopes == ["oauth_scopes_value"]
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_replace_deployment_async_from_dict():
-    await test_replace_deployment_async(request_type=dict)
 
 
 def test_replace_deployment_field_headers():
@@ -2361,8 +2132,8 @@ async def test_replace_deployment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gsuiteaddons.GetDeploymentRequest,
-        dict,
+        gsuiteaddons.GetDeploymentRequest(),
+        {},
     ],
 )
 def test_get_deployment(request_type, transport: str = "grpc"):
@@ -2373,7 +2144,7 @@ def test_get_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_deployment), "__call__") as call:
@@ -2421,9 +2192,10 @@ def test_get_deployment_non_empty_request_with_auto_populated_field():
         client.get_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gsuiteaddons.GetDeploymentRequest(
+        request_msg = gsuiteaddons.GetDeploymentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_deployment_use_cached_wrapped_rpc():
@@ -2504,9 +2276,14 @@ async def test_get_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_deployment_async(
-    transport: str = "grpc_asyncio", request_type=gsuiteaddons.GetDeploymentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.GetDeploymentRequest(),
+        {},
+    ],
+)
+async def test_get_deployment_async(request_type, transport: str = "grpc_asyncio"):
     client = GSuiteAddOnsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2514,7 +2291,7 @@ async def test_get_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_deployment), "__call__") as call:
@@ -2539,11 +2316,6 @@ async def test_get_deployment_async(
     assert response.name == "name_value"
     assert response.oauth_scopes == ["oauth_scopes_value"]
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_deployment_async_from_dict():
-    await test_get_deployment_async(request_type=dict)
 
 
 def test_get_deployment_field_headers():
@@ -2692,8 +2464,8 @@ async def test_get_deployment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gsuiteaddons.ListDeploymentsRequest,
-        dict,
+        gsuiteaddons.ListDeploymentsRequest(),
+        {},
     ],
 )
 def test_list_deployments(request_type, transport: str = "grpc"):
@@ -2704,7 +2476,7 @@ def test_list_deployments(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_deployments), "__call__") as call:
@@ -2749,10 +2521,11 @@ def test_list_deployments_non_empty_request_with_auto_populated_field():
         client.list_deployments(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gsuiteaddons.ListDeploymentsRequest(
+        request_msg = gsuiteaddons.ListDeploymentsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_deployments_use_cached_wrapped_rpc():
@@ -2835,9 +2608,14 @@ async def test_list_deployments_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_deployments_async(
-    transport: str = "grpc_asyncio", request_type=gsuiteaddons.ListDeploymentsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.ListDeploymentsRequest(),
+        {},
+    ],
+)
+async def test_list_deployments_async(request_type, transport: str = "grpc_asyncio"):
     client = GSuiteAddOnsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2845,7 +2623,7 @@ async def test_list_deployments_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_deployments), "__call__") as call:
@@ -2866,11 +2644,6 @@ async def test_list_deployments_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListDeploymentsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_deployments_async_from_dict():
-    await test_list_deployments_async(request_type=dict)
 
 
 def test_list_deployments_field_headers():
@@ -3065,6 +2838,9 @@ def test_list_deployments_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, gsuiteaddons.Deployment) for i in results)
@@ -3153,6 +2929,8 @@ async def test_list_deployments_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3209,8 +2987,8 @@ async def test_list_deployments_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gsuiteaddons.DeleteDeploymentRequest,
-        dict,
+        gsuiteaddons.DeleteDeploymentRequest(),
+        {},
     ],
 )
 def test_delete_deployment(request_type, transport: str = "grpc"):
@@ -3221,7 +2999,7 @@ def test_delete_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3267,10 +3045,11 @@ def test_delete_deployment_non_empty_request_with_auto_populated_field():
         client.delete_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gsuiteaddons.DeleteDeploymentRequest(
+        request_msg = gsuiteaddons.DeleteDeploymentRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_deployment_use_cached_wrapped_rpc():
@@ -3353,9 +3132,14 @@ async def test_delete_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_deployment_async(
-    transport: str = "grpc_asyncio", request_type=gsuiteaddons.DeleteDeploymentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.DeleteDeploymentRequest(),
+        {},
+    ],
+)
+async def test_delete_deployment_async(request_type, transport: str = "grpc_asyncio"):
     client = GSuiteAddOnsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3363,7 +3147,7 @@ async def test_delete_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3381,11 +3165,6 @@ async def test_delete_deployment_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_deployment_async_from_dict():
-    await test_delete_deployment_async(request_type=dict)
 
 
 def test_delete_deployment_field_headers():
@@ -3538,8 +3317,8 @@ async def test_delete_deployment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gsuiteaddons.InstallDeploymentRequest,
-        dict,
+        gsuiteaddons.InstallDeploymentRequest(),
+        {},
     ],
 )
 def test_install_deployment(request_type, transport: str = "grpc"):
@@ -3550,7 +3329,7 @@ def test_install_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3595,9 +3374,10 @@ def test_install_deployment_non_empty_request_with_auto_populated_field():
         client.install_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gsuiteaddons.InstallDeploymentRequest(
+        request_msg = gsuiteaddons.InstallDeploymentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_install_deployment_use_cached_wrapped_rpc():
@@ -3682,9 +3462,14 @@ async def test_install_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_install_deployment_async(
-    transport: str = "grpc_asyncio", request_type=gsuiteaddons.InstallDeploymentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.InstallDeploymentRequest(),
+        {},
+    ],
+)
+async def test_install_deployment_async(request_type, transport: str = "grpc_asyncio"):
     client = GSuiteAddOnsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3692,7 +3477,7 @@ async def test_install_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3710,11 +3495,6 @@ async def test_install_deployment_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_install_deployment_async_from_dict():
-    await test_install_deployment_async(request_type=dict)
 
 
 def test_install_deployment_field_headers():
@@ -3867,8 +3647,8 @@ async def test_install_deployment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gsuiteaddons.UninstallDeploymentRequest,
-        dict,
+        gsuiteaddons.UninstallDeploymentRequest(),
+        {},
     ],
 )
 def test_uninstall_deployment(request_type, transport: str = "grpc"):
@@ -3879,7 +3659,7 @@ def test_uninstall_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3924,9 +3704,10 @@ def test_uninstall_deployment_non_empty_request_with_auto_populated_field():
         client.uninstall_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gsuiteaddons.UninstallDeploymentRequest(
+        request_msg = gsuiteaddons.UninstallDeploymentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_uninstall_deployment_use_cached_wrapped_rpc():
@@ -4011,9 +3792,15 @@ async def test_uninstall_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.UninstallDeploymentRequest(),
+        {},
+    ],
+)
 async def test_uninstall_deployment_async(
-    transport: str = "grpc_asyncio",
-    request_type=gsuiteaddons.UninstallDeploymentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = GSuiteAddOnsAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4022,7 +3809,7 @@ async def test_uninstall_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4040,11 +3827,6 @@ async def test_uninstall_deployment_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_uninstall_deployment_async_from_dict():
-    await test_uninstall_deployment_async(request_type=dict)
 
 
 def test_uninstall_deployment_field_headers():
@@ -4197,8 +3979,8 @@ async def test_uninstall_deployment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gsuiteaddons.GetInstallStatusRequest,
-        dict,
+        gsuiteaddons.GetInstallStatusRequest(),
+        {},
     ],
 )
 def test_get_install_status(request_type, transport: str = "grpc"):
@@ -4209,7 +3991,7 @@ def test_get_install_status(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4257,9 +4039,10 @@ def test_get_install_status_non_empty_request_with_auto_populated_field():
         client.get_install_status(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gsuiteaddons.GetInstallStatusRequest(
+        request_msg = gsuiteaddons.GetInstallStatusRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_install_status_use_cached_wrapped_rpc():
@@ -4344,9 +4127,14 @@ async def test_get_install_status_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_install_status_async(
-    transport: str = "grpc_asyncio", request_type=gsuiteaddons.GetInstallStatusRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.GetInstallStatusRequest(),
+        {},
+    ],
+)
+async def test_get_install_status_async(request_type, transport: str = "grpc_asyncio"):
     client = GSuiteAddOnsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4354,7 +4142,7 @@ async def test_get_install_status_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4377,11 +4165,6 @@ async def test_get_install_status_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, gsuiteaddons.InstallStatus)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_install_status_async_from_dict():
-    await test_get_install_status_async(request_type=dict)
 
 
 def test_get_install_status_field_headers():
@@ -4535,6 +4318,759 @@ async def test_get_install_status_flattened_error_async():
         )
 
 
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.GetChatAppConfigRequest(),
+        {},
+    ],
+)
+def test_get_chat_app_config(request_type, transport: str = "grpc"):
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_chat_app_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gsuiteaddons.ChatAppConfig(
+            name="name_value",
+            display_name="display_name_value",
+            avatar_uri="avatar_uri_value",
+            description="description_value",
+            state=gsuiteaddons.ChatAppConfig.AppState.ACTIVE,
+            error_logging_enabled=True,
+            markup_syntax=gsuiteaddons.ChatAppConfig.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+        )
+        response = client.get_chat_app_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = gsuiteaddons.GetChatAppConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gsuiteaddons.ChatAppConfig)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+    assert response.avatar_uri == "avatar_uri_value"
+    assert response.description == "description_value"
+    assert response.state == gsuiteaddons.ChatAppConfig.AppState.ACTIVE
+    assert response.error_logging_enabled is True
+    assert (
+        response.markup_syntax
+        == gsuiteaddons.ChatAppConfig.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    )
+
+
+def test_get_chat_app_config_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = gsuiteaddons.GetChatAppConfigRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_chat_app_config), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.get_chat_app_config(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gsuiteaddons.GetChatAppConfigRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_get_chat_app_config_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = GSuiteAddOnsClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.get_chat_app_config in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.get_chat_app_config] = (
+            mock_rpc
+        )
+        request = {}
+        client.get_chat_app_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_chat_app_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_get_chat_app_config_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = GSuiteAddOnsAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.get_chat_app_config
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.get_chat_app_config
+        ] = mock_rpc
+
+        request = {}
+        await client.get_chat_app_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.get_chat_app_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.GetChatAppConfigRequest(),
+        {},
+    ],
+)
+async def test_get_chat_app_config_async(request_type, transport: str = "grpc_asyncio"):
+    client = GSuiteAddOnsAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_chat_app_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gsuiteaddons.ChatAppConfig(
+                name="name_value",
+                display_name="display_name_value",
+                avatar_uri="avatar_uri_value",
+                description="description_value",
+                state=gsuiteaddons.ChatAppConfig.AppState.ACTIVE,
+                error_logging_enabled=True,
+                markup_syntax=gsuiteaddons.ChatAppConfig.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+            )
+        )
+        response = await client.get_chat_app_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = gsuiteaddons.GetChatAppConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gsuiteaddons.ChatAppConfig)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+    assert response.avatar_uri == "avatar_uri_value"
+    assert response.description == "description_value"
+    assert response.state == gsuiteaddons.ChatAppConfig.AppState.ACTIVE
+    assert response.error_logging_enabled is True
+    assert (
+        response.markup_syntax
+        == gsuiteaddons.ChatAppConfig.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    )
+
+
+def test_get_chat_app_config_field_headers():
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gsuiteaddons.GetChatAppConfigRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_chat_app_config), "__call__"
+    ) as call:
+        call.return_value = gsuiteaddons.ChatAppConfig()
+        client.get_chat_app_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_get_chat_app_config_field_headers_async():
+    client = GSuiteAddOnsAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gsuiteaddons.GetChatAppConfigRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_chat_app_config), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gsuiteaddons.ChatAppConfig()
+        )
+        await client.get_chat_app_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_get_chat_app_config_flattened():
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_chat_app_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gsuiteaddons.ChatAppConfig()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.get_chat_app_config(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_get_chat_app_config_flattened_error():
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_chat_app_config(
+            gsuiteaddons.GetChatAppConfigRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_get_chat_app_config_flattened_async():
+    client = GSuiteAddOnsAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_chat_app_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gsuiteaddons.ChatAppConfig()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gsuiteaddons.ChatAppConfig()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.get_chat_app_config(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_get_chat_app_config_flattened_error_async():
+    client = GSuiteAddOnsAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.get_chat_app_config(
+            gsuiteaddons.GetChatAppConfigRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.UpdateChatAppConfigRequest(),
+        {},
+    ],
+)
+def test_update_chat_app_config(request_type, transport: str = "grpc"):
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_chat_app_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gsuiteaddons.ChatAppConfig(
+            name="name_value",
+            display_name="display_name_value",
+            avatar_uri="avatar_uri_value",
+            description="description_value",
+            state=gsuiteaddons.ChatAppConfig.AppState.ACTIVE,
+            error_logging_enabled=True,
+            markup_syntax=gsuiteaddons.ChatAppConfig.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+        )
+        response = client.update_chat_app_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = gsuiteaddons.UpdateChatAppConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gsuiteaddons.ChatAppConfig)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+    assert response.avatar_uri == "avatar_uri_value"
+    assert response.description == "description_value"
+    assert response.state == gsuiteaddons.ChatAppConfig.AppState.ACTIVE
+    assert response.error_logging_enabled is True
+    assert (
+        response.markup_syntax
+        == gsuiteaddons.ChatAppConfig.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    )
+
+
+def test_update_chat_app_config_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = gsuiteaddons.UpdateChatAppConfigRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_chat_app_config), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.update_chat_app_config(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gsuiteaddons.UpdateChatAppConfigRequest()
+        assert args[0] == request_msg
+
+
+def test_update_chat_app_config_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = GSuiteAddOnsClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_chat_app_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.update_chat_app_config] = (
+            mock_rpc
+        )
+        request = {}
+        client.update_chat_app_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.update_chat_app_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_chat_app_config_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = GSuiteAddOnsAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.update_chat_app_config
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.update_chat_app_config
+        ] = mock_rpc
+
+        request = {}
+        await client.update_chat_app_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.update_chat_app_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.UpdateChatAppConfigRequest(),
+        {},
+    ],
+)
+async def test_update_chat_app_config_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = GSuiteAddOnsAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_chat_app_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gsuiteaddons.ChatAppConfig(
+                name="name_value",
+                display_name="display_name_value",
+                avatar_uri="avatar_uri_value",
+                description="description_value",
+                state=gsuiteaddons.ChatAppConfig.AppState.ACTIVE,
+                error_logging_enabled=True,
+                markup_syntax=gsuiteaddons.ChatAppConfig.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+            )
+        )
+        response = await client.update_chat_app_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = gsuiteaddons.UpdateChatAppConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gsuiteaddons.ChatAppConfig)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+    assert response.avatar_uri == "avatar_uri_value"
+    assert response.description == "description_value"
+    assert response.state == gsuiteaddons.ChatAppConfig.AppState.ACTIVE
+    assert response.error_logging_enabled is True
+    assert (
+        response.markup_syntax
+        == gsuiteaddons.ChatAppConfig.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    )
+
+
+def test_update_chat_app_config_field_headers():
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gsuiteaddons.UpdateChatAppConfigRequest()
+
+    request.chat_app_config.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_chat_app_config), "__call__"
+    ) as call:
+        call.return_value = gsuiteaddons.ChatAppConfig()
+        client.update_chat_app_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "chat_app_config.name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_update_chat_app_config_field_headers_async():
+    client = GSuiteAddOnsAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gsuiteaddons.UpdateChatAppConfigRequest()
+
+    request.chat_app_config.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_chat_app_config), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gsuiteaddons.ChatAppConfig()
+        )
+        await client.update_chat_app_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "chat_app_config.name=name_value",
+    ) in kw["metadata"]
+
+
+def test_update_chat_app_config_flattened():
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_chat_app_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gsuiteaddons.ChatAppConfig()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.update_chat_app_config(
+            chat_app_config=gsuiteaddons.ChatAppConfig(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].chat_app_config
+        mock_val = gsuiteaddons.ChatAppConfig(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+def test_update_chat_app_config_flattened_error():
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_chat_app_config(
+            gsuiteaddons.UpdateChatAppConfigRequest(),
+            chat_app_config=gsuiteaddons.ChatAppConfig(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_chat_app_config_flattened_async():
+    client = GSuiteAddOnsAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_chat_app_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = gsuiteaddons.ChatAppConfig()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gsuiteaddons.ChatAppConfig()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.update_chat_app_config(
+            chat_app_config=gsuiteaddons.ChatAppConfig(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].chat_app_config
+        mock_val = gsuiteaddons.ChatAppConfig(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_update_chat_app_config_flattened_error_async():
+    client = GSuiteAddOnsAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.update_chat_app_config(
+            gsuiteaddons.UpdateChatAppConfigRequest(),
+            chat_app_config=gsuiteaddons.ChatAppConfig(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
 def test_get_authorization_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -4588,19 +5124,19 @@ def test_get_authorization_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_authorization._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAuthorization,
+        "_BaseGetAuthorization__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_authorization._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -4646,15 +5182,6 @@ def test_get_authorization_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_authorization_rest_unset_required_fields():
-    transport = transports.GSuiteAddOnsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_authorization._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_authorization_rest_flattened():
@@ -4768,9 +5295,14 @@ def test_create_deployment_rest_required_fields(
     # verify fields with default values are dropped
     assert "deploymentId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateDeployment,
+        "_BaseCreateDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -4780,12 +5312,8 @@ def test_create_deployment_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["deploymentId"] = "deployment_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_deployment._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("deployment_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("deploymentId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -4840,24 +5368,6 @@ def test_create_deployment_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_deployment_rest_unset_required_fields():
-    transport = transports.GSuiteAddOnsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("deploymentId",))
-        & set(
-            (
-                "parent",
-                "deploymentId",
-                "deployment",
-            )
-        )
-    )
 
 
 def test_create_deployment_rest_flattened():
@@ -4974,17 +5484,17 @@ def test_replace_deployment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).replace_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseReplaceDeployment,
+        "_BaseReplaceDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).replace_deployment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -5029,15 +5539,6 @@ def test_replace_deployment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_replace_deployment_rest_unset_required_fields():
-    transport = transports.GSuiteAddOnsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.replace_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("deployment",)))
 
 
 def test_replace_deployment_rest_flattened():
@@ -5150,19 +5651,19 @@ def test_get_deployment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDeployment,
+        "_BaseGetDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_deployment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -5208,15 +5709,6 @@ def test_get_deployment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_deployment_rest_unset_required_fields():
-    transport = transports.GSuiteAddOnsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_deployment_rest_flattened():
@@ -5328,26 +5820,27 @@ def test_list_deployments_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_deployments._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDeployments,
+        "_BaseListDeployments__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_deployments._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -5393,23 +5886,6 @@ def test_list_deployments_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_deployments_rest_unset_required_fields():
-    transport = transports.GSuiteAddOnsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_deployments._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_deployments_rest_flattened():
@@ -5522,6 +5998,9 @@ def test_list_deployments_rest_pager(transport: str = "rest"):
 
         pager = client.list_deployments(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, gsuiteaddons.Deployment) for i in results)
@@ -5584,21 +6063,22 @@ def test_delete_deployment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteDeployment,
+        "_BaseDeleteDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_deployment._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("etag",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -5641,15 +6121,6 @@ def test_delete_deployment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_deployment_rest_unset_required_fields():
-    transport = transports.GSuiteAddOnsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("etag",)) & set(("name",)))
 
 
 def test_delete_deployment_rest_flattened():
@@ -5761,19 +6232,19 @@ def test_install_deployment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).install_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseInstallDeployment,
+        "_BaseInstallDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).install_deployment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -5817,15 +6288,6 @@ def test_install_deployment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_install_deployment_rest_unset_required_fields():
-    transport = transports.GSuiteAddOnsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.install_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_install_deployment_rest_flattened():
@@ -5938,19 +6400,19 @@ def test_uninstall_deployment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).uninstall_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUninstallDeployment,
+        "_BaseUninstallDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).uninstall_deployment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -5994,15 +6456,6 @@ def test_uninstall_deployment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_uninstall_deployment_rest_unset_required_fields():
-    transport = transports.GSuiteAddOnsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.uninstall_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_uninstall_deployment_rest_flattened():
@@ -6115,19 +6568,19 @@ def test_get_install_status_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_install_status._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetInstallStatus,
+        "_BaseGetInstallStatus__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_install_status._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6173,15 +6626,6 @@ def test_get_install_status_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_install_status_rest_unset_required_fields():
-    transport = transports.GSuiteAddOnsRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_install_status._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_install_status_rest_flattened():
@@ -6239,6 +6683,355 @@ def test_get_install_status_rest_flattened_error(transport: str = "rest"):
         client.get_install_status(
             gsuiteaddons.GetInstallStatusRequest(),
             name="name_value",
+        )
+
+
+def test_get_chat_app_config_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = GSuiteAddOnsClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.get_chat_app_config in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.get_chat_app_config] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.get_chat_app_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_chat_app_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_get_chat_app_config_rest_required_fields(
+    request_type=gsuiteaddons.GetChatAppConfigRequest,
+):
+    transport_class = transports.GSuiteAddOnsRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseGetChatAppConfig,
+        "_BaseGetChatAppConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("view",))
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = gsuiteaddons.ChatAppConfig()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = gsuiteaddons.ChatAppConfig.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.get_chat_app_config(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_get_chat_app_config_rest_flattened():
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = gsuiteaddons.ChatAppConfig()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"name": "projects/sample1/chatAppConfig"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = gsuiteaddons.ChatAppConfig.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.get_chat_app_config(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/chatAppConfig}" % client.transport._host, args[1]
+        )
+
+
+def test_get_chat_app_config_rest_flattened_error(transport: str = "rest"):
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_chat_app_config(
+            gsuiteaddons.GetChatAppConfigRequest(),
+            name="name_value",
+        )
+
+
+def test_update_chat_app_config_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = GSuiteAddOnsClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_chat_app_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.update_chat_app_config] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.update_chat_app_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.update_chat_app_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_update_chat_app_config_rest_required_fields(
+    request_type=gsuiteaddons.UpdateChatAppConfigRequest,
+):
+    transport_class = transports.GSuiteAddOnsRestTransport
+
+    request_init = {}
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseUpdateChatAppConfig,
+        "_BaseUpdateChatAppConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("updateMask",))
+
+    # verify required fields with non-default values are left alone
+
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = gsuiteaddons.ChatAppConfig()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "patch",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = gsuiteaddons.ChatAppConfig.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.update_chat_app_config(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_update_chat_app_config_rest_flattened():
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = gsuiteaddons.ChatAppConfig()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"chat_app_config": {"name": "projects/sample1/chatAppConfig"}}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            chat_app_config=gsuiteaddons.ChatAppConfig(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = gsuiteaddons.ChatAppConfig.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.update_chat_app_config(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{chat_app_config.name=projects/*/chatAppConfig}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_update_chat_app_config_rest_flattened_error(transport: str = "rest"):
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_chat_app_config(
+            gsuiteaddons.UpdateChatAppConfigRequest(),
+            chat_app_config=gsuiteaddons.ChatAppConfig(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
         )
 
 
@@ -6367,7 +7160,6 @@ def test_get_authorization_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.GetAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -6390,7 +7182,6 @@ def test_create_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.CreateDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -6413,7 +7204,6 @@ def test_replace_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.ReplaceDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -6434,7 +7224,6 @@ def test_get_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.GetDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -6455,7 +7244,6 @@ def test_list_deployments_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.ListDeploymentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -6478,7 +7266,6 @@ def test_delete_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.DeleteDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -6501,7 +7288,6 @@ def test_install_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.InstallDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -6524,7 +7310,6 @@ def test_uninstall_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.UninstallDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -6547,7 +7332,50 @@ def test_get_install_status_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.GetInstallStatusRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_chat_app_config_empty_call_grpc():
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_chat_app_config), "__call__"
+    ) as call:
+        call.return_value = gsuiteaddons.ChatAppConfig()
+        client.get_chat_app_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gsuiteaddons.GetChatAppConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_chat_app_config_empty_call_grpc():
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_chat_app_config), "__call__"
+    ) as call:
+        call.return_value = gsuiteaddons.ChatAppConfig()
+        client.update_chat_app_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gsuiteaddons.UpdateChatAppConfigRequest()
         assert args[0] == request_msg
 
 
@@ -6592,7 +7420,6 @@ async def test_get_authorization_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.GetAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -6623,7 +7450,6 @@ async def test_create_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.CreateDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -6654,7 +7480,6 @@ async def test_replace_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.ReplaceDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -6683,7 +7508,6 @@ async def test_get_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.GetDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -6710,7 +7534,6 @@ async def test_list_deployments_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.ListDeploymentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -6735,7 +7558,6 @@ async def test_delete_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.DeleteDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -6760,7 +7582,6 @@ async def test_install_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.InstallDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -6785,7 +7606,6 @@ async def test_uninstall_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.UninstallDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -6814,7 +7634,74 @@ async def test_get_install_status_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.GetInstallStatusRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_get_chat_app_config_empty_call_grpc_asyncio():
+    client = GSuiteAddOnsAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_chat_app_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gsuiteaddons.ChatAppConfig(
+                name="name_value",
+                display_name="display_name_value",
+                avatar_uri="avatar_uri_value",
+                description="description_value",
+                state=gsuiteaddons.ChatAppConfig.AppState.ACTIVE,
+                error_logging_enabled=True,
+                markup_syntax=gsuiteaddons.ChatAppConfig.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+            )
+        )
+        await client.get_chat_app_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gsuiteaddons.GetChatAppConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_update_chat_app_config_empty_call_grpc_asyncio():
+    client = GSuiteAddOnsAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_chat_app_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            gsuiteaddons.ChatAppConfig(
+                name="name_value",
+                display_name="display_name_value",
+                avatar_uri="avatar_uri_value",
+                description="description_value",
+                state=gsuiteaddons.ChatAppConfig.AppState.ACTIVE,
+                error_logging_enabled=True,
+                markup_syntax=gsuiteaddons.ChatAppConfig.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+            )
+        )
+        await client.update_chat_app_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gsuiteaddons.UpdateChatAppConfigRequest()
         assert args[0] == request_msg
 
 
@@ -8293,6 +9180,423 @@ def test_get_install_status_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_get_chat_app_config_rest_bad_request(
+    request_type=gsuiteaddons.GetChatAppConfigRequest,
+):
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/chatAppConfig"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.get_chat_app_config(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.GetChatAppConfigRequest,
+        dict,
+    ],
+)
+def test_get_chat_app_config_rest_call_success(request_type):
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/chatAppConfig"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = gsuiteaddons.ChatAppConfig(
+            name="name_value",
+            display_name="display_name_value",
+            avatar_uri="avatar_uri_value",
+            description="description_value",
+            state=gsuiteaddons.ChatAppConfig.AppState.ACTIVE,
+            error_logging_enabled=True,
+            markup_syntax=gsuiteaddons.ChatAppConfig.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = gsuiteaddons.ChatAppConfig.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.get_chat_app_config(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gsuiteaddons.ChatAppConfig)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+    assert response.avatar_uri == "avatar_uri_value"
+    assert response.description == "description_value"
+    assert response.state == gsuiteaddons.ChatAppConfig.AppState.ACTIVE
+    assert response.error_logging_enabled is True
+    assert (
+        response.markup_syntax
+        == gsuiteaddons.ChatAppConfig.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    )
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_get_chat_app_config_rest_interceptors(null_interceptor):
+    transport = transports.GSuiteAddOnsRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.GSuiteAddOnsRestInterceptor(),
+    )
+    client = GSuiteAddOnsClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.GSuiteAddOnsRestInterceptor, "post_get_chat_app_config"
+        ) as post,
+        mock.patch.object(
+            transports.GSuiteAddOnsRestInterceptor,
+            "post_get_chat_app_config_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.GSuiteAddOnsRestInterceptor, "pre_get_chat_app_config"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = gsuiteaddons.GetChatAppConfigRequest.pb(
+            gsuiteaddons.GetChatAppConfigRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = gsuiteaddons.ChatAppConfig.to_json(gsuiteaddons.ChatAppConfig())
+        req.return_value.content = return_value
+
+        request = gsuiteaddons.GetChatAppConfigRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = gsuiteaddons.ChatAppConfig()
+        post_with_metadata.return_value = gsuiteaddons.ChatAppConfig(), metadata
+
+        client.get_chat_app_config(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_update_chat_app_config_rest_bad_request(
+    request_type=gsuiteaddons.UpdateChatAppConfigRequest,
+):
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"chat_app_config": {"name": "projects/sample1/chatAppConfig"}}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.update_chat_app_config(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gsuiteaddons.UpdateChatAppConfigRequest,
+        dict,
+    ],
+)
+def test_update_chat_app_config_rest_call_success(request_type):
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"chat_app_config": {"name": "projects/sample1/chatAppConfig"}}
+    request_init["chat_app_config"] = {
+        "name": "projects/sample1/chatAppConfig",
+        "display_name": "display_name_value",
+        "avatar_uri": "avatar_uri_value",
+        "description": "description_value",
+        "state": 1,
+        "interactive_feature_config": {
+            "supports_multiuser_spaces": True,
+            "connection_config": {
+                "http_endpoint_config": {
+                    "common_url": "common_url_value",
+                    "per_event_endpoint_config": {
+                        "app_command_endpoint": "app_command_endpoint_value",
+                        "added_to_space_endpoint": "added_to_space_endpoint_value",
+                        "message_endpoint": "message_endpoint_value",
+                        "removed_from_space_endpoint": "removed_from_space_endpoint_value",
+                    },
+                },
+                "apps_script_endpoint_config": {
+                    "deployment_id": "deployment_id_value",
+                    "per_event_endpoint_config": {
+                        "app_command_endpoint": "app_command_endpoint_value",
+                        "added_to_space_endpoint": "added_to_space_endpoint_value",
+                        "message_endpoint": "message_endpoint_value",
+                        "removed_from_space_endpoint": "removed_from_space_endpoint_value",
+                    },
+                },
+                "cloud_pub_sub_endpoint_config": {"topic": "topic_value"},
+                "dialogflow_endpoint_config": {
+                    "dialogflow_edition": 1,
+                    "agent": "agent_value",
+                },
+            },
+            "app_commands": [
+                {
+                    "command_type": 1,
+                    "command_id": 1035,
+                    "command": "command_value",
+                    "display_name": "display_name_value",
+                    "description": "description_value",
+                    "dialog_enabled": True,
+                    "loading_notification_message": "loading_notification_message_value",
+                }
+            ],
+            "url_patterns": [
+                {
+                    "host_pattern": "host_pattern_value",
+                    "path_prefix": "path_prefix_value",
+                }
+            ],
+            "allowlisted_testing_principals": [
+                "allowlisted_testing_principals_value1",
+                "allowlisted_testing_principals_value2",
+            ],
+        },
+        "error_logging_enabled": True,
+        "markup_syntax": 1,
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = gsuiteaddons.UpdateChatAppConfigRequest.meta.fields["chat_app_config"]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["chat_app_config"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["chat_app_config"][field])):
+                    del request_init["chat_app_config"][field][i][subfield]
+            else:
+                del request_init["chat_app_config"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = gsuiteaddons.ChatAppConfig(
+            name="name_value",
+            display_name="display_name_value",
+            avatar_uri="avatar_uri_value",
+            description="description_value",
+            state=gsuiteaddons.ChatAppConfig.AppState.ACTIVE,
+            error_logging_enabled=True,
+            markup_syntax=gsuiteaddons.ChatAppConfig.MarkupSyntax.MARKUP_SYNTAX_CHAT,
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = gsuiteaddons.ChatAppConfig.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.update_chat_app_config(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, gsuiteaddons.ChatAppConfig)
+    assert response.name == "name_value"
+    assert response.display_name == "display_name_value"
+    assert response.avatar_uri == "avatar_uri_value"
+    assert response.description == "description_value"
+    assert response.state == gsuiteaddons.ChatAppConfig.AppState.ACTIVE
+    assert response.error_logging_enabled is True
+    assert (
+        response.markup_syntax
+        == gsuiteaddons.ChatAppConfig.MarkupSyntax.MARKUP_SYNTAX_CHAT
+    )
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_update_chat_app_config_rest_interceptors(null_interceptor):
+    transport = transports.GSuiteAddOnsRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.GSuiteAddOnsRestInterceptor(),
+    )
+    client = GSuiteAddOnsClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.GSuiteAddOnsRestInterceptor, "post_update_chat_app_config"
+        ) as post,
+        mock.patch.object(
+            transports.GSuiteAddOnsRestInterceptor,
+            "post_update_chat_app_config_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.GSuiteAddOnsRestInterceptor, "pre_update_chat_app_config"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = gsuiteaddons.UpdateChatAppConfigRequest.pb(
+            gsuiteaddons.UpdateChatAppConfigRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = gsuiteaddons.ChatAppConfig.to_json(gsuiteaddons.ChatAppConfig())
+        req.return_value.content = return_value
+
+        request = gsuiteaddons.UpdateChatAppConfigRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = gsuiteaddons.ChatAppConfig()
+        post_with_metadata.return_value = gsuiteaddons.ChatAppConfig(), metadata
+
+        client.update_chat_app_config(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_initialize_client_w_rest():
     client = GSuiteAddOnsClient(
         credentials=ga_credentials.AnonymousCredentials(), transport="rest"
@@ -8318,7 +9622,6 @@ def test_get_authorization_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.GetAuthorizationRequest()
-
         assert args[0] == request_msg
 
 
@@ -8340,7 +9643,6 @@ def test_create_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.CreateDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8362,7 +9664,6 @@ def test_replace_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.ReplaceDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8382,7 +9683,6 @@ def test_get_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.GetDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8402,7 +9702,6 @@ def test_list_deployments_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.ListDeploymentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8424,7 +9723,6 @@ def test_delete_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.DeleteDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8446,7 +9744,6 @@ def test_install_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.InstallDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8468,7 +9765,6 @@ def test_uninstall_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.UninstallDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8490,7 +9786,48 @@ def test_get_install_status_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gsuiteaddons.GetInstallStatusRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_chat_app_config_empty_call_rest():
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_chat_app_config), "__call__"
+    ) as call:
+        client.get_chat_app_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gsuiteaddons.GetChatAppConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_chat_app_config_empty_call_rest():
+    client = GSuiteAddOnsClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_chat_app_config), "__call__"
+    ) as call:
+        client.update_chat_app_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gsuiteaddons.UpdateChatAppConfigRequest()
         assert args[0] == request_msg
 
 
@@ -8536,6 +9873,8 @@ def test_g_suite_add_ons_base_transport():
         "install_deployment",
         "uninstall_deployment",
         "get_install_status",
+        "get_chat_app_config",
+        "update_chat_app_config",
     )
     for method in methods:
         with pytest.raises(NotImplementedError):
@@ -8572,7 +9911,10 @@ def test_g_suite_add_ons_base_transport_with_credentials_file():
         load_creds.assert_called_once_with(
             "credentials.json",
             scopes=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+            ),
             quota_project_id="octopus",
         )
 
@@ -8598,7 +9940,10 @@ def test_g_suite_add_ons_auth_adc():
         GSuiteAddOnsClient()
         adc.assert_called_once_with(
             scopes=None,
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+            ),
             quota_project_id=None,
         )
 
@@ -8618,7 +9963,10 @@ def test_g_suite_add_ons_transport_auth_adc(transport_class):
         transport_class(quota_project_id="octopus", scopes=["1", "2"])
         adc.assert_called_once_with(
             scopes=["1", "2"],
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+            ),
             quota_project_id="octopus",
         )
 
@@ -8671,7 +10019,10 @@ def test_g_suite_add_ons_transport_create_channel(transport_class, grpc_helpers)
             credentials=creds,
             credentials_file=None,
             quota_project_id="octopus",
-            default_scopes=("https://www.googleapis.com/auth/cloud-platform",),
+            default_scopes=(
+                "https://www.googleapis.com/auth/cloud-platform",
+                "https://www.googleapis.com/auth/cloud-platform.read-only",
+            ),
             scopes=["1", "2"],
             default_host="gsuiteaddons.googleapis.com",
             ssl_credentials=None,
@@ -8825,6 +10176,12 @@ def test_g_suite_add_ons_client_transport_session_collision(transport_name):
     session1 = client1.transport.get_install_status._session
     session2 = client2.transport.get_install_status._session
     assert session1 != session2
+    session1 = client1.transport.get_chat_app_config._session
+    session2 = client2.transport.get_chat_app_config._session
+    assert session1 != session2
+    session1 = client1.transport.update_chat_app_config._session
+    session2 = client2.transport.update_chat_app_config._session
+    assert session1 != session2
 
 
 def test_g_suite_add_ons_grpc_transport_channel():
@@ -8968,9 +10325,29 @@ def test_parse_authorization_path():
     assert expected == actual
 
 
-def test_deployment_path():
+def test_chat_app_config_path():
     project = "whelk"
-    deployment = "octopus"
+    expected = "projects/{project}/chatAppConfig".format(
+        project=project,
+    )
+    actual = GSuiteAddOnsClient.chat_app_config_path(project)
+    assert expected == actual
+
+
+def test_parse_chat_app_config_path():
+    expected = {
+        "project": "octopus",
+    }
+    path = GSuiteAddOnsClient.chat_app_config_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = GSuiteAddOnsClient.parse_chat_app_config_path(path)
+    assert expected == actual
+
+
+def test_deployment_path():
+    project = "oyster"
+    deployment = "nudibranch"
     expected = "projects/{project}/deployments/{deployment}".format(
         project=project,
         deployment=deployment,
@@ -8981,8 +10358,8 @@ def test_deployment_path():
 
 def test_parse_deployment_path():
     expected = {
-        "project": "oyster",
-        "deployment": "nudibranch",
+        "project": "cuttlefish",
+        "deployment": "mussel",
     }
     path = GSuiteAddOnsClient.deployment_path(**expected)
 
@@ -8992,8 +10369,8 @@ def test_parse_deployment_path():
 
 
 def test_install_status_path():
-    project = "cuttlefish"
-    deployment = "mussel"
+    project = "winkle"
+    deployment = "nautilus"
     expected = "projects/{project}/deployments/{deployment}/installStatus".format(
         project=project,
         deployment=deployment,
@@ -9004,8 +10381,8 @@ def test_install_status_path():
 
 def test_parse_install_status_path():
     expected = {
-        "project": "winkle",
-        "deployment": "nautilus",
+        "project": "scallop",
+        "deployment": "abalone",
     }
     path = GSuiteAddOnsClient.install_status_path(**expected)
 
@@ -9014,8 +10391,31 @@ def test_parse_install_status_path():
     assert expected == actual
 
 
+def test_topic_path():
+    project = "squid"
+    topic = "clam"
+    expected = "projects/{project}/topics/{topic}".format(
+        project=project,
+        topic=topic,
+    )
+    actual = GSuiteAddOnsClient.topic_path(project, topic)
+    assert expected == actual
+
+
+def test_parse_topic_path():
+    expected = {
+        "project": "whelk",
+        "topic": "octopus",
+    }
+    path = GSuiteAddOnsClient.topic_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = GSuiteAddOnsClient.parse_topic_path(path)
+    assert expected == actual
+
+
 def test_common_billing_account_path():
-    billing_account = "scallop"
+    billing_account = "oyster"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -9025,7 +10425,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "abalone",
+        "billing_account": "nudibranch",
     }
     path = GSuiteAddOnsClient.common_billing_account_path(**expected)
 
@@ -9035,7 +10435,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "squid"
+    folder = "cuttlefish"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -9045,7 +10445,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "clam",
+        "folder": "mussel",
     }
     path = GSuiteAddOnsClient.common_folder_path(**expected)
 
@@ -9055,7 +10455,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "whelk"
+    organization = "winkle"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -9065,7 +10465,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "octopus",
+        "organization": "nautilus",
     }
     path = GSuiteAddOnsClient.common_organization_path(**expected)
 
@@ -9075,7 +10475,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "oyster"
+    project = "scallop"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -9085,7 +10485,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "nudibranch",
+        "project": "abalone",
     }
     path = GSuiteAddOnsClient.common_project_path(**expected)
 
@@ -9095,8 +10495,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "cuttlefish"
-    location = "mussel"
+    project = "squid"
+    location = "clam"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -9107,8 +10507,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "winkle",
-        "location": "nautilus",
+        "project": "whelk",
+        "location": "octopus",
     }
     path = GSuiteAddOnsClient.common_location_path(**expected)
 

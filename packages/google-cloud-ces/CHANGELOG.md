@@ -4,6 +4,48 @@
 
 [1]: https://pypi.org/project/google-cloud-ces/#history
 
+## [0.7.4](https://github.com/googleapis/google-cloud-python/compare/google-cloud-ces-v0.7.3...google-cloud-ces-v0.7.4) (2026-11-12)
+
+
+### Features
+
+* update API sources and regenerate ([#19036](https://github.com/googleapis/google-cloud-python/issues/19036)) ([b64a9e5](https://github.com/googleapis/google-cloud-python/commit/b64a9e51a22810d4e3b4c44b13847eb96c604628))
+
+## [0.7.3](https://github.com/googleapis/google-cloud-python/compare/google-cloud-ces-v0.7.2...google-cloud-ces-v0.7.3) (2026-11-05)
+
+
+### Features
+
+* **ces:** regenerate v1beta with resource alias ([#18975](https://github.com/googleapis/google-cloud-python/issues/18975)) ([be426ad](https://github.com/googleapis/google-cloud-python/commit/be426ad92c3a8f3b99806ca930631adbaccb7f28)), refs [#18888](https://github.com/googleapis/google-cloud-python/issues/18888)
+
+## [0.7.2](https://github.com/googleapis/google-cloud-python/compare/google-cloud-ces-v0.7.1...google-cloud-ces-v0.7.2) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [0.7.1](https://github.com/googleapis/google-cloud-python/compare/google-cloud-ces-v0.7.0...google-cloud-ces-v0.7.1) (2026-06-25)
+
+
+### Features
+
+* update googleapis and regenerate ([#17554](https://github.com/googleapis/google-cloud-python/issues/17554)) ([03d0574](https://github.com/googleapis/google-cloud-python/commit/03d0574da8485e918f16e90666928f5c7b7f1c92))
+
+## [0.7.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-ces-v0.6.0...google-cloud-ces-v0.7.0) (2026-06-11)
+
+
+### Features
+
+* update API sources and regenerate (#17413) ([59fe7cf83c123102baf5439af4acd6218d7ce01b](https://github.com/googleapis/google-cloud-python/commit/59fe7cf83c123102baf5439af4acd6218d7ce01b))
+
+## [0.6.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-ces-v0.5.0...google-cloud-ces-v0.6.0) (2026-06-02)
+
+
+### Features
+
+* regenerate google-cloud-c packages (#17091) ([165839343695fc74d09fc7900d4c55ddcb31a4d8](https://github.com/googleapis/google-cloud-python/commit/165839343695fc74d09fc7900d4c55ddcb31a4d8))
+
 ## [0.5.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-ces-v0.4.0...google-cloud-ces-v0.5.0) (2026-05-06)
 
 ## [0.4.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-ces-v0.3.0...google-cloud-ces-v0.4.0) (2026-04-02)

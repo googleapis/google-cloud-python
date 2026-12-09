@@ -35,15 +35,17 @@ from google.cloud.vectorsearch_v1.types import data_object as gcv_data_object
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class DataObjectServiceTransport(abc.ABC):
     """Abstract transport class for DataObjectService."""
 
-    AUTH_SCOPES = ("https://www.googleapis.com/auth/cloud-platform",)
+    AUTH_SCOPES = (
+        "https://www.googleapis.com/auth/cloud-platform",
+        "https://www.googleapis.com/auth/vectorsearch",
+        "https://www.googleapis.com/auth/vectorsearch.readonly",
+    )
 
     DEFAULT_HOST: str = "vectorsearch.googleapis.com"
 

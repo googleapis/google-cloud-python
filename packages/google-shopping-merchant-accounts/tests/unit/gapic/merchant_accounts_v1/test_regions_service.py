@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -70,6 +71,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -110,208 +123,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert RegionsServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        RegionsServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        RegionsServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        RegionsServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        RegionsServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        RegionsServiceClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    )
-    assert (
-        RegionsServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert RegionsServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert RegionsServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert RegionsServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                RegionsServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert RegionsServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert RegionsServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert RegionsServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert RegionsServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            RegionsServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert RegionsServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert RegionsServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert RegionsServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert RegionsServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert RegionsServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert RegionsServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert RegionsServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert RegionsServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert RegionsServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert RegionsServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                RegionsServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert RegionsServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert RegionsServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -345,97 +169,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    RegionsServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(RegionsServiceClient),
-)
-@mock.patch.object(
-    RegionsServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(RegionsServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = RegionsServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = RegionsServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = RegionsServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        RegionsServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        RegionsServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == RegionsServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        RegionsServiceClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        RegionsServiceClient._get_api_endpoint(None, None, default_universe, "always")
-        == RegionsServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        RegionsServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == RegionsServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        RegionsServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        RegionsServiceClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        RegionsServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        RegionsServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        RegionsServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        RegionsServiceClient._get_universe_domain(None, None)
-        == RegionsServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        RegionsServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -939,11 +672,19 @@ def test_regions_service_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -986,11 +727,19 @@ def test_regions_service_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1313,8 +1062,8 @@ def test_regions_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        regions.GetRegionRequest,
-        dict,
+        regions.GetRegionRequest(),
+        {},
     ],
 )
 def test_get_region(request_type, transport: str = "grpc"):
@@ -1325,7 +1074,7 @@ def test_get_region(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_region), "__call__") as call:
@@ -1371,9 +1120,10 @@ def test_get_region_non_empty_request_with_auto_populated_field():
         client.get_region(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == regions.GetRegionRequest(
+        request_msg = regions.GetRegionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_region_use_cached_wrapped_rpc():
@@ -1452,9 +1202,14 @@ async def test_get_region_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_region_async(
-    transport: str = "grpc_asyncio", request_type=regions.GetRegionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        regions.GetRegionRequest(),
+        {},
+    ],
+)
+async def test_get_region_async(request_type, transport: str = "grpc_asyncio"):
     client = RegionsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1462,7 +1217,7 @@ async def test_get_region_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_region), "__call__") as call:
@@ -1485,11 +1240,6 @@ async def test_get_region_async(
     assert isinstance(response, regions.Region)
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_region_async_from_dict():
-    await test_get_region_async(request_type=dict)
 
 
 def test_get_region_field_headers():
@@ -1634,8 +1384,8 @@ async def test_get_region_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        regions.CreateRegionRequest,
-        dict,
+        regions.CreateRegionRequest(),
+        {},
     ],
 )
 def test_create_region(request_type, transport: str = "grpc"):
@@ -1646,7 +1396,7 @@ def test_create_region(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_region), "__call__") as call:
@@ -1693,10 +1443,11 @@ def test_create_region_non_empty_request_with_auto_populated_field():
         client.create_region(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == regions.CreateRegionRequest(
+        request_msg = regions.CreateRegionRequest(
             parent="parent_value",
             region_id="region_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_region_use_cached_wrapped_rpc():
@@ -1777,9 +1528,14 @@ async def test_create_region_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_region_async(
-    transport: str = "grpc_asyncio", request_type=regions.CreateRegionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        regions.CreateRegionRequest(),
+        {},
+    ],
+)
+async def test_create_region_async(request_type, transport: str = "grpc_asyncio"):
     client = RegionsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1787,7 +1543,7 @@ async def test_create_region_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_region), "__call__") as call:
@@ -1810,11 +1566,6 @@ async def test_create_region_async(
     assert isinstance(response, regions.Region)
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
-
-
-@pytest.mark.asyncio
-async def test_create_region_async_from_dict():
-    await test_create_region_async(request_type=dict)
 
 
 def test_create_region_field_headers():
@@ -1979,8 +1730,8 @@ async def test_create_region_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        regions.BatchCreateRegionsRequest,
-        dict,
+        regions.BatchCreateRegionsRequest(),
+        {},
     ],
 )
 def test_batch_create_regions(request_type, transport: str = "grpc"):
@@ -1991,7 +1742,7 @@ def test_batch_create_regions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2036,9 +1787,10 @@ def test_batch_create_regions_non_empty_request_with_auto_populated_field():
         client.batch_create_regions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == regions.BatchCreateRegionsRequest(
+        request_msg = regions.BatchCreateRegionsRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_batch_create_regions_use_cached_wrapped_rpc():
@@ -2123,8 +1875,15 @@ async def test_batch_create_regions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        regions.BatchCreateRegionsRequest(),
+        {},
+    ],
+)
 async def test_batch_create_regions_async(
-    transport: str = "grpc_asyncio", request_type=regions.BatchCreateRegionsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = RegionsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2133,7 +1892,7 @@ async def test_batch_create_regions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2153,11 +1912,6 @@ async def test_batch_create_regions_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, regions.BatchCreateRegionsResponse)
-
-
-@pytest.mark.asyncio
-async def test_batch_create_regions_async_from_dict():
-    await test_batch_create_regions_async(request_type=dict)
 
 
 def test_batch_create_regions_field_headers():
@@ -2228,8 +1982,8 @@ async def test_batch_create_regions_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        regions.UpdateRegionRequest,
-        dict,
+        regions.UpdateRegionRequest(),
+        {},
     ],
 )
 def test_update_region(request_type, transport: str = "grpc"):
@@ -2240,7 +1994,7 @@ def test_update_region(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_region), "__call__") as call:
@@ -2284,7 +2038,8 @@ def test_update_region_non_empty_request_with_auto_populated_field():
         client.update_region(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == regions.UpdateRegionRequest()
+        request_msg = regions.UpdateRegionRequest()
+        assert args[0] == request_msg
 
 
 def test_update_region_use_cached_wrapped_rpc():
@@ -2365,9 +2120,14 @@ async def test_update_region_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_region_async(
-    transport: str = "grpc_asyncio", request_type=regions.UpdateRegionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        regions.UpdateRegionRequest(),
+        {},
+    ],
+)
+async def test_update_region_async(request_type, transport: str = "grpc_asyncio"):
     client = RegionsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2375,7 +2135,7 @@ async def test_update_region_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_region), "__call__") as call:
@@ -2398,11 +2158,6 @@ async def test_update_region_async(
     assert isinstance(response, regions.Region)
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
-
-
-@pytest.mark.asyncio
-async def test_update_region_async_from_dict():
-    await test_update_region_async(request_type=dict)
 
 
 def test_update_region_field_headers():
@@ -2557,8 +2312,8 @@ async def test_update_region_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        regions.BatchUpdateRegionsRequest,
-        dict,
+        regions.BatchUpdateRegionsRequest(),
+        {},
     ],
 )
 def test_batch_update_regions(request_type, transport: str = "grpc"):
@@ -2569,7 +2324,7 @@ def test_batch_update_regions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2614,9 +2369,10 @@ def test_batch_update_regions_non_empty_request_with_auto_populated_field():
         client.batch_update_regions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == regions.BatchUpdateRegionsRequest(
+        request_msg = regions.BatchUpdateRegionsRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_batch_update_regions_use_cached_wrapped_rpc():
@@ -2701,8 +2457,15 @@ async def test_batch_update_regions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        regions.BatchUpdateRegionsRequest(),
+        {},
+    ],
+)
 async def test_batch_update_regions_async(
-    transport: str = "grpc_asyncio", request_type=regions.BatchUpdateRegionsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = RegionsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2711,7 +2474,7 @@ async def test_batch_update_regions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2731,11 +2494,6 @@ async def test_batch_update_regions_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, regions.BatchUpdateRegionsResponse)
-
-
-@pytest.mark.asyncio
-async def test_batch_update_regions_async_from_dict():
-    await test_batch_update_regions_async(request_type=dict)
 
 
 def test_batch_update_regions_field_headers():
@@ -2806,8 +2564,8 @@ async def test_batch_update_regions_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        regions.DeleteRegionRequest,
-        dict,
+        regions.DeleteRegionRequest(),
+        {},
     ],
 )
 def test_delete_region(request_type, transport: str = "grpc"):
@@ -2818,7 +2576,7 @@ def test_delete_region(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_region), "__call__") as call:
@@ -2859,9 +2617,10 @@ def test_delete_region_non_empty_request_with_auto_populated_field():
         client.delete_region(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == regions.DeleteRegionRequest(
+        request_msg = regions.DeleteRegionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_region_use_cached_wrapped_rpc():
@@ -2942,9 +2701,14 @@ async def test_delete_region_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_region_async(
-    transport: str = "grpc_asyncio", request_type=regions.DeleteRegionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        regions.DeleteRegionRequest(),
+        {},
+    ],
+)
+async def test_delete_region_async(request_type, transport: str = "grpc_asyncio"):
     client = RegionsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2952,7 +2716,7 @@ async def test_delete_region_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_region), "__call__") as call:
@@ -2968,11 +2732,6 @@ async def test_delete_region_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_region_async_from_dict():
-    await test_delete_region_async(request_type=dict)
 
 
 def test_delete_region_field_headers():
@@ -3117,8 +2876,8 @@ async def test_delete_region_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        regions.BatchDeleteRegionsRequest,
-        dict,
+        regions.BatchDeleteRegionsRequest(),
+        {},
     ],
 )
 def test_batch_delete_regions(request_type, transport: str = "grpc"):
@@ -3129,7 +2888,7 @@ def test_batch_delete_regions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3174,9 +2933,10 @@ def test_batch_delete_regions_non_empty_request_with_auto_populated_field():
         client.batch_delete_regions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == regions.BatchDeleteRegionsRequest(
+        request_msg = regions.BatchDeleteRegionsRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_batch_delete_regions_use_cached_wrapped_rpc():
@@ -3261,8 +3021,15 @@ async def test_batch_delete_regions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        regions.BatchDeleteRegionsRequest(),
+        {},
+    ],
+)
 async def test_batch_delete_regions_async(
-    transport: str = "grpc_asyncio", request_type=regions.BatchDeleteRegionsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = RegionsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3271,7 +3038,7 @@ async def test_batch_delete_regions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3289,11 +3056,6 @@ async def test_batch_delete_regions_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_batch_delete_regions_async_from_dict():
-    await test_batch_delete_regions_async(request_type=dict)
 
 
 def test_batch_delete_regions_field_headers():
@@ -3362,8 +3124,8 @@ async def test_batch_delete_regions_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        regions.ListRegionsRequest,
-        dict,
+        regions.ListRegionsRequest(),
+        {},
     ],
 )
 def test_list_regions(request_type, transport: str = "grpc"):
@@ -3374,7 +3136,7 @@ def test_list_regions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_regions), "__call__") as call:
@@ -3419,10 +3181,11 @@ def test_list_regions_non_empty_request_with_auto_populated_field():
         client.list_regions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == regions.ListRegionsRequest(
+        request_msg = regions.ListRegionsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_regions_use_cached_wrapped_rpc():
@@ -3503,9 +3266,14 @@ async def test_list_regions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_regions_async(
-    transport: str = "grpc_asyncio", request_type=regions.ListRegionsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        regions.ListRegionsRequest(),
+        {},
+    ],
+)
+async def test_list_regions_async(request_type, transport: str = "grpc_asyncio"):
     client = RegionsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3513,7 +3281,7 @@ async def test_list_regions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_regions), "__call__") as call:
@@ -3534,11 +3302,6 @@ async def test_list_regions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListRegionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_regions_async_from_dict():
-    await test_list_regions_async(request_type=dict)
 
 
 def test_list_regions_field_headers():
@@ -3733,6 +3496,9 @@ def test_list_regions_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, regions.Region) for i in results)
@@ -3821,6 +3587,8 @@ async def test_list_regions_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3923,19 +3691,19 @@ def test_get_region_rest_required_fields(request_type=regions.GetRegionRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_region._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetRegion,
+        "_BaseGetRegion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_region._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -3981,15 +3749,6 @@ def test_get_region_rest_required_fields(request_type=regions.GetRegionRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_region_rest_unset_required_fields():
-    transport = transports.RegionsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_region._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_region_rest_flattened():
@@ -4100,9 +3859,14 @@ def test_create_region_rest_required_fields(request_type=regions.CreateRegionReq
     # verify fields with default values are dropped
     assert "regionId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_region._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateRegion,
+        "_BaseCreateRegion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -4112,12 +3876,8 @@ def test_create_region_rest_required_fields(request_type=regions.CreateRegionReq
     jsonified_request["parent"] = "parent_value"
     jsonified_request["regionId"] = "region_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_region._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("region_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("regionId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -4172,24 +3932,6 @@ def test_create_region_rest_required_fields(request_type=regions.CreateRegionReq
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_region_rest_unset_required_fields():
-    transport = transports.RegionsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_region._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("regionId",))
-        & set(
-            (
-                "parent",
-                "regionId",
-                "region",
-            )
-        )
-    )
 
 
 def test_create_region_rest_flattened():
@@ -4308,19 +4050,19 @@ def test_batch_create_regions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_create_regions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseBatchCreateRegions,
+        "_BaseBatchCreateRegions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_create_regions._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -4367,23 +4109,6 @@ def test_batch_create_regions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_batch_create_regions_rest_unset_required_fields():
-    transport = transports.RegionsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.batch_create_regions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "requests",
-            )
-        )
-    )
 
 
 def test_update_region_rest_use_cached_wrapped_rpc():
@@ -4434,19 +4159,20 @@ def test_update_region_rest_required_fields(request_type=regions.UpdateRegionReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_region._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateRegion,
+        "_BaseUpdateRegion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_region._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -4491,15 +4217,6 @@ def test_update_region_rest_required_fields(request_type=regions.UpdateRegionReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_region_rest_unset_required_fields():
-    transport = transports.RegionsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_region._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("region",)))
 
 
 def test_update_region_rest_flattened():
@@ -4617,19 +4334,19 @@ def test_batch_update_regions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_update_regions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseBatchUpdateRegions,
+        "_BaseBatchUpdateRegions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_update_regions._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -4676,23 +4393,6 @@ def test_batch_update_regions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_batch_update_regions_rest_unset_required_fields():
-    transport = transports.RegionsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.batch_update_regions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "requests",
-            )
-        )
-    )
 
 
 def test_delete_region_rest_use_cached_wrapped_rpc():
@@ -4744,19 +4444,19 @@ def test_delete_region_rest_required_fields(request_type=regions.DeleteRegionReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_region._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteRegion,
+        "_BaseDeleteRegion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_region._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -4799,15 +4499,6 @@ def test_delete_region_rest_required_fields(request_type=regions.DeleteRegionReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_region_rest_unset_required_fields():
-    transport = transports.RegionsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_region._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_region_rest_flattened():
@@ -4920,19 +4611,19 @@ def test_batch_delete_regions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_delete_regions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseBatchDeleteRegions,
+        "_BaseBatchDeleteRegions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_delete_regions._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -4976,23 +4667,6 @@ def test_batch_delete_regions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_batch_delete_regions_rest_unset_required_fields():
-    transport = transports.RegionsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.batch_delete_regions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "requests",
-            )
-        )
-    )
 
 
 def test_list_regions_rest_use_cached_wrapped_rpc():
@@ -5044,26 +4718,27 @@ def test_list_regions_rest_required_fields(request_type=regions.ListRegionsReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_regions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListRegions,
+        "_BaseListRegions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_regions._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -5109,23 +4784,6 @@ def test_list_regions_rest_required_fields(request_type=regions.ListRegionsReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_regions_rest_unset_required_fields():
-    transport = transports.RegionsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_regions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_regions_rest_flattened():
@@ -5236,6 +4894,9 @@ def test_list_regions_rest_pager(transport: str = "rest"):
         sample_request = {"parent": "accounts/sample1"}
 
         pager = client.list_regions(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -5369,7 +5030,6 @@ def test_get_region_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.GetRegionRequest()
-
         assert args[0] == request_msg
 
 
@@ -5390,7 +5050,6 @@ def test_create_region_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.CreateRegionRequest()
-
         assert args[0] == request_msg
 
 
@@ -5413,7 +5072,6 @@ def test_batch_create_regions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.BatchCreateRegionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5434,7 +5092,6 @@ def test_update_region_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.UpdateRegionRequest()
-
         assert args[0] == request_msg
 
 
@@ -5457,7 +5114,6 @@ def test_batch_update_regions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.BatchUpdateRegionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5478,7 +5134,6 @@ def test_delete_region_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.DeleteRegionRequest()
-
         assert args[0] == request_msg
 
 
@@ -5501,7 +5156,6 @@ def test_batch_delete_regions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.BatchDeleteRegionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5522,7 +5176,6 @@ def test_list_regions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.ListRegionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5564,7 +5217,6 @@ async def test_get_region_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.GetRegionRequest()
-
         assert args[0] == request_msg
 
 
@@ -5592,7 +5244,6 @@ async def test_create_region_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.CreateRegionRequest()
-
         assert args[0] == request_msg
 
 
@@ -5619,7 +5270,6 @@ async def test_batch_create_regions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.BatchCreateRegionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5647,7 +5297,6 @@ async def test_update_region_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.UpdateRegionRequest()
-
         assert args[0] == request_msg
 
 
@@ -5674,7 +5323,6 @@ async def test_batch_update_regions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.BatchUpdateRegionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5697,7 +5345,6 @@ async def test_delete_region_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.DeleteRegionRequest()
-
         assert args[0] == request_msg
 
 
@@ -5722,7 +5369,6 @@ async def test_batch_delete_regions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.BatchDeleteRegionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5749,7 +5395,6 @@ async def test_list_regions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.ListRegionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -6939,7 +6584,6 @@ def test_get_region_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.GetRegionRequest()
-
         assert args[0] == request_msg
 
 
@@ -6959,7 +6603,6 @@ def test_create_region_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.CreateRegionRequest()
-
         assert args[0] == request_msg
 
 
@@ -6981,7 +6624,6 @@ def test_batch_create_regions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.BatchCreateRegionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7001,7 +6643,6 @@ def test_update_region_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.UpdateRegionRequest()
-
         assert args[0] == request_msg
 
 
@@ -7023,7 +6664,6 @@ def test_batch_update_regions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.BatchUpdateRegionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7043,7 +6683,6 @@ def test_delete_region_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.DeleteRegionRequest()
-
         assert args[0] == request_msg
 
 
@@ -7065,7 +6704,6 @@ def test_batch_delete_regions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.BatchDeleteRegionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7085,7 +6723,6 @@ def test_list_regions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = regions.ListRegionsRequest()
-
         assert args[0] == request_msg
 
 

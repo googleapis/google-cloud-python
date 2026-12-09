@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -81,6 +82,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -121,238 +134,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert ConversationalSearchServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        ConversationalSearchServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ConversationalSearchServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ConversationalSearchServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ConversationalSearchServiceClient._get_default_mtls_endpoint(
-            sandbox_mtls_endpoint
-        )
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ConversationalSearchServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        ConversationalSearchServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert ConversationalSearchServiceClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert ConversationalSearchServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert ConversationalSearchServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                ConversationalSearchServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert ConversationalSearchServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert ConversationalSearchServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert ConversationalSearchServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert ConversationalSearchServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            ConversationalSearchServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert ConversationalSearchServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert (
-                ConversationalSearchServiceClient._use_client_cert_effective() is True
-            )
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert (
-                ConversationalSearchServiceClient._use_client_cert_effective() is False
-            )
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert (
-                ConversationalSearchServiceClient._use_client_cert_effective() is True
-            )
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert (
-                ConversationalSearchServiceClient._use_client_cert_effective() is False
-            )
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert (
-                ConversationalSearchServiceClient._use_client_cert_effective() is True
-            )
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert (
-                ConversationalSearchServiceClient._use_client_cert_effective() is False
-            )
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert (
-                ConversationalSearchServiceClient._use_client_cert_effective() is True
-            )
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert (
-                ConversationalSearchServiceClient._use_client_cert_effective() is False
-            )
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert (
-                ConversationalSearchServiceClient._use_client_cert_effective() is False
-            )
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                ConversationalSearchServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert (
-                ConversationalSearchServiceClient._use_client_cert_effective() is False
-            )
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert (
-                    ConversationalSearchServiceClient._use_client_cert_effective()
-                    is False
-                )
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -392,109 +186,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    ConversationalSearchServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ConversationalSearchServiceClient),
-)
-@mock.patch.object(
-    ConversationalSearchServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ConversationalSearchServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = ConversationalSearchServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = (
-        ConversationalSearchServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-            UNIVERSE_DOMAIN=default_universe
-        )
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = ConversationalSearchServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        ConversationalSearchServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        ConversationalSearchServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == ConversationalSearchServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ConversationalSearchServiceClient._get_api_endpoint(
-            None, None, default_universe, "auto"
-        )
-        == default_endpoint
-    )
-    assert (
-        ConversationalSearchServiceClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == ConversationalSearchServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ConversationalSearchServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == ConversationalSearchServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ConversationalSearchServiceClient._get_api_endpoint(
-            None, None, mock_universe, "never"
-        )
-        == mock_endpoint
-    )
-    assert (
-        ConversationalSearchServiceClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        ConversationalSearchServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        ConversationalSearchServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        ConversationalSearchServiceClient._get_universe_domain(
-            None, universe_domain_env
-        )
-        == universe_domain_env
-    )
-    assert (
-        ConversationalSearchServiceClient._get_universe_domain(None, None)
-        == ConversationalSearchServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        ConversationalSearchServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -1037,11 +728,19 @@ def test_conversational_search_service_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1084,11 +783,19 @@ def test_conversational_search_service_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1427,8 +1134,8 @@ def test_conversational_search_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        conversational_search_service.ConverseConversationRequest,
-        dict,
+        conversational_search_service.ConverseConversationRequest(),
+        {},
     ],
 )
 def test_converse_conversation(request_type, transport: str = "grpc"):
@@ -1439,7 +1146,7 @@ def test_converse_conversation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1491,11 +1198,12 @@ def test_converse_conversation_non_empty_request_with_auto_populated_field():
         client.converse_conversation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == conversational_search_service.ConverseConversationRequest(
+        request_msg = conversational_search_service.ConverseConversationRequest(
             name="name_value",
             serving_config="serving_config_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_converse_conversation_use_cached_wrapped_rpc():
@@ -1581,9 +1289,15 @@ async def test_converse_conversation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        conversational_search_service.ConverseConversationRequest(),
+        {},
+    ],
+)
 async def test_converse_conversation_async(
-    transport: str = "grpc_asyncio",
-    request_type=conversational_search_service.ConverseConversationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ConversationalSearchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1592,7 +1306,7 @@ async def test_converse_conversation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1617,11 +1331,6 @@ async def test_converse_conversation_async(
         response, conversational_search_service.ConverseConversationResponse
     )
     assert response.related_questions == ["related_questions_value"]
-
-
-@pytest.mark.asyncio
-async def test_converse_conversation_async_from_dict():
-    await test_converse_conversation_async(request_type=dict)
 
 
 def test_converse_conversation_field_headers():
@@ -1788,8 +1497,8 @@ async def test_converse_conversation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        conversational_search_service.CreateConversationRequest,
-        dict,
+        conversational_search_service.CreateConversationRequest(),
+        {},
     ],
 )
 def test_create_conversation(request_type, transport: str = "grpc"):
@@ -1800,7 +1509,7 @@ def test_create_conversation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1852,9 +1561,10 @@ def test_create_conversation_non_empty_request_with_auto_populated_field():
         client.create_conversation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == conversational_search_service.CreateConversationRequest(
+        request_msg = conversational_search_service.CreateConversationRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_conversation_use_cached_wrapped_rpc():
@@ -1939,10 +1649,14 @@ async def test_create_conversation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_conversation_async(
-    transport: str = "grpc_asyncio",
-    request_type=conversational_search_service.CreateConversationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        conversational_search_service.CreateConversationRequest(),
+        {},
+    ],
+)
+async def test_create_conversation_async(request_type, transport: str = "grpc_asyncio"):
     client = ConversationalSearchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1950,7 +1664,7 @@ async def test_create_conversation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1977,11 +1691,6 @@ async def test_create_conversation_async(
     assert response.name == "name_value"
     assert response.state == gcd_conversation.Conversation.State.IN_PROGRESS
     assert response.user_pseudo_id == "user_pseudo_id_value"
-
-
-@pytest.mark.asyncio
-async def test_create_conversation_async_from_dict():
-    await test_create_conversation_async(request_type=dict)
 
 
 def test_create_conversation_field_headers():
@@ -2148,8 +1857,8 @@ async def test_create_conversation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        conversational_search_service.DeleteConversationRequest,
-        dict,
+        conversational_search_service.DeleteConversationRequest(),
+        {},
     ],
 )
 def test_delete_conversation(request_type, transport: str = "grpc"):
@@ -2160,7 +1869,7 @@ def test_delete_conversation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2205,9 +1914,10 @@ def test_delete_conversation_non_empty_request_with_auto_populated_field():
         client.delete_conversation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == conversational_search_service.DeleteConversationRequest(
+        request_msg = conversational_search_service.DeleteConversationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_conversation_use_cached_wrapped_rpc():
@@ -2292,10 +2002,14 @@ async def test_delete_conversation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_conversation_async(
-    transport: str = "grpc_asyncio",
-    request_type=conversational_search_service.DeleteConversationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        conversational_search_service.DeleteConversationRequest(),
+        {},
+    ],
+)
+async def test_delete_conversation_async(request_type, transport: str = "grpc_asyncio"):
     client = ConversationalSearchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2303,7 +2017,7 @@ async def test_delete_conversation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2321,11 +2035,6 @@ async def test_delete_conversation_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_conversation_async_from_dict():
-    await test_delete_conversation_async(request_type=dict)
 
 
 def test_delete_conversation_field_headers():
@@ -2478,8 +2187,8 @@ async def test_delete_conversation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        conversational_search_service.UpdateConversationRequest,
-        dict,
+        conversational_search_service.UpdateConversationRequest(),
+        {},
     ],
 )
 def test_update_conversation(request_type, transport: str = "grpc"):
@@ -2490,7 +2199,7 @@ def test_update_conversation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2540,7 +2249,8 @@ def test_update_conversation_non_empty_request_with_auto_populated_field():
         client.update_conversation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == conversational_search_service.UpdateConversationRequest()
+        request_msg = conversational_search_service.UpdateConversationRequest()
+        assert args[0] == request_msg
 
 
 def test_update_conversation_use_cached_wrapped_rpc():
@@ -2625,10 +2335,14 @@ async def test_update_conversation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_conversation_async(
-    transport: str = "grpc_asyncio",
-    request_type=conversational_search_service.UpdateConversationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        conversational_search_service.UpdateConversationRequest(),
+        {},
+    ],
+)
+async def test_update_conversation_async(request_type, transport: str = "grpc_asyncio"):
     client = ConversationalSearchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2636,7 +2350,7 @@ async def test_update_conversation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2663,11 +2377,6 @@ async def test_update_conversation_async(
     assert response.name == "name_value"
     assert response.state == gcd_conversation.Conversation.State.IN_PROGRESS
     assert response.user_pseudo_id == "user_pseudo_id_value"
-
-
-@pytest.mark.asyncio
-async def test_update_conversation_async_from_dict():
-    await test_update_conversation_async(request_type=dict)
 
 
 def test_update_conversation_field_headers():
@@ -2834,8 +2543,8 @@ async def test_update_conversation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        conversational_search_service.GetConversationRequest,
-        dict,
+        conversational_search_service.GetConversationRequest(),
+        {},
     ],
 )
 def test_get_conversation(request_type, transport: str = "grpc"):
@@ -2846,7 +2555,7 @@ def test_get_conversation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_conversation), "__call__") as call:
@@ -2894,9 +2603,10 @@ def test_get_conversation_non_empty_request_with_auto_populated_field():
         client.get_conversation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == conversational_search_service.GetConversationRequest(
+        request_msg = conversational_search_service.GetConversationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_conversation_use_cached_wrapped_rpc():
@@ -2979,10 +2689,14 @@ async def test_get_conversation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_conversation_async(
-    transport: str = "grpc_asyncio",
-    request_type=conversational_search_service.GetConversationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        conversational_search_service.GetConversationRequest(),
+        {},
+    ],
+)
+async def test_get_conversation_async(request_type, transport: str = "grpc_asyncio"):
     client = ConversationalSearchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2990,7 +2704,7 @@ async def test_get_conversation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_conversation), "__call__") as call:
@@ -3015,11 +2729,6 @@ async def test_get_conversation_async(
     assert response.name == "name_value"
     assert response.state == conversation.Conversation.State.IN_PROGRESS
     assert response.user_pseudo_id == "user_pseudo_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_conversation_async_from_dict():
-    await test_get_conversation_async(request_type=dict)
 
 
 def test_get_conversation_field_headers():
@@ -3168,8 +2877,8 @@ async def test_get_conversation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        conversational_search_service.ListConversationsRequest,
-        dict,
+        conversational_search_service.ListConversationsRequest(),
+        {},
     ],
 )
 def test_list_conversations(request_type, transport: str = "grpc"):
@@ -3180,7 +2889,7 @@ def test_list_conversations(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3231,12 +2940,13 @@ def test_list_conversations_non_empty_request_with_auto_populated_field():
         client.list_conversations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == conversational_search_service.ListConversationsRequest(
+        request_msg = conversational_search_service.ListConversationsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_conversations_use_cached_wrapped_rpc():
@@ -3321,10 +3031,14 @@ async def test_list_conversations_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_conversations_async(
-    transport: str = "grpc_asyncio",
-    request_type=conversational_search_service.ListConversationsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        conversational_search_service.ListConversationsRequest(),
+        {},
+    ],
+)
+async def test_list_conversations_async(request_type, transport: str = "grpc_asyncio"):
     client = ConversationalSearchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3332,7 +3046,7 @@ async def test_list_conversations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3355,11 +3069,6 @@ async def test_list_conversations_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListConversationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_conversations_async_from_dict():
-    await test_list_conversations_async(request_type=dict)
 
 
 def test_list_conversations_field_headers():
@@ -3564,6 +3273,9 @@ def test_list_conversations_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, conversation.Conversation) for i in results)
@@ -3656,6 +3368,8 @@ async def test_list_conversations_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3714,8 +3428,8 @@ async def test_list_conversations_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        conversational_search_service.AnswerQueryRequest,
-        dict,
+        conversational_search_service.AnswerQueryRequest(),
+        {},
     ],
 )
 def test_answer_query(request_type, transport: str = "grpc"):
@@ -3726,7 +3440,7 @@ def test_answer_query(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.answer_query), "__call__") as call:
@@ -3772,11 +3486,12 @@ def test_answer_query_non_empty_request_with_auto_populated_field():
         client.answer_query(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == conversational_search_service.AnswerQueryRequest(
+        request_msg = conversational_search_service.AnswerQueryRequest(
             serving_config="serving_config_value",
             session="session_value",
             user_pseudo_id="user_pseudo_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_answer_query_use_cached_wrapped_rpc():
@@ -3857,10 +3572,14 @@ async def test_answer_query_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_answer_query_async(
-    transport: str = "grpc_asyncio",
-    request_type=conversational_search_service.AnswerQueryRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        conversational_search_service.AnswerQueryRequest(),
+        {},
+    ],
+)
+async def test_answer_query_async(request_type, transport: str = "grpc_asyncio"):
     client = ConversationalSearchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3868,7 +3587,7 @@ async def test_answer_query_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.answer_query), "__call__") as call:
@@ -3889,11 +3608,6 @@ async def test_answer_query_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, conversational_search_service.AnswerQueryResponse)
     assert response.answer_query_token == "answer_query_token_value"
-
-
-@pytest.mark.asyncio
-async def test_answer_query_async_from_dict():
-    await test_answer_query_async(request_type=dict)
 
 
 def test_answer_query_field_headers():
@@ -3960,8 +3674,8 @@ async def test_answer_query_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        conversational_search_service.GetAnswerRequest,
-        dict,
+        conversational_search_service.GetAnswerRequest(),
+        {},
     ],
 )
 def test_get_answer(request_type, transport: str = "grpc"):
@@ -3972,7 +3686,7 @@ def test_get_answer(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_answer), "__call__") as call:
@@ -4028,9 +3742,10 @@ def test_get_answer_non_empty_request_with_auto_populated_field():
         client.get_answer(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == conversational_search_service.GetAnswerRequest(
+        request_msg = conversational_search_service.GetAnswerRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_answer_use_cached_wrapped_rpc():
@@ -4109,10 +3824,14 @@ async def test_get_answer_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_answer_async(
-    transport: str = "grpc_asyncio",
-    request_type=conversational_search_service.GetAnswerRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        conversational_search_service.GetAnswerRequest(),
+        {},
+    ],
+)
+async def test_get_answer_async(request_type, transport: str = "grpc_asyncio"):
     client = ConversationalSearchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4120,7 +3839,7 @@ async def test_get_answer_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_answer), "__call__") as call:
@@ -4153,11 +3872,6 @@ async def test_get_answer_async(
     assert response.answer_skipped_reasons == [
         answer.Answer.AnswerSkippedReason.ADVERSARIAL_QUERY_IGNORED
     ]
-
-
-@pytest.mark.asyncio
-async def test_get_answer_async_from_dict():
-    await test_get_answer_async(request_type=dict)
 
 
 def test_get_answer_field_headers():
@@ -4302,8 +4016,8 @@ async def test_get_answer_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        conversational_search_service.CreateSessionRequest,
-        dict,
+        conversational_search_service.CreateSessionRequest(),
+        {},
     ],
 )
 def test_create_session(request_type, transport: str = "grpc"):
@@ -4314,7 +4028,7 @@ def test_create_session(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_session), "__call__") as call:
@@ -4366,9 +4080,10 @@ def test_create_session_non_empty_request_with_auto_populated_field():
         client.create_session(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == conversational_search_service.CreateSessionRequest(
+        request_msg = conversational_search_service.CreateSessionRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_session_use_cached_wrapped_rpc():
@@ -4449,10 +4164,14 @@ async def test_create_session_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_session_async(
-    transport: str = "grpc_asyncio",
-    request_type=conversational_search_service.CreateSessionRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        conversational_search_service.CreateSessionRequest(),
+        {},
+    ],
+)
+async def test_create_session_async(request_type, transport: str = "grpc_asyncio"):
     client = ConversationalSearchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4460,7 +4179,7 @@ async def test_create_session_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_session), "__call__") as call:
@@ -4489,11 +4208,6 @@ async def test_create_session_async(
     assert response.state == gcd_session.Session.State.IN_PROGRESS
     assert response.user_pseudo_id == "user_pseudo_id_value"
     assert response.is_pinned is True
-
-
-@pytest.mark.asyncio
-async def test_create_session_async_from_dict():
-    await test_create_session_async(request_type=dict)
 
 
 def test_create_session_field_headers():
@@ -4648,8 +4362,8 @@ async def test_create_session_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        conversational_search_service.DeleteSessionRequest,
-        dict,
+        conversational_search_service.DeleteSessionRequest(),
+        {},
     ],
 )
 def test_delete_session(request_type, transport: str = "grpc"):
@@ -4660,7 +4374,7 @@ def test_delete_session(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_session), "__call__") as call:
@@ -4701,9 +4415,10 @@ def test_delete_session_non_empty_request_with_auto_populated_field():
         client.delete_session(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == conversational_search_service.DeleteSessionRequest(
+        request_msg = conversational_search_service.DeleteSessionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_session_use_cached_wrapped_rpc():
@@ -4784,10 +4499,14 @@ async def test_delete_session_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_session_async(
-    transport: str = "grpc_asyncio",
-    request_type=conversational_search_service.DeleteSessionRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        conversational_search_service.DeleteSessionRequest(),
+        {},
+    ],
+)
+async def test_delete_session_async(request_type, transport: str = "grpc_asyncio"):
     client = ConversationalSearchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4795,7 +4514,7 @@ async def test_delete_session_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_session), "__call__") as call:
@@ -4811,11 +4530,6 @@ async def test_delete_session_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_session_async_from_dict():
-    await test_delete_session_async(request_type=dict)
 
 
 def test_delete_session_field_headers():
@@ -4960,8 +4674,8 @@ async def test_delete_session_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        conversational_search_service.UpdateSessionRequest,
-        dict,
+        conversational_search_service.UpdateSessionRequest(),
+        {},
     ],
 )
 def test_update_session(request_type, transport: str = "grpc"):
@@ -4972,7 +4686,7 @@ def test_update_session(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_session), "__call__") as call:
@@ -5022,7 +4736,8 @@ def test_update_session_non_empty_request_with_auto_populated_field():
         client.update_session(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == conversational_search_service.UpdateSessionRequest()
+        request_msg = conversational_search_service.UpdateSessionRequest()
+        assert args[0] == request_msg
 
 
 def test_update_session_use_cached_wrapped_rpc():
@@ -5103,10 +4818,14 @@ async def test_update_session_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_session_async(
-    transport: str = "grpc_asyncio",
-    request_type=conversational_search_service.UpdateSessionRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        conversational_search_service.UpdateSessionRequest(),
+        {},
+    ],
+)
+async def test_update_session_async(request_type, transport: str = "grpc_asyncio"):
     client = ConversationalSearchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5114,7 +4833,7 @@ async def test_update_session_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_session), "__call__") as call:
@@ -5143,11 +4862,6 @@ async def test_update_session_async(
     assert response.state == gcd_session.Session.State.IN_PROGRESS
     assert response.user_pseudo_id == "user_pseudo_id_value"
     assert response.is_pinned is True
-
-
-@pytest.mark.asyncio
-async def test_update_session_async_from_dict():
-    await test_update_session_async(request_type=dict)
 
 
 def test_update_session_field_headers():
@@ -5302,8 +5016,8 @@ async def test_update_session_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        conversational_search_service.GetSessionRequest,
-        dict,
+        conversational_search_service.GetSessionRequest(),
+        {},
     ],
 )
 def test_get_session(request_type, transport: str = "grpc"):
@@ -5314,7 +5028,7 @@ def test_get_session(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_session), "__call__") as call:
@@ -5366,9 +5080,10 @@ def test_get_session_non_empty_request_with_auto_populated_field():
         client.get_session(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == conversational_search_service.GetSessionRequest(
+        request_msg = conversational_search_service.GetSessionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_session_use_cached_wrapped_rpc():
@@ -5449,10 +5164,14 @@ async def test_get_session_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_session_async(
-    transport: str = "grpc_asyncio",
-    request_type=conversational_search_service.GetSessionRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        conversational_search_service.GetSessionRequest(),
+        {},
+    ],
+)
+async def test_get_session_async(request_type, transport: str = "grpc_asyncio"):
     client = ConversationalSearchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5460,7 +5179,7 @@ async def test_get_session_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_session), "__call__") as call:
@@ -5489,11 +5208,6 @@ async def test_get_session_async(
     assert response.state == session.Session.State.IN_PROGRESS
     assert response.user_pseudo_id == "user_pseudo_id_value"
     assert response.is_pinned is True
-
-
-@pytest.mark.asyncio
-async def test_get_session_async_from_dict():
-    await test_get_session_async(request_type=dict)
 
 
 def test_get_session_field_headers():
@@ -5638,8 +5352,8 @@ async def test_get_session_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        conversational_search_service.ListSessionsRequest,
-        dict,
+        conversational_search_service.ListSessionsRequest(),
+        {},
     ],
 )
 def test_list_sessions(request_type, transport: str = "grpc"):
@@ -5650,7 +5364,7 @@ def test_list_sessions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_sessions), "__call__") as call:
@@ -5697,12 +5411,13 @@ def test_list_sessions_non_empty_request_with_auto_populated_field():
         client.list_sessions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == conversational_search_service.ListSessionsRequest(
+        request_msg = conversational_search_service.ListSessionsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_sessions_use_cached_wrapped_rpc():
@@ -5783,10 +5498,14 @@ async def test_list_sessions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_sessions_async(
-    transport: str = "grpc_asyncio",
-    request_type=conversational_search_service.ListSessionsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        conversational_search_service.ListSessionsRequest(),
+        {},
+    ],
+)
+async def test_list_sessions_async(request_type, transport: str = "grpc_asyncio"):
     client = ConversationalSearchServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5794,7 +5513,7 @@ async def test_list_sessions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_sessions), "__call__") as call:
@@ -5815,11 +5534,6 @@ async def test_list_sessions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListSessionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_sessions_async_from_dict():
-    await test_list_sessions_async(request_type=dict)
 
 
 def test_list_sessions_field_headers():
@@ -6014,6 +5728,9 @@ def test_list_sessions_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, session.Session) for i in results)
@@ -6102,6 +5819,8 @@ async def test_list_sessions_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -6211,19 +5930,19 @@ def test_converse_conversation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).converse_conversation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseConverseConversation,
+        "_BaseConverseConversation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).converse_conversation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6274,23 +5993,6 @@ def test_converse_conversation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_converse_conversation_rest_unset_required_fields():
-    transport = transports.ConversationalSearchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.converse_conversation._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "query",
-            )
-        )
-    )
 
 
 def test_converse_conversation_rest_flattened():
@@ -6412,19 +6114,19 @@ def test_create_conversation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_conversation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateConversation,
+        "_BaseCreateConversation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_conversation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -6471,23 +6173,6 @@ def test_create_conversation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_conversation_rest_unset_required_fields():
-    transport = transports.ConversationalSearchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_conversation._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "conversation",
-            )
-        )
-    )
 
 
 def test_create_conversation_rest_flattened():
@@ -6607,19 +6292,19 @@ def test_delete_conversation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_conversation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteConversation,
+        "_BaseDeleteConversation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_conversation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6662,15 +6347,6 @@ def test_delete_conversation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_conversation_rest_unset_required_fields():
-    transport = transports.ConversationalSearchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_conversation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_conversation_rest_flattened():
@@ -6785,19 +6461,20 @@ def test_update_conversation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_conversation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateConversation,
+        "_BaseUpdateConversation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_conversation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -6842,15 +6519,6 @@ def test_update_conversation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_conversation_rest_unset_required_fields():
-    transport = transports.ConversationalSearchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_conversation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("conversation",)))
 
 
 def test_update_conversation_rest_flattened():
@@ -6970,19 +6638,19 @@ def test_get_conversation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_conversation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetConversation,
+        "_BaseGetConversation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_conversation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7028,15 +6696,6 @@ def test_get_conversation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_conversation_rest_unset_required_fields():
-    transport = transports.ConversationalSearchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_conversation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_conversation_rest_flattened():
@@ -7154,28 +6813,29 @@ def test_list_conversations_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_conversations._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListConversations,
+        "_BaseListConversations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_conversations._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7223,25 +6883,6 @@ def test_list_conversations_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_conversations_rest_unset_required_fields():
-    transport = transports.ConversationalSearchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_conversations._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_conversations_rest_flattened():
@@ -7363,6 +7004,9 @@ def test_list_conversations_rest_pager(transport: str = "rest"):
 
         pager = client.list_conversations(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, conversation.Conversation) for i in results)
@@ -7423,19 +7067,19 @@ def test_answer_query_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).answer_query._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseAnswerQuery,
+        "_BaseAnswerQuery__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["servingConfig"] = "serving_config_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).answer_query._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "servingConfig" in jsonified_request
@@ -7484,23 +7128,6 @@ def test_answer_query_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_answer_query_rest_unset_required_fields():
-    transport = transports.ConversationalSearchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.answer_query._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "servingConfig",
-                "query",
-            )
-        )
-    )
 
 
 def test_get_answer_rest_use_cached_wrapped_rpc():
@@ -7554,19 +7181,19 @@ def test_get_answer_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_answer._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetAnswer,
+        "_BaseGetAnswer__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_answer._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7612,15 +7239,6 @@ def test_get_answer_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_answer_rest_unset_required_fields():
-    transport = transports.ConversationalSearchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_answer._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_answer_rest_flattened():
@@ -7734,19 +7352,19 @@ def test_create_session_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_session._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateSession,
+        "_BaseCreateSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_session._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7793,23 +7411,6 @@ def test_create_session_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_session_rest_unset_required_fields():
-    transport = transports.ConversationalSearchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_session._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "session",
-            )
-        )
-    )
 
 
 def test_create_session_rest_flattened():
@@ -7925,19 +7526,19 @@ def test_delete_session_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_session._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteSession,
+        "_BaseDeleteSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_session._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7980,15 +7581,6 @@ def test_delete_session_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_session_rest_unset_required_fields():
-    transport = transports.ConversationalSearchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_session._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_session_rest_flattened():
@@ -8099,19 +7691,20 @@ def test_update_session_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_session._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateSession,
+        "_BaseUpdateSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_session._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -8156,15 +7749,6 @@ def test_update_session_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_session_rest_unset_required_fields():
-    transport = transports.ConversationalSearchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_session._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("session",)))
 
 
 def test_update_session_rest_flattened():
@@ -8282,21 +7866,22 @@ def test_get_session_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_session._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSession,
+        "_BaseGetSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_session._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("include_answer_details",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("includeAnswerDetails",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8342,15 +7927,6 @@ def test_get_session_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_session_rest_unset_required_fields():
-    transport = transports.ConversationalSearchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_session._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("includeAnswerDetails",)) & set(("name",)))
 
 
 def test_get_session_rest_flattened():
@@ -8464,28 +8040,29 @@ def test_list_sessions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_sessions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListSessions,
+        "_BaseListSessions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_sessions._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -8533,25 +8110,6 @@ def test_list_sessions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_sessions_rest_unset_required_fields():
-    transport = transports.ConversationalSearchServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_sessions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_sessions_rest_flattened():
@@ -8672,6 +8230,9 @@ def test_list_sessions_rest_pager(transport: str = "rest"):
         }
 
         pager = client.list_sessions(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -8807,7 +8368,6 @@ def test_converse_conversation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.ConverseConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -8830,7 +8390,6 @@ def test_create_conversation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.CreateConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -8853,7 +8412,6 @@ def test_delete_conversation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.DeleteConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -8876,7 +8434,6 @@ def test_update_conversation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.UpdateConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -8897,7 +8454,6 @@ def test_get_conversation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.GetConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -8920,7 +8476,6 @@ def test_list_conversations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.ListConversationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8941,7 +8496,6 @@ def test_answer_query_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.AnswerQueryRequest()
-
         assert args[0] == request_msg
 
 
@@ -8962,7 +8516,6 @@ def test_get_answer_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.GetAnswerRequest()
-
         assert args[0] == request_msg
 
 
@@ -8983,7 +8536,6 @@ def test_create_session_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.CreateSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -9004,7 +8556,6 @@ def test_delete_session_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.DeleteSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -9025,7 +8576,6 @@ def test_update_session_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.UpdateSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -9046,7 +8596,6 @@ def test_get_session_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.GetSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -9067,7 +8616,6 @@ def test_list_sessions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.ListSessionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -9110,7 +8658,6 @@ async def test_converse_conversation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.ConverseConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -9141,7 +8688,6 @@ async def test_create_conversation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.CreateConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -9166,7 +8712,6 @@ async def test_delete_conversation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.DeleteConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -9197,7 +8742,6 @@ async def test_update_conversation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.UpdateConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -9226,7 +8770,6 @@ async def test_get_conversation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.GetConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -9255,7 +8798,6 @@ async def test_list_conversations_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.ListConversationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -9282,7 +8824,6 @@ async def test_answer_query_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.AnswerQueryRequest()
-
         assert args[0] == request_msg
 
 
@@ -9315,7 +8856,6 @@ async def test_get_answer_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.GetAnswerRequest()
-
         assert args[0] == request_msg
 
 
@@ -9346,7 +8886,6 @@ async def test_create_session_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.CreateSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -9369,7 +8908,6 @@ async def test_delete_session_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.DeleteSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -9400,7 +8938,6 @@ async def test_update_session_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.UpdateSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -9431,7 +8968,6 @@ async def test_get_session_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.GetSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -9458,7 +8994,6 @@ async def test_list_sessions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.ListSessionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -12118,7 +11653,6 @@ def test_converse_conversation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.ConverseConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -12140,7 +11674,6 @@ def test_create_conversation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.CreateConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -12162,7 +11695,6 @@ def test_delete_conversation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.DeleteConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -12184,7 +11716,6 @@ def test_update_conversation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.UpdateConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -12204,7 +11735,6 @@ def test_get_conversation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.GetConversationRequest()
-
         assert args[0] == request_msg
 
 
@@ -12226,7 +11756,6 @@ def test_list_conversations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.ListConversationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -12246,7 +11775,6 @@ def test_answer_query_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.AnswerQueryRequest()
-
         assert args[0] == request_msg
 
 
@@ -12266,7 +11794,6 @@ def test_get_answer_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.GetAnswerRequest()
-
         assert args[0] == request_msg
 
 
@@ -12286,7 +11813,6 @@ def test_create_session_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.CreateSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -12306,7 +11832,6 @@ def test_delete_session_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.DeleteSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -12326,7 +11851,6 @@ def test_update_session_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.UpdateSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -12346,7 +11870,6 @@ def test_get_session_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.GetSessionRequest()
-
         assert args[0] == request_msg
 
 
@@ -12366,7 +11889,6 @@ def test_list_sessions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = conversational_search_service.ListSessionsRequest()
-
         assert args[0] == request_msg
 
 

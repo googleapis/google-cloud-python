@@ -50,8 +50,9 @@ class Test_get_client_universe(unittest.TestCase):
         self.assertEqual("googleapis.com", _get_client_universe(options))
 
     def test_with_client_options(self):
-        from google.cloud.bigquery._helpers import _get_client_universe
         from google.api_core import client_options
+
+        from google.cloud.bigquery._helpers import _get_client_universe
 
         options = client_options.from_dict({"universe_domain": "foo.com"})
         self.assertEqual("foo.com", _get_client_universe(options))
@@ -92,15 +93,19 @@ class Test_validate_universe(unittest.TestCase):
         _validate_universe("googleapis.com", None)
 
     def test_with_no_universe_creds(self):
+        from google.api_core.universe import UniverseMismatchError
+
         from google.cloud.bigquery._helpers import _validate_universe
+
         from .helpers import make_creds
 
         creds = make_creds(None)
-        # should not raise
-        _validate_universe("googleapis.com", creds)
+        with self.assertRaises(UniverseMismatchError):
+            _validate_universe("googleapis.com", creds)
 
     def test_with_matched_universe_creds(self):
         from google.cloud.bigquery._helpers import _validate_universe
+
         from .helpers import make_creds
 
         creds = make_creds("googleapis.com")
@@ -108,11 +113,13 @@ class Test_validate_universe(unittest.TestCase):
         _validate_universe("googleapis.com", creds)
 
     def test_with_mismatched_universe_creds(self):
+        from google.api_core.universe import UniverseMismatchError
+
         from google.cloud.bigquery._helpers import _validate_universe
         from .helpers import make_creds
 
         creds = make_creds("foo.com")
-        with self.assertRaises(ValueError):
+        with self.assertRaises(UniverseMismatchError):
             _validate_universe("googleapis.com", creds)
 
 

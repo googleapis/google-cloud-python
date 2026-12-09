@@ -46,6 +46,13 @@ from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
 from google.cloud.gsuiteaddons_v1 import gapic_version as package_version
+from google.cloud.gsuiteaddons_v1._compat import (
+    get_api_endpoint,
+    get_default_mtls_endpoint,
+    get_universe_domain,
+    read_environment_variables,
+    should_use_client_cert,
+)
 
 try:
     OptionalRetry = Union[retries.Retry, gapic_v1.method._MethodDefault, None]
@@ -61,6 +68,7 @@ except ImportError:  # pragma: NO COVER
 
 _LOGGER = std_logging.getLogger(__name__)
 
+import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.wrappers_pb2 as wrappers_pb2  # type: ignore
 
 from google.cloud.gsuiteaddons_v1.services.g_suite_add_ons import pagers
@@ -108,113 +116,14 @@ class GSuiteAddOnsClientMeta(type):
 
 
 class GSuiteAddOnsClient(metaclass=GSuiteAddOnsClientMeta):
-    """A service for managing Google Workspace add-ons deployments.
-
-    A Google Workspace add-on is a third-party embedded component
-    that can be installed in Google Workspace Applications like
-    Gmail, Calendar, Drive, and the Google Docs, Sheets, and Slides
-    editors. Google Workspace add-ons can display UI cards, receive
-    contextual information from the host application, and perform
-    actions in the host application (See:
-
-    https://developers.google.com/gsuite/add-ons/overview for more
-    information).
-
-    A Google Workspace add-on deployment resource specifies metadata
-    about the add-on, including a specification of the entry points
-    in the host application that trigger add-on executions (see:
-
-    https://developers.google.com/gsuite/add-ons/concepts/gsuite-manifests).
-    Add-on deployments defined via the Google Workspace add-ons API
-    define their entrypoints using HTTPS URLs (See:
-
-    https://developers.google.com/gsuite/add-ons/guides/alternate-runtimes),
-
-    A Google Workspace add-on deployment can be installed in
-    developer mode, which allows an add-on developer to test the
-    experience an end-user would see when installing and running the
-    add-on in their G Suite applications.  When running in developer
-    mode, more detailed error messages are exposed in the add-on UI
-    to aid in debugging.
-
-    A Google Workspace add-on deployment can be published to Google
-    Workspace Marketplace, which allows other Google Workspace users
-    to discover and install the add-on.  See:
-
-    https://developers.google.com/gsuite/add-ons/how-tos/publish-add-on-overview
-    for details.
-    """
-
-    @staticmethod
-    def _get_default_mtls_endpoint(api_endpoint) -> Optional[str]:
-        """Converts api endpoint to mTLS endpoint.
-
-        Convert "*.sandbox.googleapis.com" and "*.googleapis.com" to
-        "*.mtls.sandbox.googleapis.com" and "*.mtls.googleapis.com" respectively.
-        Args:
-            api_endpoint (Optional[str]): the api endpoint to convert.
-        Returns:
-            Optional[str]: converted mTLS api endpoint.
-        """
-        if not api_endpoint:
-            return api_endpoint
-
-        mtls_endpoint_re = re.compile(
-            r"(?P<name>[^.]+)(?P<mtls>\.mtls)?(?P<sandbox>\.sandbox)?(?P<googledomain>\.googleapis\.com)?"
-        )
-
-        m = mtls_endpoint_re.match(api_endpoint)
-        if m is None:
-            # Could not parse api_endpoint; return as-is.
-            return api_endpoint
-
-        name, mtls, sandbox, googledomain = m.groups()
-        if mtls or not googledomain:
-            return api_endpoint
-
-        if sandbox:
-            return api_endpoint.replace(
-                "sandbox.googleapis.com", "mtls.sandbox.googleapis.com"
-            )
-
-        return api_endpoint.replace(".googleapis.com", ".mtls.googleapis.com")
+    """A service for managing Google Workspace add-ons."""
 
     # Note: DEFAULT_ENDPOINT is deprecated. Use _DEFAULT_ENDPOINT_TEMPLATE instead.
     DEFAULT_ENDPOINT = "gsuiteaddons.googleapis.com"
-    DEFAULT_MTLS_ENDPOINT = _get_default_mtls_endpoint.__func__(  # type: ignore
-        DEFAULT_ENDPOINT
-    )
+    DEFAULT_MTLS_ENDPOINT = get_default_mtls_endpoint(DEFAULT_ENDPOINT)
 
     _DEFAULT_ENDPOINT_TEMPLATE = "gsuiteaddons.{UNIVERSE_DOMAIN}"
     _DEFAULT_UNIVERSE = "googleapis.com"
-
-    @staticmethod
-    def _use_client_cert_effective():
-        """Returns whether client certificate should be used for mTLS if the
-        google-auth version supports should_use_client_cert automatic mTLS enablement.
-
-        Alternatively, read from the GOOGLE_API_USE_CLIENT_CERTIFICATE env var.
-
-        Returns:
-            bool: whether client certificate should be used for mTLS
-        Raises:
-            ValueError: (If using a version of google-auth without should_use_client_cert and
-            GOOGLE_API_USE_CLIENT_CERTIFICATE is set to an unexpected value.)
-        """
-        # check if google-auth version supports should_use_client_cert for automatic mTLS enablement
-        if hasattr(mtls, "should_use_client_cert"):  # pragma: NO COVER
-            return mtls.should_use_client_cert()
-        else:  # pragma: NO COVER
-            # if unsupported, fallback to reading from env var
-            use_client_cert_str = os.getenv(
-                "GOOGLE_API_USE_CLIENT_CERTIFICATE", "false"
-            ).lower()
-            if use_client_cert_str not in ("true", "false"):
-                raise ValueError(
-                    "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be"
-                    " either `true` or `false`"
-                )
-            return use_client_cert_str == "true"
 
     @classmethod
     def from_service_account_info(cls, info: dict, *args, **kwargs):
@@ -279,6 +188,21 @@ class GSuiteAddOnsClient(metaclass=GSuiteAddOnsClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def chat_app_config_path(
+        project: str,
+    ) -> str:
+        """Returns a fully-qualified chat_app_config string."""
+        return "projects/{project}/chatAppConfig".format(
+            project=project,
+        )
+
+    @staticmethod
+    def parse_chat_app_config_path(path: str) -> Dict[str, str]:
+        """Parses a chat_app_config path into its component segments."""
+        m = re.match(r"^projects/(?P<project>.+?)/chatAppConfig$", path)
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def deployment_path(
         project: str,
         deployment: str,
@@ -315,6 +239,23 @@ class GSuiteAddOnsClient(metaclass=GSuiteAddOnsClientMeta):
             r"^projects/(?P<project>.+?)/deployments/(?P<deployment>.+?)/installStatus$",
             path,
         )
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def topic_path(
+        project: str,
+        topic: str,
+    ) -> str:
+        """Returns a fully-qualified topic string."""
+        return "projects/{project}/topics/{topic}".format(
+            project=project,
+            topic=topic,
+        )
+
+    @staticmethod
+    def parse_topic_path(path: str) -> Dict[str, str]:
+        """Parses a topic path into its component segments."""
+        m = re.match(r"^projects/(?P<project>.+?)/topics/(?P<topic>.+?)$", path)
         return m.groupdict() if m else {}
 
     @staticmethod
@@ -435,7 +376,7 @@ class GSuiteAddOnsClient(metaclass=GSuiteAddOnsClientMeta):
         )
         if client_options is None:
             client_options = client_options_lib.ClientOptions()
-        use_client_cert = GSuiteAddOnsClient._use_client_cert_effective()
+        use_client_cert = should_use_client_cert()
         use_mtls_endpoint = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto")
         if use_mtls_endpoint not in ("auto", "never", "always"):
             raise MutualTLSChannelError(
@@ -456,34 +397,11 @@ class GSuiteAddOnsClient(metaclass=GSuiteAddOnsClientMeta):
         elif use_mtls_endpoint == "always" or (
             use_mtls_endpoint == "auto" and client_cert_source
         ):
-            api_endpoint = cls.DEFAULT_MTLS_ENDPOINT
+            api_endpoint = cls.DEFAULT_MTLS_ENDPOINT  # type: ignore
         else:
             api_endpoint = cls.DEFAULT_ENDPOINT
 
         return api_endpoint, client_cert_source
-
-    @staticmethod
-    def _read_environment_variables():
-        """Returns the environment variables used by the client.
-
-        Returns:
-            Tuple[bool, str, str]: returns the GOOGLE_API_USE_CLIENT_CERTIFICATE,
-            GOOGLE_API_USE_MTLS_ENDPOINT, and GOOGLE_CLOUD_UNIVERSE_DOMAIN environment variables.
-
-        Raises:
-            ValueError: If GOOGLE_API_USE_CLIENT_CERTIFICATE is not
-                any of ["true", "false"].
-            google.auth.exceptions.MutualTLSChannelError: If GOOGLE_API_USE_MTLS_ENDPOINT
-                is not any of ["auto", "never", "always"].
-        """
-        use_client_cert = GSuiteAddOnsClient._use_client_cert_effective()
-        use_mtls_endpoint = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto").lower()
-        universe_domain_env = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
-        if use_mtls_endpoint not in ("auto", "never", "always"):
-            raise MutualTLSChannelError(
-                "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-            )
-        return use_client_cert, use_mtls_endpoint, universe_domain_env
 
     @staticmethod
     def _get_client_cert_source(provided_cert_source, use_cert_flag):
@@ -503,65 +421,6 @@ class GSuiteAddOnsClient(metaclass=GSuiteAddOnsClientMeta):
             elif mtls.has_default_client_cert_source():
                 client_cert_source = mtls.default_client_cert_source()
         return client_cert_source
-
-    @staticmethod
-    def _get_api_endpoint(
-        api_override, client_cert_source, universe_domain, use_mtls_endpoint
-    ) -> str:
-        """Return the API endpoint used by the client.
-
-        Args:
-            api_override (str): The API endpoint override. If specified, this is always
-                the return value of this function and the other arguments are not used.
-            client_cert_source (bytes): The client certificate source used by the client.
-            universe_domain (str): The universe domain used by the client.
-            use_mtls_endpoint (str): How to use the mTLS endpoint, which depends also on the other parameters.
-                Possible values are "always", "auto", or "never".
-
-        Returns:
-            str: The API endpoint to be used by the client.
-        """
-        if api_override is not None:
-            api_endpoint = api_override
-        elif use_mtls_endpoint == "always" or (
-            use_mtls_endpoint == "auto" and client_cert_source
-        ):
-            _default_universe = GSuiteAddOnsClient._DEFAULT_UNIVERSE
-            if universe_domain != _default_universe:
-                raise MutualTLSChannelError(
-                    f"mTLS is not supported in any universe other than {_default_universe}."
-                )
-            api_endpoint = GSuiteAddOnsClient.DEFAULT_MTLS_ENDPOINT
-        else:
-            api_endpoint = GSuiteAddOnsClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-                UNIVERSE_DOMAIN=universe_domain
-            )
-        return api_endpoint
-
-    @staticmethod
-    def _get_universe_domain(
-        client_universe_domain: Optional[str], universe_domain_env: Optional[str]
-    ) -> str:
-        """Return the universe domain used by the client.
-
-        Args:
-            client_universe_domain (Optional[str]): The universe domain configured via the client options.
-            universe_domain_env (Optional[str]): The universe domain configured via the "GOOGLE_CLOUD_UNIVERSE_DOMAIN" environment variable.
-
-        Returns:
-            str: The universe domain to be used by the client.
-
-        Raises:
-            ValueError: If the universe domain is an empty string.
-        """
-        universe_domain = GSuiteAddOnsClient._DEFAULT_UNIVERSE
-        if client_universe_domain is not None:
-            universe_domain = client_universe_domain
-        elif universe_domain_env is not None:
-            universe_domain = universe_domain_env
-        if len(universe_domain.strip()) == 0:
-            raise ValueError("Universe Domain cannot be an empty string.")
-        return universe_domain
 
     def _validate_universe_domain(self):
         """Validates client's and credentials' universe domains are consistent.
@@ -692,13 +551,15 @@ class GSuiteAddOnsClient(metaclass=GSuiteAddOnsClientMeta):
         universe_domain_opt = getattr(self._client_options, "universe_domain", None)
 
         self._use_client_cert, self._use_mtls_endpoint, self._universe_domain_env = (
-            GSuiteAddOnsClient._read_environment_variables()
+            read_environment_variables()
         )
         self._client_cert_source = GSuiteAddOnsClient._get_client_cert_source(
             self._client_options.client_cert_source, self._use_client_cert
         )
-        self._universe_domain = GSuiteAddOnsClient._get_universe_domain(
-            universe_domain_opt, self._universe_domain_env
+        self._universe_domain = get_universe_domain(
+            universe_domain_opt,
+            self._universe_domain_env,
+            default_universe=GSuiteAddOnsClient._DEFAULT_UNIVERSE,
         )
         self._api_endpoint: str = ""  # updated below, depending on `transport`
 
@@ -733,11 +594,14 @@ class GSuiteAddOnsClient(metaclass=GSuiteAddOnsClientMeta):
             self._transport = cast(GSuiteAddOnsTransport, transport)
             self._api_endpoint = self._transport.host
 
-        self._api_endpoint = self._api_endpoint or GSuiteAddOnsClient._get_api_endpoint(
-            self._client_options.api_endpoint,
-            self._client_cert_source,
-            self._universe_domain,
-            self._use_mtls_endpoint,
+        self._api_endpoint = self._api_endpoint or get_api_endpoint(
+            api_override=self._client_options.api_endpoint,
+            universe_domain=self._universe_domain,
+            default_universe=GSuiteAddOnsClient._DEFAULT_UNIVERSE,
+            default_mtls_endpoint=GSuiteAddOnsClient.DEFAULT_MTLS_ENDPOINT,
+            default_endpoint_template=GSuiteAddOnsClient._DEFAULT_ENDPOINT_TEMPLATE,
+            use_mtls=self._use_mtls_endpoint == "always"
+            or (self._use_mtls_endpoint == "auto" and self._client_cert_source),
         )
 
         if not transport_provided:
@@ -1791,6 +1655,259 @@ class GSuiteAddOnsClient(metaclass=GSuiteAddOnsClientMeta):
         # Done; return the response.
         return response
 
+    def get_chat_app_config(
+        self,
+        request: Optional[Union[gsuiteaddons.GetChatAppConfigRequest, dict]] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> gsuiteaddons.ChatAppConfig:
+        r"""Gets the Chat app configuration of a project. Only Chat apps
+        built as Google Workspace add-ons are supported. Each Google
+        Cloud project has exactly one Chat app configuration.
+
+        Requires authenticating and authorizing with user credentials
+        and the ``gsuiteaddons.chatAppConfigs.get`` and
+        ``chat.bots.get`` IAM permissions on the project.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import gsuiteaddons_v1
+
+            def sample_get_chat_app_config():
+                # Create a client
+                client = gsuiteaddons_v1.GSuiteAddOnsClient()
+
+                # Initialize request argument(s)
+                request = gsuiteaddons_v1.GetChatAppConfigRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_chat_app_config(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.gsuiteaddons_v1.types.GetChatAppConfigRequest, dict]):
+                The request object. Request message to get the Chat app
+                configuration.
+            name (str):
+                Required. Resource name of the Chat app configuration.
+
+                Format: ``projects/{project}/chatAppConfig``, where
+                ``{project}`` is the Google Cloud project number.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.gsuiteaddons_v1.types.ChatAppConfig:
+                Represents the configuration of a
+                Google Chat app built as a Google
+                Workspace add-on.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, gsuiteaddons.GetChatAppConfigRequest):
+            request = gsuiteaddons.GetChatAppConfigRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.get_chat_app_config]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def update_chat_app_config(
+        self,
+        request: Optional[Union[gsuiteaddons.UpdateChatAppConfigRequest, dict]] = None,
+        *,
+        chat_app_config: Optional[gsuiteaddons.ChatAppConfig] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> gsuiteaddons.ChatAppConfig:
+        r"""Updates the Chat app configuration of a project. Only Chat apps
+        built as Google Workspace add-ons are supported. Each Google
+        Cloud project has exactly one Chat app configuration.
+
+        Requires authenticating and authorizing with user credentials
+        and the ``gsuiteaddons.chatAppConfigs.update``,
+        ``chat.bots.update`` and ``chat.bots.get`` IAM permissions on
+        the project.
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.cloud import gsuiteaddons_v1
+
+            def sample_update_chat_app_config():
+                # Create a client
+                client = gsuiteaddons_v1.GSuiteAddOnsClient()
+
+                # Initialize request argument(s)
+                chat_app_config = gsuiteaddons_v1.ChatAppConfig()
+                chat_app_config.name = "name_value"
+                chat_app_config.display_name = "display_name_value"
+                chat_app_config.description = "description_value"
+
+                request = gsuiteaddons_v1.UpdateChatAppConfigRequest(
+                    chat_app_config=chat_app_config,
+                )
+
+                # Make the request
+                response = client.update_chat_app_config(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.cloud.gsuiteaddons_v1.types.UpdateChatAppConfigRequest, dict]):
+                The request object. Request message for
+                UpdateChatAppConfig.
+            chat_app_config (google.cloud.gsuiteaddons_v1.types.ChatAppConfig):
+                Required. The app configuration to
+                update.
+
+                This corresponds to the ``chat_app_config`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Optional. The list of fields to
+                update.
+                If omitted, only the fields with
+                non-empty values in the provided Chat
+                app configuration are updated.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.cloud.gsuiteaddons_v1.types.ChatAppConfig:
+                Represents the configuration of a
+                Google Chat app built as a Google
+                Workspace add-on.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [chat_app_config, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, gsuiteaddons.UpdateChatAppConfigRequest):
+            request = gsuiteaddons.UpdateChatAppConfigRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if chat_app_config is not None:
+                request.chat_app_config = chat_app_config
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.update_chat_app_config]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("chat_app_config.name", request.chat_app_config.name),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
     def __enter__(self) -> "GSuiteAddOnsClient":
         return self
 
@@ -1808,8 +1925,6 @@ class GSuiteAddOnsClient(metaclass=GSuiteAddOnsClientMeta):
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 __all__ = ("GSuiteAddOnsClient",)

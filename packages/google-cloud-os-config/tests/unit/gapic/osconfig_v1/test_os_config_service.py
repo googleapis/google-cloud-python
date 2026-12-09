@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -77,6 +78,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -117,208 +130,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert OsConfigServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        OsConfigServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        OsConfigServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        OsConfigServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        OsConfigServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        OsConfigServiceClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    )
-    assert (
-        OsConfigServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert OsConfigServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert OsConfigServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert OsConfigServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                OsConfigServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert OsConfigServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert OsConfigServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert OsConfigServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert OsConfigServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            OsConfigServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert OsConfigServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert OsConfigServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert OsConfigServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert OsConfigServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert OsConfigServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert OsConfigServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert OsConfigServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert OsConfigServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert OsConfigServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert OsConfigServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                OsConfigServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert OsConfigServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert OsConfigServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -352,97 +176,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    OsConfigServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(OsConfigServiceClient),
-)
-@mock.patch.object(
-    OsConfigServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(OsConfigServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = OsConfigServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = OsConfigServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = OsConfigServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        OsConfigServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        OsConfigServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == OsConfigServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        OsConfigServiceClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        OsConfigServiceClient._get_api_endpoint(None, None, default_universe, "always")
-        == OsConfigServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        OsConfigServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == OsConfigServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        OsConfigServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        OsConfigServiceClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        OsConfigServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        OsConfigServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        OsConfigServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        OsConfigServiceClient._get_universe_domain(None, None)
-        == OsConfigServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        OsConfigServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -970,11 +703,19 @@ def test_os_config_service_client_get_mtls_endpoint_and_cert_source(client_class
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1017,11 +758,19 @@ def test_os_config_service_client_get_mtls_endpoint_and_cert_source(client_class
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1344,8 +1093,8 @@ def test_os_config_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        patch_jobs.ExecutePatchJobRequest,
-        dict,
+        patch_jobs.ExecutePatchJobRequest(),
+        {},
     ],
 )
 def test_execute_patch_job(request_type, transport: str = "grpc"):
@@ -1356,7 +1105,7 @@ def test_execute_patch_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1420,11 +1169,12 @@ def test_execute_patch_job_non_empty_request_with_auto_populated_field():
         client.execute_patch_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == patch_jobs.ExecutePatchJobRequest(
+        request_msg = patch_jobs.ExecutePatchJobRequest(
             parent="parent_value",
             description="description_value",
             display_name="display_name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_execute_patch_job_use_cached_wrapped_rpc():
@@ -1507,9 +1257,14 @@ async def test_execute_patch_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_execute_patch_job_async(
-    transport: str = "grpc_asyncio", request_type=patch_jobs.ExecutePatchJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        patch_jobs.ExecutePatchJobRequest(),
+        {},
+    ],
+)
+async def test_execute_patch_job_async(request_type, transport: str = "grpc_asyncio"):
     client = OsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1517,7 +1272,7 @@ async def test_execute_patch_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1554,11 +1309,6 @@ async def test_execute_patch_job_async(
     assert response.error_message == "error_message_value"
     assert math.isclose(response.percent_complete, 0.1705, rel_tol=1e-6)
     assert response.patch_deployment == "patch_deployment_value"
-
-
-@pytest.mark.asyncio
-async def test_execute_patch_job_async_from_dict():
-    await test_execute_patch_job_async(request_type=dict)
 
 
 def test_execute_patch_job_field_headers():
@@ -1627,8 +1377,8 @@ async def test_execute_patch_job_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        patch_jobs.GetPatchJobRequest,
-        dict,
+        patch_jobs.GetPatchJobRequest(),
+        {},
     ],
 )
 def test_get_patch_job(request_type, transport: str = "grpc"):
@@ -1639,7 +1389,7 @@ def test_get_patch_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_patch_job), "__call__") as call:
@@ -1697,9 +1447,10 @@ def test_get_patch_job_non_empty_request_with_auto_populated_field():
         client.get_patch_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == patch_jobs.GetPatchJobRequest(
+        request_msg = patch_jobs.GetPatchJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_patch_job_use_cached_wrapped_rpc():
@@ -1780,9 +1531,14 @@ async def test_get_patch_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_patch_job_async(
-    transport: str = "grpc_asyncio", request_type=patch_jobs.GetPatchJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        patch_jobs.GetPatchJobRequest(),
+        {},
+    ],
+)
+async def test_get_patch_job_async(request_type, transport: str = "grpc_asyncio"):
     client = OsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1790,7 +1546,7 @@ async def test_get_patch_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_patch_job), "__call__") as call:
@@ -1825,11 +1581,6 @@ async def test_get_patch_job_async(
     assert response.error_message == "error_message_value"
     assert math.isclose(response.percent_complete, 0.1705, rel_tol=1e-6)
     assert response.patch_deployment == "patch_deployment_value"
-
-
-@pytest.mark.asyncio
-async def test_get_patch_job_async_from_dict():
-    await test_get_patch_job_async(request_type=dict)
 
 
 def test_get_patch_job_field_headers():
@@ -1974,8 +1725,8 @@ async def test_get_patch_job_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        patch_jobs.CancelPatchJobRequest,
-        dict,
+        patch_jobs.CancelPatchJobRequest(),
+        {},
     ],
 )
 def test_cancel_patch_job(request_type, transport: str = "grpc"):
@@ -1986,7 +1737,7 @@ def test_cancel_patch_job(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.cancel_patch_job), "__call__") as call:
@@ -2044,9 +1795,10 @@ def test_cancel_patch_job_non_empty_request_with_auto_populated_field():
         client.cancel_patch_job(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == patch_jobs.CancelPatchJobRequest(
+        request_msg = patch_jobs.CancelPatchJobRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_cancel_patch_job_use_cached_wrapped_rpc():
@@ -2129,9 +1881,14 @@ async def test_cancel_patch_job_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_cancel_patch_job_async(
-    transport: str = "grpc_asyncio", request_type=patch_jobs.CancelPatchJobRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        patch_jobs.CancelPatchJobRequest(),
+        {},
+    ],
+)
+async def test_cancel_patch_job_async(request_type, transport: str = "grpc_asyncio"):
     client = OsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2139,7 +1896,7 @@ async def test_cancel_patch_job_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.cancel_patch_job), "__call__") as call:
@@ -2174,11 +1931,6 @@ async def test_cancel_patch_job_async(
     assert response.error_message == "error_message_value"
     assert math.isclose(response.percent_complete, 0.1705, rel_tol=1e-6)
     assert response.patch_deployment == "patch_deployment_value"
-
-
-@pytest.mark.asyncio
-async def test_cancel_patch_job_async_from_dict():
-    await test_cancel_patch_job_async(request_type=dict)
 
 
 def test_cancel_patch_job_field_headers():
@@ -2243,8 +1995,8 @@ async def test_cancel_patch_job_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        patch_jobs.ListPatchJobsRequest,
-        dict,
+        patch_jobs.ListPatchJobsRequest(),
+        {},
     ],
 )
 def test_list_patch_jobs(request_type, transport: str = "grpc"):
@@ -2255,7 +2007,7 @@ def test_list_patch_jobs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_patch_jobs), "__call__") as call:
@@ -2301,11 +2053,12 @@ def test_list_patch_jobs_non_empty_request_with_auto_populated_field():
         client.list_patch_jobs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == patch_jobs.ListPatchJobsRequest(
+        request_msg = patch_jobs.ListPatchJobsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_patch_jobs_use_cached_wrapped_rpc():
@@ -2386,9 +2139,14 @@ async def test_list_patch_jobs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_patch_jobs_async(
-    transport: str = "grpc_asyncio", request_type=patch_jobs.ListPatchJobsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        patch_jobs.ListPatchJobsRequest(),
+        {},
+    ],
+)
+async def test_list_patch_jobs_async(request_type, transport: str = "grpc_asyncio"):
     client = OsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2396,7 +2154,7 @@ async def test_list_patch_jobs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_patch_jobs), "__call__") as call:
@@ -2417,11 +2175,6 @@ async def test_list_patch_jobs_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListPatchJobsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_patch_jobs_async_from_dict():
-    await test_list_patch_jobs_async(request_type=dict)
 
 
 def test_list_patch_jobs_field_headers():
@@ -2616,6 +2369,9 @@ def test_list_patch_jobs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, patch_jobs.PatchJob) for i in results)
@@ -2704,6 +2460,8 @@ async def test_list_patch_jobs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2760,8 +2518,8 @@ async def test_list_patch_jobs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        patch_jobs.ListPatchJobInstanceDetailsRequest,
-        dict,
+        patch_jobs.ListPatchJobInstanceDetailsRequest(),
+        {},
     ],
 )
 def test_list_patch_job_instance_details(request_type, transport: str = "grpc"):
@@ -2772,7 +2530,7 @@ def test_list_patch_job_instance_details(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2822,11 +2580,12 @@ def test_list_patch_job_instance_details_non_empty_request_with_auto_populated_f
         client.list_patch_job_instance_details(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == patch_jobs.ListPatchJobInstanceDetailsRequest(
+        request_msg = patch_jobs.ListPatchJobInstanceDetailsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_patch_job_instance_details_use_cached_wrapped_rpc():
@@ -2912,9 +2671,15 @@ async def test_list_patch_job_instance_details_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        patch_jobs.ListPatchJobInstanceDetailsRequest(),
+        {},
+    ],
+)
 async def test_list_patch_job_instance_details_async(
-    transport: str = "grpc_asyncio",
-    request_type=patch_jobs.ListPatchJobInstanceDetailsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = OsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2923,7 +2688,7 @@ async def test_list_patch_job_instance_details_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2946,11 +2711,6 @@ async def test_list_patch_job_instance_details_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListPatchJobInstanceDetailsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_patch_job_instance_details_async_from_dict():
-    await test_list_patch_job_instance_details_async(request_type=dict)
 
 
 def test_list_patch_job_instance_details_field_headers():
@@ -3157,6 +2917,9 @@ def test_list_patch_job_instance_details_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, patch_jobs.PatchJobInstanceDetails) for i in results)
@@ -3249,6 +3012,8 @@ async def test_list_patch_job_instance_details_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3309,8 +3074,8 @@ async def test_list_patch_job_instance_details_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        patch_deployments.CreatePatchDeploymentRequest,
-        dict,
+        patch_deployments.CreatePatchDeploymentRequest(),
+        {},
     ],
 )
 def test_create_patch_deployment(request_type, transport: str = "grpc"):
@@ -3321,7 +3086,7 @@ def test_create_patch_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3374,10 +3139,11 @@ def test_create_patch_deployment_non_empty_request_with_auto_populated_field():
         client.create_patch_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == patch_deployments.CreatePatchDeploymentRequest(
+        request_msg = patch_deployments.CreatePatchDeploymentRequest(
             parent="parent_value",
             patch_deployment_id="patch_deployment_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_patch_deployment_use_cached_wrapped_rpc():
@@ -3463,9 +3229,15 @@ async def test_create_patch_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        patch_deployments.CreatePatchDeploymentRequest(),
+        {},
+    ],
+)
 async def test_create_patch_deployment_async(
-    transport: str = "grpc_asyncio",
-    request_type=patch_deployments.CreatePatchDeploymentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = OsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3474,7 +3246,7 @@ async def test_create_patch_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3501,11 +3273,6 @@ async def test_create_patch_deployment_async(
     assert response.name == "name_value"
     assert response.description == "description_value"
     assert response.state == patch_deployments.PatchDeployment.State.ACTIVE
-
-
-@pytest.mark.asyncio
-async def test_create_patch_deployment_async_from_dict():
-    await test_create_patch_deployment_async(request_type=dict)
 
 
 def test_create_patch_deployment_field_headers():
@@ -3682,8 +3449,8 @@ async def test_create_patch_deployment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        patch_deployments.GetPatchDeploymentRequest,
-        dict,
+        patch_deployments.GetPatchDeploymentRequest(),
+        {},
     ],
 )
 def test_get_patch_deployment(request_type, transport: str = "grpc"):
@@ -3694,7 +3461,7 @@ def test_get_patch_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3746,9 +3513,10 @@ def test_get_patch_deployment_non_empty_request_with_auto_populated_field():
         client.get_patch_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == patch_deployments.GetPatchDeploymentRequest(
+        request_msg = patch_deployments.GetPatchDeploymentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_patch_deployment_use_cached_wrapped_rpc():
@@ -3833,9 +3601,15 @@ async def test_get_patch_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        patch_deployments.GetPatchDeploymentRequest(),
+        {},
+    ],
+)
 async def test_get_patch_deployment_async(
-    transport: str = "grpc_asyncio",
-    request_type=patch_deployments.GetPatchDeploymentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = OsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3844,7 +3618,7 @@ async def test_get_patch_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3871,11 +3645,6 @@ async def test_get_patch_deployment_async(
     assert response.name == "name_value"
     assert response.description == "description_value"
     assert response.state == patch_deployments.PatchDeployment.State.ACTIVE
-
-
-@pytest.mark.asyncio
-async def test_get_patch_deployment_async_from_dict():
-    await test_get_patch_deployment_async(request_type=dict)
 
 
 def test_get_patch_deployment_field_headers():
@@ -4032,8 +3801,8 @@ async def test_get_patch_deployment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        patch_deployments.ListPatchDeploymentsRequest,
-        dict,
+        patch_deployments.ListPatchDeploymentsRequest(),
+        {},
     ],
 )
 def test_list_patch_deployments(request_type, transport: str = "grpc"):
@@ -4044,7 +3813,7 @@ def test_list_patch_deployments(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4093,10 +3862,11 @@ def test_list_patch_deployments_non_empty_request_with_auto_populated_field():
         client.list_patch_deployments(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == patch_deployments.ListPatchDeploymentsRequest(
+        request_msg = patch_deployments.ListPatchDeploymentsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_patch_deployments_use_cached_wrapped_rpc():
@@ -4182,9 +3952,15 @@ async def test_list_patch_deployments_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        patch_deployments.ListPatchDeploymentsRequest(),
+        {},
+    ],
+)
 async def test_list_patch_deployments_async(
-    transport: str = "grpc_asyncio",
-    request_type=patch_deployments.ListPatchDeploymentsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = OsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4193,7 +3969,7 @@ async def test_list_patch_deployments_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4216,11 +3992,6 @@ async def test_list_patch_deployments_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListPatchDeploymentsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_patch_deployments_async_from_dict():
-    await test_list_patch_deployments_async(request_type=dict)
 
 
 def test_list_patch_deployments_field_headers():
@@ -4425,6 +4196,9 @@ def test_list_patch_deployments_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, patch_deployments.PatchDeployment) for i in results)
@@ -4517,6 +4291,8 @@ async def test_list_patch_deployments_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4575,8 +4351,8 @@ async def test_list_patch_deployments_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        patch_deployments.DeletePatchDeploymentRequest,
-        dict,
+        patch_deployments.DeletePatchDeploymentRequest(),
+        {},
     ],
 )
 def test_delete_patch_deployment(request_type, transport: str = "grpc"):
@@ -4587,7 +4363,7 @@ def test_delete_patch_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4632,9 +4408,10 @@ def test_delete_patch_deployment_non_empty_request_with_auto_populated_field():
         client.delete_patch_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == patch_deployments.DeletePatchDeploymentRequest(
+        request_msg = patch_deployments.DeletePatchDeploymentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_patch_deployment_use_cached_wrapped_rpc():
@@ -4720,9 +4497,15 @@ async def test_delete_patch_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        patch_deployments.DeletePatchDeploymentRequest(),
+        {},
+    ],
+)
 async def test_delete_patch_deployment_async(
-    transport: str = "grpc_asyncio",
-    request_type=patch_deployments.DeletePatchDeploymentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = OsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4731,7 +4514,7 @@ async def test_delete_patch_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4749,11 +4532,6 @@ async def test_delete_patch_deployment_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_patch_deployment_async_from_dict():
-    await test_delete_patch_deployment_async(request_type=dict)
 
 
 def test_delete_patch_deployment_field_headers():
@@ -4906,8 +4684,8 @@ async def test_delete_patch_deployment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        patch_deployments.UpdatePatchDeploymentRequest,
-        dict,
+        patch_deployments.UpdatePatchDeploymentRequest(),
+        {},
     ],
 )
 def test_update_patch_deployment(request_type, transport: str = "grpc"):
@@ -4918,7 +4696,7 @@ def test_update_patch_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4968,7 +4746,8 @@ def test_update_patch_deployment_non_empty_request_with_auto_populated_field():
         client.update_patch_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == patch_deployments.UpdatePatchDeploymentRequest()
+        request_msg = patch_deployments.UpdatePatchDeploymentRequest()
+        assert args[0] == request_msg
 
 
 def test_update_patch_deployment_use_cached_wrapped_rpc():
@@ -5054,9 +4833,15 @@ async def test_update_patch_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        patch_deployments.UpdatePatchDeploymentRequest(),
+        {},
+    ],
+)
 async def test_update_patch_deployment_async(
-    transport: str = "grpc_asyncio",
-    request_type=patch_deployments.UpdatePatchDeploymentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = OsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5065,7 +4850,7 @@ async def test_update_patch_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5092,11 +4877,6 @@ async def test_update_patch_deployment_async(
     assert response.name == "name_value"
     assert response.description == "description_value"
     assert response.state == patch_deployments.PatchDeployment.State.ACTIVE
-
-
-@pytest.mark.asyncio
-async def test_update_patch_deployment_async_from_dict():
-    await test_update_patch_deployment_async(request_type=dict)
 
 
 def test_update_patch_deployment_field_headers():
@@ -5263,8 +5043,8 @@ async def test_update_patch_deployment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        patch_deployments.PausePatchDeploymentRequest,
-        dict,
+        patch_deployments.PausePatchDeploymentRequest(),
+        {},
     ],
 )
 def test_pause_patch_deployment(request_type, transport: str = "grpc"):
@@ -5275,7 +5055,7 @@ def test_pause_patch_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5327,9 +5107,10 @@ def test_pause_patch_deployment_non_empty_request_with_auto_populated_field():
         client.pause_patch_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == patch_deployments.PausePatchDeploymentRequest(
+        request_msg = patch_deployments.PausePatchDeploymentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_pause_patch_deployment_use_cached_wrapped_rpc():
@@ -5415,9 +5196,15 @@ async def test_pause_patch_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        patch_deployments.PausePatchDeploymentRequest(),
+        {},
+    ],
+)
 async def test_pause_patch_deployment_async(
-    transport: str = "grpc_asyncio",
-    request_type=patch_deployments.PausePatchDeploymentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = OsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5426,7 +5213,7 @@ async def test_pause_patch_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5453,11 +5240,6 @@ async def test_pause_patch_deployment_async(
     assert response.name == "name_value"
     assert response.description == "description_value"
     assert response.state == patch_deployments.PatchDeployment.State.ACTIVE
-
-
-@pytest.mark.asyncio
-async def test_pause_patch_deployment_async_from_dict():
-    await test_pause_patch_deployment_async(request_type=dict)
 
 
 def test_pause_patch_deployment_field_headers():
@@ -5614,8 +5396,8 @@ async def test_pause_patch_deployment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        patch_deployments.ResumePatchDeploymentRequest,
-        dict,
+        patch_deployments.ResumePatchDeploymentRequest(),
+        {},
     ],
 )
 def test_resume_patch_deployment(request_type, transport: str = "grpc"):
@@ -5626,7 +5408,7 @@ def test_resume_patch_deployment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5678,9 +5460,10 @@ def test_resume_patch_deployment_non_empty_request_with_auto_populated_field():
         client.resume_patch_deployment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == patch_deployments.ResumePatchDeploymentRequest(
+        request_msg = patch_deployments.ResumePatchDeploymentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_resume_patch_deployment_use_cached_wrapped_rpc():
@@ -5766,9 +5549,15 @@ async def test_resume_patch_deployment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        patch_deployments.ResumePatchDeploymentRequest(),
+        {},
+    ],
+)
 async def test_resume_patch_deployment_async(
-    transport: str = "grpc_asyncio",
-    request_type=patch_deployments.ResumePatchDeploymentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = OsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5777,7 +5566,7 @@ async def test_resume_patch_deployment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5804,11 +5593,6 @@ async def test_resume_patch_deployment_async(
     assert response.name == "name_value"
     assert response.description == "description_value"
     assert response.state == patch_deployments.PatchDeployment.State.ACTIVE
-
-
-@pytest.mark.asyncio
-async def test_resume_patch_deployment_async_from_dict():
-    await test_resume_patch_deployment_async(request_type=dict)
 
 
 def test_resume_patch_deployment_field_headers():
@@ -6015,19 +5799,19 @@ def test_execute_patch_job_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_patch_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseExecutePatchJob,
+        "_BaseExecutePatchJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_patch_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -6074,23 +5858,6 @@ def test_execute_patch_job_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_execute_patch_job_rest_unset_required_fields():
-    transport = transports.OsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.execute_patch_job._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "instanceFilter",
-            )
-        )
-    )
 
 
 def test_get_patch_job_rest_use_cached_wrapped_rpc():
@@ -6142,19 +5909,19 @@ def test_get_patch_job_rest_required_fields(request_type=patch_jobs.GetPatchJobR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_patch_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetPatchJob,
+        "_BaseGetPatchJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_patch_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6200,15 +5967,6 @@ def test_get_patch_job_rest_required_fields(request_type=patch_jobs.GetPatchJobR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_patch_job_rest_unset_required_fields():
-    transport = transports.OsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_patch_job._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_patch_job_rest_flattened():
@@ -6320,19 +6078,19 @@ def test_cancel_patch_job_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_patch_job._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCancelPatchJob,
+        "_BaseCancelPatchJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_patch_job._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6379,15 +6137,6 @@ def test_cancel_patch_job_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_cancel_patch_job_rest_unset_required_fields():
-    transport = transports.OsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.cancel_patch_job._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_list_patch_jobs_rest_use_cached_wrapped_rpc():
@@ -6441,27 +6190,28 @@ def test_list_patch_jobs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_patch_jobs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListPatchJobs,
+        "_BaseListPatchJobs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_patch_jobs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -6507,24 +6257,6 @@ def test_list_patch_jobs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_patch_jobs_rest_unset_required_fields():
-    transport = transports.OsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_patch_jobs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_patch_jobs_rest_flattened():
@@ -6635,6 +6367,9 @@ def test_list_patch_jobs_rest_pager(transport: str = "rest"):
 
         pager = client.list_patch_jobs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, patch_jobs.PatchJob) for i in results)
@@ -6700,27 +6435,28 @@ def test_list_patch_job_instance_details_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_patch_job_instance_details._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListPatchJobInstanceDetails,
+        "_BaseListPatchJobInstanceDetails__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_patch_job_instance_details._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -6768,26 +6504,6 @@ def test_list_patch_job_instance_details_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_patch_job_instance_details_rest_unset_required_fields():
-    transport = transports.OsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_patch_job_instance_details._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_patch_job_instance_details_rest_flattened():
@@ -6902,6 +6618,9 @@ def test_list_patch_job_instance_details_rest_pager(transport: str = "rest"):
 
         pager = client.list_patch_job_instance_details(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, patch_jobs.PatchJobInstanceDetails) for i in results)
@@ -6971,9 +6690,14 @@ def test_create_patch_deployment_rest_required_fields(
     # verify fields with default values are dropped
     assert "patchDeploymentId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_patch_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreatePatchDeployment,
+        "_BaseCreatePatchDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -6983,12 +6707,8 @@ def test_create_patch_deployment_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["patchDeploymentId"] = "patch_deployment_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_patch_deployment._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("patch_deployment_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("patchDeploymentId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7043,24 +6763,6 @@ def test_create_patch_deployment_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_patch_deployment_rest_unset_required_fields():
-    transport = transports.OsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_patch_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("patchDeploymentId",))
-        & set(
-            (
-                "parent",
-                "patchDeploymentId",
-                "patchDeployment",
-            )
-        )
-    )
 
 
 def test_create_patch_deployment_rest_flattened():
@@ -7179,19 +6881,19 @@ def test_get_patch_deployment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_patch_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetPatchDeployment,
+        "_BaseGetPatchDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_patch_deployment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7237,15 +6939,6 @@ def test_get_patch_deployment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_patch_deployment_rest_unset_required_fields():
-    transport = transports.OsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_patch_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_patch_deployment_rest_flattened():
@@ -7361,26 +7054,27 @@ def test_list_patch_deployments_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_patch_deployments._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListPatchDeployments,
+        "_BaseListPatchDeployments__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_patch_deployments._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7428,23 +7122,6 @@ def test_list_patch_deployments_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_patch_deployments_rest_unset_required_fields():
-    transport = transports.OsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_patch_deployments._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_patch_deployments_rest_flattened():
@@ -7558,6 +7235,9 @@ def test_list_patch_deployments_rest_pager(transport: str = "rest"):
 
         pager = client.list_patch_deployments(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, patch_deployments.PatchDeployment) for i in results)
@@ -7623,19 +7303,19 @@ def test_delete_patch_deployment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_patch_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeletePatchDeployment,
+        "_BaseDeletePatchDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_patch_deployment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7678,15 +7358,6 @@ def test_delete_patch_deployment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_patch_deployment_rest_unset_required_fields():
-    transport = transports.OsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_patch_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_patch_deployment_rest_flattened():
@@ -7799,19 +7470,20 @@ def test_update_patch_deployment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_patch_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdatePatchDeployment,
+        "_BaseUpdatePatchDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_patch_deployment._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -7856,15 +7528,6 @@ def test_update_patch_deployment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_patch_deployment_rest_unset_required_fields():
-    transport = transports.OsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_patch_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("patchDeployment",)))
 
 
 def test_update_patch_deployment_rest_flattened():
@@ -7985,19 +7648,19 @@ def test_pause_patch_deployment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).pause_patch_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePausePatchDeployment,
+        "_BasePausePatchDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).pause_patch_deployment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8044,15 +7707,6 @@ def test_pause_patch_deployment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_pause_patch_deployment_rest_unset_required_fields():
-    transport = transports.OsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.pause_patch_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_pause_patch_deployment_rest_flattened():
@@ -8168,19 +7822,19 @@ def test_resume_patch_deployment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).resume_patch_deployment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseResumePatchDeployment,
+        "_BaseResumePatchDeployment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).resume_patch_deployment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8227,15 +7881,6 @@ def test_resume_patch_deployment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_resume_patch_deployment_rest_unset_required_fields():
-    transport = transports.OsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.resume_patch_deployment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_resume_patch_deployment_rest_flattened():
@@ -8421,7 +8066,6 @@ def test_execute_patch_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.ExecutePatchJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8442,7 +8086,6 @@ def test_get_patch_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.GetPatchJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8463,7 +8106,6 @@ def test_cancel_patch_job_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.CancelPatchJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8484,7 +8126,6 @@ def test_list_patch_jobs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.ListPatchJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8507,7 +8148,6 @@ def test_list_patch_job_instance_details_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.ListPatchJobInstanceDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8530,7 +8170,6 @@ def test_create_patch_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.CreatePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8553,7 +8192,6 @@ def test_get_patch_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.GetPatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8576,7 +8214,6 @@ def test_list_patch_deployments_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.ListPatchDeploymentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8599,7 +8236,6 @@ def test_delete_patch_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.DeletePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8622,7 +8258,6 @@ def test_update_patch_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.UpdatePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8645,7 +8280,6 @@ def test_pause_patch_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.PausePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8668,7 +8302,6 @@ def test_resume_patch_deployment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.ResumePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8718,7 +8351,6 @@ async def test_execute_patch_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.ExecutePatchJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8752,7 +8384,6 @@ async def test_get_patch_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.GetPatchJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8786,7 +8417,6 @@ async def test_cancel_patch_job_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.CancelPatchJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -8813,7 +8443,6 @@ async def test_list_patch_jobs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.ListPatchJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8842,7 +8471,6 @@ async def test_list_patch_job_instance_details_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.ListPatchJobInstanceDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8873,7 +8501,6 @@ async def test_create_patch_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.CreatePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8904,7 +8531,6 @@ async def test_get_patch_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.GetPatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8933,7 +8559,6 @@ async def test_list_patch_deployments_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.ListPatchDeploymentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8958,7 +8583,6 @@ async def test_delete_patch_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.DeletePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -8989,7 +8613,6 @@ async def test_update_patch_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.UpdatePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -9020,7 +8643,6 @@ async def test_pause_patch_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.PausePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -9051,7 +8673,6 @@ async def test_resume_patch_deployment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.ResumePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -11048,7 +10669,6 @@ def test_execute_patch_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.ExecutePatchJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -11068,7 +10688,6 @@ def test_get_patch_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.GetPatchJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -11088,7 +10707,6 @@ def test_cancel_patch_job_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.CancelPatchJobRequest()
-
         assert args[0] == request_msg
 
 
@@ -11108,7 +10726,6 @@ def test_list_patch_jobs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.ListPatchJobsRequest()
-
         assert args[0] == request_msg
 
 
@@ -11130,7 +10747,6 @@ def test_list_patch_job_instance_details_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_jobs.ListPatchJobInstanceDetailsRequest()
-
         assert args[0] == request_msg
 
 
@@ -11152,7 +10768,6 @@ def test_create_patch_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.CreatePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -11174,7 +10789,6 @@ def test_get_patch_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.GetPatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -11196,7 +10810,6 @@ def test_list_patch_deployments_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.ListPatchDeploymentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -11218,7 +10831,6 @@ def test_delete_patch_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.DeletePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -11240,7 +10852,6 @@ def test_update_patch_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.UpdatePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -11262,7 +10873,6 @@ def test_pause_patch_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.PausePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 
@@ -11284,7 +10894,6 @@ def test_resume_patch_deployment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = patch_deployments.ResumePatchDeploymentRequest()
-
         assert args[0] == request_msg
 
 

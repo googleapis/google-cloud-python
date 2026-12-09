@@ -13,15 +13,57 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import sys
-
 import google.api_core as api_core
 
 from google.cloud.chronicle_v1 import gapic_version as package_version
 
 __version__ = package_version.__version__
 
-from importlib import metadata
+# PEP 0810: Explicit Lazy Imports
+# Python 3.15+ natively intercepts and defers these imports.
+# Developers can disable this behavior and force eager imports.
+# For more information, see:
+# https://docs.python.org/3.15/library/sys.html#sys.set_lazy_imports_filter
+# Older Python versions safely ignore this variable.
+__lazy_modules__ = {
+    "google.cloud.chronicle_v1.services.big_query_export_service",
+    "google.cloud.chronicle_v1.services.dashboard_chart_service",
+    "google.cloud.chronicle_v1.services.dashboard_query_service",
+    "google.cloud.chronicle_v1.services.data_access_control_service",
+    "google.cloud.chronicle_v1.services.data_table_service",
+    "google.cloud.chronicle_v1.services.entity_service",
+    "google.cloud.chronicle_v1.services.featured_content_native_dashboard_service",
+    "google.cloud.chronicle_v1.services.featured_content_rule_service",
+    "google.cloud.chronicle_v1.services.feeds_service",
+    "google.cloud.chronicle_v1.services.findings_refinement_service",
+    "google.cloud.chronicle_v1.services.instance_service",
+    "google.cloud.chronicle_v1.services.native_dashboard_service",
+    "google.cloud.chronicle_v1.services.reference_list_service",
+    "google.cloud.chronicle_v1.services.rule_execution_error_service",
+    "google.cloud.chronicle_v1.services.rule_service",
+    "google.cloud.chronicle_v1.services.search_service",
+    "google.cloud.chronicle_v1.types.big_query_export",
+    "google.cloud.chronicle_v1.types.curated_rule",
+    "google.cloud.chronicle_v1.types.dashboard_chart",
+    "google.cloud.chronicle_v1.types.dashboard_query",
+    "google.cloud.chronicle_v1.types.data_access_control",
+    "google.cloud.chronicle_v1.types.data_table",
+    "google.cloud.chronicle_v1.types.entity",
+    "google.cloud.chronicle_v1.types.event",
+    "google.cloud.chronicle_v1.types.featured_content_metadata",
+    "google.cloud.chronicle_v1.types.featured_content_native_dashboard",
+    "google.cloud.chronicle_v1.types.featured_content_rule",
+    "google.cloud.chronicle_v1.types.feed",
+    "google.cloud.chronicle_v1.types.findings_refinement",
+    "google.cloud.chronicle_v1.types.instance",
+    "google.cloud.chronicle_v1.types.native_dashboard",
+    "google.cloud.chronicle_v1.types.reference_list",
+    "google.cloud.chronicle_v1.types.rule",
+    "google.cloud.chronicle_v1.types.rule_execution_error",
+    "google.cloud.chronicle_v1.types.search",
+    "google.cloud.chronicle_v1.types.simulated_data",
+}
+
 
 from .services.big_query_export_service import (
     BigQueryExportServiceAsyncClient,
@@ -48,6 +90,15 @@ from .services.featured_content_native_dashboard_service import (
     FeaturedContentNativeDashboardServiceAsyncClient,
     FeaturedContentNativeDashboardServiceClient,
 )
+from .services.featured_content_rule_service import (
+    FeaturedContentRuleServiceAsyncClient,
+    FeaturedContentRuleServiceClient,
+)
+from .services.feeds_service import FeedsServiceAsyncClient, FeedsServiceClient
+from .services.findings_refinement_service import (
+    FindingsRefinementServiceAsyncClient,
+    FindingsRefinementServiceClient,
+)
 from .services.instance_service import InstanceServiceAsyncClient, InstanceServiceClient
 from .services.native_dashboard_service import (
     NativeDashboardServiceAsyncClient,
@@ -57,7 +108,12 @@ from .services.reference_list_service import (
     ReferenceListServiceAsyncClient,
     ReferenceListServiceClient,
 )
+from .services.rule_execution_error_service import (
+    RuleExecutionErrorServiceAsyncClient,
+    RuleExecutionErrorServiceClient,
+)
 from .services.rule_service import RuleServiceAsyncClient, RuleServiceClient
+from .services.search_service import SearchServiceAsyncClient, SearchServiceClient
 from .types.big_query_export import (
     BigQueryExport,
     BigQueryExportPackage,
@@ -66,6 +122,12 @@ from .types.big_query_export import (
     LatestExportJobState,
     ProvisionBigQueryExportRequest,
     UpdateBigQueryExportRequest,
+)
+from .types.curated_rule import (
+    CuratedRule,
+    CuratedRulePrecision,
+    MitreTactic,
+    MitreTechnique,
 )
 from .types.dashboard_chart import (
     AxisType,
@@ -157,6 +219,7 @@ from .types.data_table import (
 from .types.entity import (
     CreateWatchlistRequest,
     DeleteWatchlistRequest,
+    Entity,
     GetWatchlistRequest,
     ListWatchlistsRequest,
     ListWatchlistsResponse,
@@ -164,6 +227,7 @@ from .types.entity import (
     Watchlist,
     WatchlistUserPreferences,
 )
+from .types.event import Event
 from .types.featured_content_metadata import FeaturedContentMetadata
 from .types.featured_content_native_dashboard import (
     FeaturedContentNativeDashboard,
@@ -172,6 +236,188 @@ from .types.featured_content_native_dashboard import (
     InstallFeaturedContentNativeDashboardResponse,
     ListFeaturedContentNativeDashboardsRequest,
     ListFeaturedContentNativeDashboardsResponse,
+)
+from .types.featured_content_rule import (
+    FeaturedContentRule,
+    ListFeaturedContentRulesRequest,
+    ListFeaturedContentRulesResponse,
+    RuleEntitlement,
+    RuleSet,
+)
+from .types.feed import (
+    AdditionalS3AccessKeySecretAuth,
+    AmazonKinesisFirehoseSettings,
+    AmazonS3Settings,
+    AmazonS3V2Settings,
+    AmazonSQSSettings,
+    AmazonSQSV2Settings,
+    AnomaliIocSettings,
+    AWSEC2HostsSettings,
+    AWSEC2InstancesSettings,
+    AWSEC2VpcsSettings,
+    AWSIAMSettings,
+    AzureADAuditSettings,
+    AzureADContextSettings,
+    AzureADSettings,
+    AzureAuth,
+    AzureAuthV2,
+    AzureBlobStoreSettings,
+    AzureBlobStoreV2Settings,
+    AzureEventHubSettings,
+    AzureMDMIntuneSettings,
+    AzureV2WorkloadIdentityFederation,
+    Claims,
+    CloudPassageSettings,
+    CortexXDRSettings,
+    CreateFeedRequest,
+    CrowdStrikeAlertsSettings,
+    CrowdStrikeDetectsSettings,
+    CustomAPICheckpointConfig,
+    CustomAPIDependentRequestsConfig,
+    CustomAPIHeaderAuth,
+    CustomAPIHeaderKeyValue,
+    CustomAPINoAuth,
+    CustomAPIPagination,
+    CustomAPIQueryAuth,
+    CustomAPIQueryKeyValue,
+    CustomAPIRequestConfig,
+    CustomAPIResponseConfig,
+    CustomAPISettings,
+    CustomAPITransferNode,
+    DeleteFeedRequest,
+    DisableFeedRequest,
+    DummyLogTypeSettings,
+    DuoAuthSettings,
+    DuoUserContextSettings,
+    EnableFeedRequest,
+    Feed,
+    FeedDetails,
+    FeedFailureDetails,
+    FeedPack,
+    FeedServiceAccount,
+    FeedSourceTypeSchema,
+    FetchServiceAccountForCustomerRequest,
+    FoxITStixSettings,
+    GenerateSecretRequest,
+    GenerateSecretResponse,
+    GetFeedPackRequest,
+    GetFeedRequest,
+    GoogleCloudIdentityDevicesSettings,
+    GoogleCloudIdentityDeviceUsersSettings,
+    GoogleCloudStorageEventDrivenSettings,
+    GoogleCloudStorageSettings,
+    GoogleCloudStorageV2Settings,
+    HeaderKeyValue,
+    HttpHeaderAuth,
+    HttpSettings,
+    HttpsPushAmazonKinesisFirehoseSettings,
+    HttpsPushGoogleCloudPubSubSettings,
+    HttpsPushWebhookSettings,
+    ImpervaWAFSettings,
+    ImportPushLogsRequest,
+    ListFeedPacksRequest,
+    ListFeedPacksResponse,
+    ListFeedSourceTypeSchemasRequest,
+    ListFeedSourceTypeSchemasResponse,
+    ListFeedsRequest,
+    ListFeedsResponse,
+    ListLogTypeSchemasRequest,
+    ListLogTypeSchemasResponse,
+    LogTypeSchema,
+    MandiantIoCSettings,
+    MicrosoftGraphAlertSettings,
+    MicrosoftOAuthClientCredentials,
+    MicrosoftSecurityCenterAlertSettings,
+    MimecastMailSettings,
+    MimecastMailV2Settings,
+    MimecastV2OAuthClientCredentials,
+    MssoAuthentication,
+    NetskopeAlertSettings,
+    NetskopeAlertV2Settings,
+    OAuthClientCredentials,
+    OAuthJWTCredentials,
+    OAuthPasswordGrantCredentials,
+    OAuthRefreshToken,
+    Office365Settings,
+    OktaSettings,
+    OktaUserContextSettings,
+    PackLogType,
+    PanIocSettings,
+    PanPrismaAuth,
+    PanPrismaCloudSettings,
+    ProofpointMailSettings,
+    ProofpointOnDemandSettings,
+    PubsubSettings,
+    QualysScanSettings,
+    QualysVMSettings,
+    Rapid7InsightSettings,
+    RecordedFutureIocSettings,
+    RHIsacIocSettings,
+    RSCredentials,
+    S3Auth,
+    S3AuthV2,
+    S3Region,
+    S3V2AccessKeySecretAuth,
+    S3V2AwsIamRoleAuth,
+    SalesforceSettings,
+    SemanticType,
+    SentineloneAlertSettings,
+    ServiceNowCMDBSettings,
+    SftpAuth,
+    SftpSettings,
+    SourceDeletionOption,
+    SourceDeletionOptionV2,
+    SQSAccessKeySecretAuth,
+    SQSAuth,
+    SQSAuthV2,
+    SQSV2AccessKeySecretAuth,
+    SQSV2AwsIamRoleAuth,
+    SSLClientKeypair,
+    SymantecEventExportSettings,
+    ThinkstCanarySettings,
+    ThreatConnectIoCSettings,
+    ThreatConnectIoCV3Settings,
+    TrellixHxAlertsSettings,
+    TrellixHxBulkAcqsSettings,
+    TrellixHxHostsSettings,
+    TrellixIAMAuthentication,
+    TrellixLocalAuthentication,
+    TrellixStarXAuthentication,
+    UpdateFeedRequest,
+    URISourceType,
+    UsernameSecretAuth,
+    WebhookSettings,
+    WorkdayAuth,
+    WorkdaySettings,
+    WorkspaceActivitySettings,
+    WorkspaceAlertsSettings,
+    WorkspaceChromeOSSettings,
+    WorkspaceGroupsSettings,
+    WorkspaceMobileSettings,
+    WorkspacePrivilegesSettings,
+    WorkspaceUsersSettings,
+)
+from .types.findings_refinement import (
+    ComputeAllFindingsRefinementActivitiesRequest,
+    ComputeAllFindingsRefinementActivitiesResponse,
+    ComputeFindingsRefinementActivityRequest,
+    ComputeFindingsRefinementActivityResponse,
+    CreateFindingsRefinementRequest,
+    DetectionExclusionActivity,
+    DetectionExclusionApplication,
+    FindingsRefinement,
+    FindingsRefinementActivity,
+    FindingsRefinementDeployment,
+    FindingsRefinementType,
+    GetFindingsRefinementDeploymentRequest,
+    GetFindingsRefinementRequest,
+    ListAllFindingsRefinementDeploymentsRequest,
+    ListAllFindingsRefinementDeploymentsResponse,
+    ListFindingsRefinementsRequest,
+    ListFindingsRefinementsResponse,
+    OutcomeFilter,
+    UpdateFindingsRefinementDeploymentRequest,
+    UpdateFindingsRefinementRequest,
 )
 from .types.instance import GetInstanceRequest, Instance
 from .types.native_dashboard import (
@@ -211,11 +457,14 @@ from .types.reference_list import (
     ListReferenceListsResponse,
     ReferenceList,
     ReferenceListEntry,
+    ReferenceListError,
     ReferenceListScope,
     ReferenceListSyntaxType,
     ReferenceListView,
     ScopeInfo,
     UpdateReferenceListRequest,
+    VerifyReferenceListRequest,
+    VerifyReferenceListResponse,
 )
 from .types.rule import (
     CompilationDiagnostic,
@@ -245,90 +494,39 @@ from .types.rule import (
     Severity,
     UpdateRuleDeploymentRequest,
     UpdateRuleRequest,
+    VerifyRuleTextRequest,
+    VerifyRuleTextResponse,
 )
-
-if hasattr(api_core, "check_python_version") and hasattr(
-    api_core, "check_dependency_versions"
-):  # pragma: NO COVER
-    api_core.check_python_version("google.cloud.chronicle_v1")  # type: ignore
-    api_core.check_dependency_versions("google.cloud.chronicle_v1")  # type: ignore
-else:  # pragma: NO COVER
-    # An older version of api_core is installed which does not define the
-    # functions above. We do equivalent checks manually.
-    try:
-        import warnings
-
-        _py_version_str = sys.version.split()[0]
-        _package_label = "google.cloud.chronicle_v1"
-        if sys.version_info < (3, 10):
-            warnings.warn(
-                "You are using a non-supported Python version "
-                + f"({_py_version_str}).  Google will not post any further "
-                + f"updates to {_package_label} supporting this Python version. "
-                + "Please upgrade to the latest Python version, or at "
-                + f"least to Python 3.10, and then update {_package_label}.",
-                FutureWarning,
-            )
-
-        def parse_version_to_tuple(version_string: str):
-            """Safely converts a semantic version string to a comparable tuple of integers.
-            Example: "4.25.8" -> (4, 25, 8)
-            Ignores non-numeric parts and handles common version formats.
-            Args:
-                version_string: Version string in the format "x.y.z" or "x.y.z<suffix>"
-            Returns:
-                Tuple of integers for the parsed version string.
-            """
-            parts = []
-            for part in version_string.split("."):
-                try:
-                    parts.append(int(part))
-                except ValueError:
-                    # If it's a non-numeric part (e.g., '1.0.0b1' -> 'b1'), stop here.
-                    # This is a simplification compared to 'packaging.parse_version', but sufficient
-                    # for comparing strictly numeric semantic versions.
-                    break
-            return tuple(parts)
-
-        def _get_version(dependency_name):
-            try:
-                version_string: str = metadata.version(dependency_name)
-                parsed_version = parse_version_to_tuple(version_string)
-                return (parsed_version, version_string)
-            except Exception:
-                # Catch exceptions from metadata.version() (e.g., PackageNotFoundError)
-                # or errors during parse_version_to_tuple
-                return (None, "--")
-
-        _dependency_package = "google.protobuf"
-        _next_supported_version = "4.25.8"
-        _next_supported_version_tuple = (4, 25, 8)
-        _recommendation = " (we recommend 6.x)"
-        (_version_used, _version_used_string) = _get_version(_dependency_package)
-        if _version_used and _version_used < _next_supported_version_tuple:
-            warnings.warn(
-                f"Package {_package_label} depends on "
-                + f"{_dependency_package}, currently installed at version "
-                + f"{_version_used_string}. Future updates to "
-                + f"{_package_label} will require {_dependency_package} at "
-                + f"version {_next_supported_version} or higher{_recommendation}."
-                + " Please ensure "
-                + "that either (a) your Python environment doesn't pin the "
-                + f"version of {_dependency_package}, so that updates to "
-                + f"{_package_label} can require the higher version, or "
-                + "(b) you manually update your Python environment to use at "
-                + f"least version {_next_supported_version} of "
-                + f"{_dependency_package}.",
-                FutureWarning,
-            )
-    except Exception:
-        warnings.warn(
-            "Could not determine the version of Python "
-            + "currently being used. To continue receiving "
-            + "updates for {_package_label}, ensure you are "
-            + "using a supported version of Python; see "
-            + "https://devguide.python.org/versions/"
-        )
+from .types.rule_execution_error import (
+    ListRuleExecutionErrorsRequest,
+    ListRuleExecutionErrorsResponse,
+    RuleExecutionError,
+)
+from .types.search import (
+    ColumnNames,
+    ColumnSchema,
+    ColumnType,
+    DataTableExportMetadata,
+    DataTableRecord,
+    DetectionRecord,
+    EntityContextRecord,
+    EventRecord,
+    JoinRecord,
+    ListSearchedResultsRequest,
+    ListSearchedResultsResponse,
+    QueryDialect,
+    ResultRow,
+    SearchDataTableRowCell,
+    SearchedResult,
+    SearchOperationMetadata,
+    SearchRequest,
+    SearchSession,
+    SearchSessionMetadata,
+    StatsColumnData,
+    StatsRecord,
+    TableMetadata,
+)
+from .types.simulated_data import SimulatedDataVisibility
 
 __all__ = (
     "BigQueryExportServiceAsyncClient",
@@ -338,14 +536,40 @@ __all__ = (
     "DataTableServiceAsyncClient",
     "EntityServiceAsyncClient",
     "FeaturedContentNativeDashboardServiceAsyncClient",
+    "FeaturedContentRuleServiceAsyncClient",
+    "FeedsServiceAsyncClient",
+    "FindingsRefinementServiceAsyncClient",
     "InstanceServiceAsyncClient",
     "NativeDashboardServiceAsyncClient",
     "ReferenceListServiceAsyncClient",
+    "RuleExecutionErrorServiceAsyncClient",
     "RuleServiceAsyncClient",
+    "SearchServiceAsyncClient",
+    "AWSEC2HostsSettings",
+    "AWSEC2InstancesSettings",
+    "AWSEC2VpcsSettings",
+    "AWSIAMSettings",
     "AddChartRequest",
     "AddChartResponse",
+    "AdditionalS3AccessKeySecretAuth",
     "AdvancedFilterConfig",
+    "AmazonKinesisFirehoseSettings",
+    "AmazonS3Settings",
+    "AmazonS3V2Settings",
+    "AmazonSQSSettings",
+    "AmazonSQSV2Settings",
+    "AnomaliIocSettings",
     "AxisType",
+    "AzureADAuditSettings",
+    "AzureADContextSettings",
+    "AzureADSettings",
+    "AzureAuth",
+    "AzureAuthV2",
+    "AzureBlobStoreSettings",
+    "AzureBlobStoreV2Settings",
+    "AzureEventHubSettings",
+    "AzureMDMIntuneSettings",
+    "AzureV2WorkloadIdentityFederation",
     "BatchGetDashboardChartsRequest",
     "BatchGetDashboardChartsResponse",
     "BigQueryExport",
@@ -361,18 +585,46 @@ __all__ = (
     "BulkUpdateDataTableRowsResponse",
     "Button",
     "ButtonStyle",
+    "Claims",
+    "CloudPassageSettings",
     "ColumnMetadata",
+    "ColumnNames",
+    "ColumnSchema",
+    "ColumnType",
     "CompilationDiagnostic",
     "CompilationPosition",
+    "ComputeAllFindingsRefinementActivitiesRequest",
+    "ComputeAllFindingsRefinementActivitiesResponse",
+    "ComputeFindingsRefinementActivityRequest",
+    "ComputeFindingsRefinementActivityResponse",
+    "CortexXDRSettings",
     "CreateDataAccessLabelRequest",
     "CreateDataAccessScopeRequest",
     "CreateDataTableRequest",
     "CreateDataTableRowRequest",
+    "CreateFeedRequest",
+    "CreateFindingsRefinementRequest",
     "CreateNativeDashboardRequest",
     "CreateReferenceListRequest",
     "CreateRetrohuntRequest",
     "CreateRuleRequest",
     "CreateWatchlistRequest",
+    "CrowdStrikeAlertsSettings",
+    "CrowdStrikeDetectsSettings",
+    "CuratedRule",
+    "CuratedRulePrecision",
+    "CustomAPICheckpointConfig",
+    "CustomAPIDependentRequestsConfig",
+    "CustomAPIHeaderAuth",
+    "CustomAPIHeaderKeyValue",
+    "CustomAPINoAuth",
+    "CustomAPIPagination",
+    "CustomAPIQueryAuth",
+    "CustomAPIQueryKeyValue",
+    "CustomAPIRequestConfig",
+    "CustomAPIResponseConfig",
+    "CustomAPISettings",
+    "CustomAPITransferNode",
     "DashboardAccess",
     "DashboardChart",
     "DashboardChartServiceClient",
@@ -390,7 +642,9 @@ __all__ = (
     "DataSourceExportSettings",
     "DataTable",
     "DataTableColumnInfo",
+    "DataTableExportMetadata",
     "DataTableOperationErrors",
+    "DataTableRecord",
     "DataTableRow",
     "DataTableScopeInfo",
     "DataTableServiceClient",
@@ -399,15 +653,28 @@ __all__ = (
     "DeleteDataAccessScopeRequest",
     "DeleteDataTableRequest",
     "DeleteDataTableRowRequest",
+    "DeleteFeedRequest",
     "DeleteNativeDashboardRequest",
     "DeleteRuleRequest",
     "DeleteWatchlistRequest",
+    "DetectionExclusionActivity",
+    "DetectionExclusionApplication",
+    "DetectionRecord",
+    "DisableFeedRequest",
+    "DummyLogTypeSettings",
+    "DuoAuthSettings",
+    "DuoUserContextSettings",
     "DuplicateChartRequest",
     "DuplicateChartResponse",
     "DuplicateNativeDashboardRequest",
     "EditChartRequest",
     "EditChartResponse",
+    "EnableFeedRequest",
+    "Entity",
+    "EntityContextRecord",
     "EntityServiceClient",
+    "Event",
+    "EventRecord",
     "ExecuteDashboardQueryRequest",
     "ExecuteDashboardQueryResponse",
     "ExportNativeDashboardsRequest",
@@ -415,8 +682,26 @@ __all__ = (
     "FeaturedContentMetadata",
     "FeaturedContentNativeDashboard",
     "FeaturedContentNativeDashboardServiceClient",
+    "FeaturedContentRule",
+    "FeaturedContentRuleServiceClient",
+    "Feed",
+    "FeedDetails",
+    "FeedFailureDetails",
+    "FeedPack",
+    "FeedServiceAccount",
+    "FeedSourceTypeSchema",
+    "FeedsServiceClient",
+    "FetchServiceAccountForCustomerRequest",
     "FilterOperator",
     "FilterOperatorAndValues",
+    "FindingsRefinement",
+    "FindingsRefinementActivity",
+    "FindingsRefinementDeployment",
+    "FindingsRefinementServiceClient",
+    "FindingsRefinementType",
+    "FoxITStixSettings",
+    "GenerateSecretRequest",
+    "GenerateSecretResponse",
     "GetBigQueryExportRequest",
     "GetDashboardChartRequest",
     "GetDashboardQueryRequest",
@@ -426,6 +711,10 @@ __all__ = (
     "GetDataTableRequest",
     "GetDataTableRowRequest",
     "GetFeaturedContentNativeDashboardRequest",
+    "GetFeedPackRequest",
+    "GetFeedRequest",
+    "GetFindingsRefinementDeploymentRequest",
+    "GetFindingsRefinementRequest",
     "GetInstanceRequest",
     "GetNativeDashboardRequest",
     "GetReferenceListRequest",
@@ -433,10 +722,23 @@ __all__ = (
     "GetRuleDeploymentRequest",
     "GetRuleRequest",
     "GetWatchlistRequest",
+    "GoogleCloudIdentityDeviceUsersSettings",
+    "GoogleCloudIdentityDevicesSettings",
+    "GoogleCloudStorageEventDrivenSettings",
+    "GoogleCloudStorageSettings",
+    "GoogleCloudStorageV2Settings",
+    "HeaderKeyValue",
+    "HttpHeaderAuth",
+    "HttpSettings",
+    "HttpsPushAmazonKinesisFirehoseSettings",
+    "HttpsPushGoogleCloudPubSubSettings",
+    "HttpsPushWebhookSettings",
+    "ImpervaWAFSettings",
     "ImportExportStatus",
     "ImportNativeDashboardsInlineSource",
     "ImportNativeDashboardsRequest",
     "ImportNativeDashboardsResponse",
+    "ImportPushLogsRequest",
     "InAppLink",
     "IngestionLabel",
     "InlineDestination",
@@ -445,10 +747,13 @@ __all__ = (
     "InstallFeaturedContentNativeDashboardResponse",
     "Instance",
     "InstanceServiceClient",
+    "JoinRecord",
     "LanguageFeature",
     "LatestExportJobState",
     "LegendAlign",
     "LegendOrient",
+    "ListAllFindingsRefinementDeploymentsRequest",
+    "ListAllFindingsRefinementDeploymentsResponse",
     "ListDataAccessLabelsRequest",
     "ListDataAccessLabelsResponse",
     "ListDataAccessScopesRequest",
@@ -459,6 +764,18 @@ __all__ = (
     "ListDataTablesResponse",
     "ListFeaturedContentNativeDashboardsRequest",
     "ListFeaturedContentNativeDashboardsResponse",
+    "ListFeaturedContentRulesRequest",
+    "ListFeaturedContentRulesResponse",
+    "ListFeedPacksRequest",
+    "ListFeedPacksResponse",
+    "ListFeedSourceTypeSchemasRequest",
+    "ListFeedSourceTypeSchemasResponse",
+    "ListFeedsRequest",
+    "ListFeedsResponse",
+    "ListFindingsRefinementsRequest",
+    "ListFindingsRefinementsResponse",
+    "ListLogTypeSchemasRequest",
+    "ListLogTypeSchemasResponse",
     "ListNativeDashboardsRequest",
     "ListNativeDashboardsResponse",
     "ListReferenceListsRequest",
@@ -467,59 +784,166 @@ __all__ = (
     "ListRetrohuntsResponse",
     "ListRuleDeploymentsRequest",
     "ListRuleDeploymentsResponse",
+    "ListRuleExecutionErrorsRequest",
+    "ListRuleExecutionErrorsResponse",
     "ListRuleRevisionsRequest",
     "ListRuleRevisionsResponse",
     "ListRulesRequest",
     "ListRulesResponse",
+    "ListSearchedResultsRequest",
+    "ListSearchedResultsResponse",
     "ListWatchlistsRequest",
     "ListWatchlistsResponse",
+    "LogTypeSchema",
+    "MandiantIoCSettings",
     "Markdown",
     "MetricDisplayTrend",
     "MetricFormat",
     "MetricTrendType",
+    "MicrosoftGraphAlertSettings",
+    "MicrosoftOAuthClientCredentials",
+    "MicrosoftSecurityCenterAlertSettings",
+    "MimecastMailSettings",
+    "MimecastMailV2Settings",
+    "MimecastV2OAuthClientCredentials",
+    "MitreTactic",
+    "MitreTechnique",
+    "MssoAuthentication",
     "NativeDashboard",
     "NativeDashboardServiceClient",
     "NativeDashboardView",
     "NativeDashboardWithChartsAndQueries",
+    "NetskopeAlertSettings",
+    "NetskopeAlertV2Settings",
+    "OAuthClientCredentials",
+    "OAuthJWTCredentials",
+    "OAuthPasswordGrantCredentials",
+    "OAuthRefreshToken",
+    "Office365Settings",
+    "OktaSettings",
+    "OktaUserContextSettings",
+    "OutcomeFilter",
+    "PackLogType",
+    "PanIocSettings",
+    "PanPrismaAuth",
+    "PanPrismaCloudSettings",
     "PlotMode",
     "PointSizeType",
+    "ProofpointMailSettings",
+    "ProofpointOnDemandSettings",
     "ProvisionBigQueryExportRequest",
+    "PubsubSettings",
+    "QualysScanSettings",
+    "QualysVMSettings",
+    "QueryDialect",
     "QueryRuntimeError",
+    "RHIsacIocSettings",
+    "RSCredentials",
+    "Rapid7InsightSettings",
+    "RecordedFutureIocSettings",
     "ReferenceList",
     "ReferenceListEntry",
+    "ReferenceListError",
     "ReferenceListScope",
     "ReferenceListServiceClient",
     "ReferenceListSyntaxType",
     "ReferenceListView",
     "RemoveChartRequest",
     "RenderType",
+    "ResultRow",
     "Retrohunt",
     "RetrohuntMetadata",
     "Rule",
     "RuleDeployment",
+    "RuleEntitlement",
+    "RuleExecutionError",
+    "RuleExecutionErrorServiceClient",
     "RuleServiceClient",
+    "RuleSet",
     "RuleType",
     "RuleView",
     "RunFrequency",
+    "S3Auth",
+    "S3AuthV2",
+    "S3Region",
+    "S3V2AccessKeySecretAuth",
+    "S3V2AwsIamRoleAuth",
+    "SQSAccessKeySecretAuth",
+    "SQSAuth",
+    "SQSAuthV2",
+    "SQSV2AccessKeySecretAuth",
+    "SQSV2AwsIamRoleAuth",
+    "SSLClientKeypair",
+    "SalesforceSettings",
     "ScopeInfo",
+    "SearchDataTableRowCell",
+    "SearchOperationMetadata",
+    "SearchRequest",
+    "SearchServiceClient",
+    "SearchSession",
+    "SearchSessionMetadata",
+    "SearchedResult",
+    "SemanticType",
+    "SentineloneAlertSettings",
     "SeriesStackStrategy",
     "SeriesType",
+    "ServiceNowCMDBSettings",
     "Severity",
+    "SftpAuth",
+    "SftpSettings",
+    "SimulatedDataVisibility",
+    "SourceDeletionOption",
+    "SourceDeletionOptionV2",
+    "StatsColumnData",
+    "StatsRecord",
+    "SymantecEventExportSettings",
+    "TableMetadata",
+    "ThinkstCanarySettings",
+    "ThreatConnectIoCSettings",
+    "ThreatConnectIoCV3Settings",
     "TileType",
     "TimeUnit",
     "TimestampMetadata",
     "ToolTipTrigger",
+    "TrellixHxAlertsSettings",
+    "TrellixHxBulkAcqsSettings",
+    "TrellixHxHostsSettings",
+    "TrellixIAMAuthentication",
+    "TrellixLocalAuthentication",
+    "TrellixStarXAuthentication",
+    "URISourceType",
     "UpdateBigQueryExportRequest",
     "UpdateDataAccessLabelRequest",
     "UpdateDataAccessScopeRequest",
     "UpdateDataTableRequest",
     "UpdateDataTableRowRequest",
+    "UpdateFeedRequest",
+    "UpdateFindingsRefinementDeploymentRequest",
+    "UpdateFindingsRefinementRequest",
     "UpdateNativeDashboardRequest",
     "UpdateReferenceListRequest",
     "UpdateRuleDeploymentRequest",
     "UpdateRuleRequest",
     "UpdateWatchlistRequest",
+    "UsernameSecretAuth",
+    "VerifyReferenceListRequest",
+    "VerifyReferenceListResponse",
+    "VerifyRuleTextRequest",
+    "VerifyRuleTextResponse",
     "VisualMapType",
     "Watchlist",
     "WatchlistUserPreferences",
+    "WebhookSettings",
+    "WorkdayAuth",
+    "WorkdaySettings",
+    "WorkspaceActivitySettings",
+    "WorkspaceAlertsSettings",
+    "WorkspaceChromeOSSettings",
+    "WorkspaceGroupsSettings",
+    "WorkspaceMobileSettings",
+    "WorkspacePrivilegesSettings",
+    "WorkspaceUsersSettings",
 )
+
+api_core.check_python_version("google.cloud.chronicle_v1")
+api_core.check_dependency_versions("google.cloud.chronicle_v1")

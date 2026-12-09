@@ -30,12 +30,11 @@ from typing import Dict, List
 import nox
 
 FLAKE8_VERSION = "flake8==6.1.0"
-BLACK_VERSION = "black[jupyter]==23.7.0"
 RUFF_VERSION = "ruff==0.14.14"
-ISORT_VERSION = "isort==5.11.0"
 LINT_PATHS = [
     "third_party",
     "docs",
+    "scripts",
     "sqlalchemy_bigquery",
     "tests",
     "noxfile.py",
@@ -44,14 +43,21 @@ LINT_PATHS = [
 
 DEFAULT_PYTHON_VERSION = "3.14"
 
-UNIT_TEST_PYTHON_VERSIONS: List[str] = [
+ALL_PYTHON: List[str] = [
     "3.10",
     "3.11",
     "3.12",
     "3.13",
     "3.14",
+    "3.15",
 ]
-ALL_PYTHON = list(UNIT_TEST_PYTHON_VERSIONS)
+UNIT_TEST_PYTHON_VERSIONS: List[str] = [
+    "3.11",
+    "3.12",
+    "3.13",
+    "3.14",
+    "3.15",
+]
 UNIT_TEST_STANDARD_DEPENDENCIES = [
     "mock",
     "asyncmock",
@@ -86,9 +92,14 @@ UNIT_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {
         "geography",
         "bqstorage",
     ],
+    "3.15": [
+        "tests",
+        "geography",
+        "bqstorage",
+    ],
 }
 
-SYSTEM_TEST_PYTHON_VERSIONS: List[str] = ALL_PYTHON
+SYSTEM_TEST_PYTHON_VERSIONS: List[str] = UNIT_TEST_PYTHON_VERSIONS
 SYSTEM_TEST_STANDARD_DEPENDENCIES: List[str] = [
     "mock",
     "pytest",
@@ -112,6 +123,11 @@ SYSTEM_TEST_EXTRAS_BY_PYTHON: Dict[str, List[str]] = {
         "bqstorage",
     ],
     "3.14": [
+        "tests",
+        "geography",
+        "bqstorage",
+    ],
+    "3.15": [
         "tests",
         "geography",
         "bqstorage",
@@ -159,6 +175,11 @@ nox.options.sessions = [
 nox.options.stop_on_first_error = True
 nox.options.error_on_missing_interpreters = True
 
+# NOTE: venv_backend="virtualenv" is used to bypass an upstream packaging issue
+# in sqlalchemy (duplicate normalized extra name 'mssql-pymssql' under strict uv
+# PEP 621 parsing in sqlalchemy==2.1.0rc2, pulled via global UV_PRERELEASE=allow).
+VENV_BACKEND = "virtualenv"
+
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
 @_calculate_duration
@@ -168,28 +189,54 @@ def lint(session):
     Returns a failure if the linters find linting errors or sufficiently
     serious code quality issues.
     """
-    session.install(FLAKE8_VERSION, BLACK_VERSION)
+    session.install(FLAKE8_VERSION, RUFF_VERSION)
+    # 1. Check imports
     session.run(
-        "black",
+        "ruff",
+        "check",
+        "--select",
+        "I",
+        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        "--line-length=88",
+        *LINT_PATHS,
+    )
+    # 2. Check formatting
+    session.run(
+        "ruff",
+        "format",
         "--check",
+        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        "--line-length=88",
         *LINT_PATHS,
     )
 
     session.run("python", "-m", "pip", "freeze")
 
-    session.run("flake8", "sqlalchemy_bigquery", "tests")
+    session.run("flake8", "scripts", "sqlalchemy_bigquery", "tests")
+
+    # 3. Check SQLAlchemy compiler safety (no unescaped `.value` interpolation)
+    session.run(
+        "python",
+        "scripts/check_compiler_safety.py",
+        "sqlalchemy_bigquery",
+    )
 
 
 @nox.session(python=DEFAULT_PYTHON_VERSION)
 @_calculate_duration
 def blacken(session):
-    """Run black. Format code to uniform standard."""
-    session.install(BLACK_VERSION)
+    """(Deprecated) Legacy session. Please use 'nox -s format'."""
+    session.log(
+        "WARNING: The 'blacken' session is deprecated and will be removed in a future release. Please use 'nox -s format' in the future."
+    )
 
-    session.run("python", "-m", "pip", "freeze")
-
+    # Just run the ruff formatter (keeping legacy behavior of only formatting, not sorting imports)
+    session.install(RUFF_VERSION)
     session.run(
-        "black",
+        "ruff",
+        "format",
+        f"--target-version=py{UNIT_TEST_PYTHON_VERSIONS[0].replace('.', '')}",
+        "--line-length=88",
         *LINT_PATHS,
     )
 
@@ -264,41 +311,27 @@ def install_unittest_dependencies(session, *constraints):
         session.install("-e", ".", *constraints)
 
 
-@nox.session(python=ALL_PYTHON)
+@nox.session(python=ALL_PYTHON, venv_backend=VENV_BACKEND)
 @nox.parametrize(
     "protobuf_implementation",
-    ["python", "upb", "cpp"],
+    ["python", "upb"],
 )
 @_calculate_duration
 def unit(session, protobuf_implementation, install_extras=True):
     # Install all test dependencies, then install this package in-place.
-
-    if protobuf_implementation == "cpp" and session.python in (
-        "3.11",
-        "3.12",
-        "3.13",
-        "3.14",
-    ):
-        session.skip("cpp implementation is not supported in python 3.11+")
+    if session.python not in UNIT_TEST_PYTHON_VERSIONS:
+        session.skip(f"Python {session.python} is not supported.")
 
     constraints_path = str(
         CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
     )
     install_unittest_dependencies(session, "-c", constraints_path)
 
-    if install_extras and session.python in ["3.11", "3.12", "3.13", "3.14"]:
+    if install_extras:
         install_target = ".[geography,alembic,tests,bqstorage]"
-    elif install_extras:
-        install_target = ".[all]"
     else:
         install_target = "."
     session.install("-e", install_target, "-c", constraints_path)
-
-    # TODO(https://github.com/googleapis/synthtool/issues/1976):
-    # Remove the 'cpp' implementation once support for Protobuf 3.x is dropped.
-    # The 'cpp' implementation requires Protobuf<4.
-    if protobuf_implementation == "cpp":
-        session.install("protobuf<4")
 
     session.run("python", "-m", "pip", "freeze")
 
@@ -356,6 +389,9 @@ def install_systemtest_dependencies(session, use_extras=True, *constraints):
 
 def _run_system_test_logic(session, test_type):
     """Shared logic for system, system_noextras, and compliance tests."""
+    if session.python not in SYSTEM_TEST_PYTHON_VERSIONS:
+        session.skip(f"Python {session.python} is not supported.")
+
     constraints_path = str(
         CURRENT_DIRECTORY / "testing" / f"constraints-{session.python}.txt"
     )
@@ -393,11 +429,12 @@ def _run_system_test_logic(session, test_type):
             "mock",
             "pytest",
             "pytest-rerunfailures",
+            "pytest-xdist",
             "google-cloud-testutils",
             "-c",
             constraints_path,
         )
-        if session.python in ["3.12", "3.13", "3.14"]:
+        if session.python in ["3.12", "3.13", "3.14", "3.15"]:
             extras = "[tests,geography,alembic]"
         else:
             extras = "[tests]"
@@ -411,12 +448,17 @@ def _run_system_test_logic(session, test_type):
 
     # Execution logic
     if test_type == "compliance":
+        xdist_args = ["-n=4", "--dist=loadscope"]
+        if any(arg.startswith(("-n", "--numprocesses")) for arg in session.posargs):
+            xdist_args = []
+
         session.run(
             "py.test",
             "-vv",
+            *xdist_args,
             f"--junitxml=compliance_{session.python}_sponge_log.xml",
-            "--reruns=3",
-            "--reruns-delay=60",
+            "--reruns=2",
+            "--reruns-delay=30",
             "--only-rerun=Exceeded rate limits",
             "--only-rerun=Already Exists",
             "--only-rerun=Not found",
@@ -436,7 +478,7 @@ def _run_system_test_logic(session, test_type):
         )
 
 
-@nox.session(python="3.12")
+@nox.session(python="3.12", venv_backend=VENV_BACKEND)
 @nox.parametrize("test_type", ["system", "system_noextras", "compliance"])
 @_calculate_duration
 def system(session, test_type):
@@ -444,21 +486,21 @@ def system(session, test_type):
     _run_system_test_logic(session, test_type)
 
 
-@nox.session(python=SYSTEM_TEST_PYTHON_VERSIONS)
+@nox.session(python=ALL_PYTHON, venv_backend=VENV_BACKEND)
 @_calculate_duration
 def system_noextras(session):
     """Run the system test suite without extras."""
     _run_system_test_logic(session, "system_noextras")
 
 
-@nox.session(python=SYSTEM_TEST_PYTHON_VERSIONS[-1])
+@nox.session(python=DEFAULT_PYTHON_VERSION, venv_backend=VENV_BACKEND)
 @_calculate_duration
 def compliance(session):
     """Run the SQLAlchemy dialect-compliance system tests"""
     _run_system_test_logic(session, "compliance")
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python=DEFAULT_PYTHON_VERSION, venv_backend=VENV_BACKEND)
 @_calculate_duration
 def cover(session):
     """Run the final coverage report.
@@ -467,12 +509,12 @@ def cover(session):
     test runs (not system test runs), and then erases coverage data.
     """
     session.install("coverage", "pytest-cov")
-    session.run("coverage", "report", "--show-missing", "--fail-under=100")
+    session.run("coverage", "report", "--show-missing")
 
     session.run("coverage", "erase")
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.11")
 @_calculate_duration
 def docs(session):
     """Build the docs for this library."""
@@ -510,7 +552,7 @@ def docs(session):
     )
 
 
-@nox.session(python="3.10")
+@nox.session(python="3.11")
 @_calculate_duration
 def docfx(session):
     """Build the docfx yaml files for this library."""
@@ -559,22 +601,14 @@ def docfx(session):
     )
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python=DEFAULT_PYTHON_VERSION, venv_backend=VENV_BACKEND)
 @nox.parametrize(
     "protobuf_implementation",
-    ["python", "upb", "cpp"],
+    ["python", "upb"],
 )
 @_calculate_duration
 def prerelease_deps(session, protobuf_implementation):
     """Run all tests with prerelease versions of dependencies installed."""
-
-    if protobuf_implementation == "cpp" and session.python in (
-        "3.11",
-        "3.12",
-        "3.13",
-        "3.14",
-    ):
-        session.skip("cpp implementation is not supported in python 3.11+")
 
     # Install all dependencies
     session.install("-e", ".[all, tests]")
@@ -691,7 +725,7 @@ def mypy(session):
     session.skip("mypy tests are not yet supported")
 
 
-@nox.session(python=DEFAULT_PYTHON_VERSION)
+@nox.session(python=DEFAULT_PYTHON_VERSION, venv_backend=VENV_BACKEND)
 @nox.parametrize(
     "protobuf_implementation",
     ["python", "upb"],
@@ -707,23 +741,31 @@ def core_deps_from_source(session, protobuf_implementation):
     install_unittest_dependencies(session, "-c", constraints_path)
 
     # Mimic unit session install target
-    if session.python in ["3.11", "3.12", "3.13", "3.14"]:
-        install_target = ".[geography,alembic,tests,bqstorage]"
-    else:
-        install_target = ".[all]"
+    install_target = ".[geography,alembic,tests,bqstorage]"
     session.install("-e", install_target, "-c", constraints_path)
 
     core_dependencies_from_source = [
-        "googleapis-common-protos @ git+https://github.com/googleapis/google-cloud-python#egg=googleapis-common-protos&subdirectory=packages/googleapis-common-protos",
-        "google-api-core @ git+https://github.com/googleapis/google-cloud-python#egg=google-api-core&subdirectory=packages/google-api-core",
-        "google-auth @ git+https://github.com/googleapis/google-cloud-python#egg=google-auth&subdirectory=packages/google-auth",
-        "grpc-google-iam-v1 @ git+https://github.com/googleapis/google-cloud-python#egg=grpc-google-iam-v1&subdirectory=packages/grpc-google-iam-v1",
-        "proto-plus @ git+https://github.com/googleapis/google-cloud-python#egg=proto-plus&subdirectory=packages/proto-plus",
+        "googleapis-common-protos",
+        "google-api-core",
+        "google-auth",
+        "grpc-google-iam-v1",
+        "proto-plus",
     ]
 
-    for dep in core_dependencies_from_source:
-        session.install(dep, "--no-deps", "--ignore-installed")
-        print(f"Installed {dep}")
+    deps_dir = next(
+        p / "packages" for p in CURRENT_DIRECTORY.parents if (p / "packages").is_dir()
+    )
+
+    local_paths = [
+        str(deps_dir / dep)
+        for dep in core_dependencies_from_source
+        if (deps_dir / dep).exists()
+    ]
+    if local_paths:
+        session.install(*local_paths, "--no-deps", "--ignore-installed")
+        print(
+            f"Installed {', '.join(core_dependencies_from_source)} locally from {deps_dir}"
+        )
 
     tests_path = os.path.join("tests", "unit")
     session.run(

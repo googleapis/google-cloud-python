@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -77,6 +78,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -117,180 +130,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert VersionsClient._get_default_mtls_endpoint(None) is None
-    assert VersionsClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    assert (
-        VersionsClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        VersionsClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        VersionsClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert VersionsClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert VersionsClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-
-
-def test__read_environment_variables():
-    assert VersionsClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert VersionsClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert VersionsClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                VersionsClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert VersionsClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert VersionsClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert VersionsClient._read_environment_variables() == (False, "always", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert VersionsClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            VersionsClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert VersionsClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert VersionsClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert VersionsClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert VersionsClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert VersionsClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert VersionsClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert VersionsClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert VersionsClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert VersionsClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert VersionsClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                VersionsClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert VersionsClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert VersionsClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -323,95 +175,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    VersionsClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(VersionsClient),
-)
-@mock.patch.object(
-    VersionsAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(VersionsAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = VersionsClient._DEFAULT_UNIVERSE
-    default_endpoint = VersionsClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = VersionsClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        VersionsClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        VersionsClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == VersionsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        VersionsClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        VersionsClient._get_api_endpoint(None, None, default_universe, "always")
-        == VersionsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        VersionsClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == VersionsClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        VersionsClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        VersionsClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        VersionsClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        VersionsClient._get_universe_domain(client_universe_domain, universe_domain_env)
-        == client_universe_domain
-    )
-    assert (
-        VersionsClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        VersionsClient._get_universe_domain(None, None)
-        == VersionsClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        VersionsClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -905,11 +668,19 @@ def test_versions_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -952,11 +723,19 @@ def test_versions_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1265,8 +1044,8 @@ def test_versions_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        appengine.ListVersionsRequest,
-        dict,
+        appengine.ListVersionsRequest(),
+        {},
     ],
 )
 def test_list_versions(request_type, transport: str = "grpc"):
@@ -1277,7 +1056,7 @@ def test_list_versions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_versions), "__call__") as call:
@@ -1322,10 +1101,11 @@ def test_list_versions_non_empty_request_with_auto_populated_field():
         client.list_versions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == appengine.ListVersionsRequest(
+        request_msg = appengine.ListVersionsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_versions_use_cached_wrapped_rpc():
@@ -1406,9 +1186,14 @@ async def test_list_versions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_versions_async(
-    transport: str = "grpc_asyncio", request_type=appengine.ListVersionsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        appengine.ListVersionsRequest(),
+        {},
+    ],
+)
+async def test_list_versions_async(request_type, transport: str = "grpc_asyncio"):
     client = VersionsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1416,7 +1201,7 @@ async def test_list_versions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_versions), "__call__") as call:
@@ -1437,11 +1222,6 @@ async def test_list_versions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListVersionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_versions_async_from_dict():
-    await test_list_versions_async(request_type=dict)
 
 
 def test_list_versions_field_headers():
@@ -1554,6 +1334,9 @@ def test_list_versions_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, version.Version) for i in results)
@@ -1642,6 +1425,8 @@ async def test_list_versions_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1698,8 +1483,8 @@ async def test_list_versions_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        appengine.GetVersionRequest,
-        dict,
+        appengine.GetVersionRequest(),
+        {},
     ],
 )
 def test_get_version(request_type, transport: str = "grpc"):
@@ -1710,7 +1495,7 @@ def test_get_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_version), "__call__") as call:
@@ -1792,9 +1577,10 @@ def test_get_version_non_empty_request_with_auto_populated_field():
         client.get_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == appengine.GetVersionRequest(
+        request_msg = appengine.GetVersionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_version_use_cached_wrapped_rpc():
@@ -1875,9 +1661,14 @@ async def test_get_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_version_async(
-    transport: str = "grpc_asyncio", request_type=appengine.GetVersionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        appengine.GetVersionRequest(),
+        {},
+    ],
+)
+async def test_get_version_async(request_type, transport: str = "grpc_asyncio"):
     client = VersionsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1885,7 +1676,7 @@ async def test_get_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_version), "__call__") as call:
@@ -1944,11 +1735,6 @@ async def test_get_version_async(
     assert response.service_account == "service_account_value"
     assert response.nobuild_files_regex == "nobuild_files_regex_value"
     assert response.version_url == "version_url_value"
-
-
-@pytest.mark.asyncio
-async def test_get_version_async_from_dict():
-    await test_get_version_async(request_type=dict)
 
 
 def test_get_version_field_headers():
@@ -2013,8 +1799,8 @@ async def test_get_version_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        appengine.CreateVersionRequest,
-        dict,
+        appengine.CreateVersionRequest(),
+        {},
     ],
 )
 def test_create_version(request_type, transport: str = "grpc"):
@@ -2025,7 +1811,7 @@ def test_create_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_version), "__call__") as call:
@@ -2066,9 +1852,10 @@ def test_create_version_non_empty_request_with_auto_populated_field():
         client.create_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == appengine.CreateVersionRequest(
+        request_msg = appengine.CreateVersionRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_version_use_cached_wrapped_rpc():
@@ -2159,9 +1946,14 @@ async def test_create_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_version_async(
-    transport: str = "grpc_asyncio", request_type=appengine.CreateVersionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        appengine.CreateVersionRequest(),
+        {},
+    ],
+)
+async def test_create_version_async(request_type, transport: str = "grpc_asyncio"):
     client = VersionsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2169,7 +1961,7 @@ async def test_create_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_version), "__call__") as call:
@@ -2187,11 +1979,6 @@ async def test_create_version_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_version_async_from_dict():
-    await test_create_version_async(request_type=dict)
 
 
 def test_create_version_field_headers():
@@ -2258,8 +2045,8 @@ async def test_create_version_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        appengine.UpdateVersionRequest,
-        dict,
+        appengine.UpdateVersionRequest(),
+        {},
     ],
 )
 def test_update_version(request_type, transport: str = "grpc"):
@@ -2270,7 +2057,7 @@ def test_update_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_version), "__call__") as call:
@@ -2311,9 +2098,10 @@ def test_update_version_non_empty_request_with_auto_populated_field():
         client.update_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == appengine.UpdateVersionRequest(
+        request_msg = appengine.UpdateVersionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_version_use_cached_wrapped_rpc():
@@ -2404,9 +2192,14 @@ async def test_update_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_version_async(
-    transport: str = "grpc_asyncio", request_type=appengine.UpdateVersionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        appengine.UpdateVersionRequest(),
+        {},
+    ],
+)
+async def test_update_version_async(request_type, transport: str = "grpc_asyncio"):
     client = VersionsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2414,7 +2207,7 @@ async def test_update_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_version), "__call__") as call:
@@ -2432,11 +2225,6 @@ async def test_update_version_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_version_async_from_dict():
-    await test_update_version_async(request_type=dict)
 
 
 def test_update_version_field_headers():
@@ -2503,8 +2291,8 @@ async def test_update_version_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        appengine.DeleteVersionRequest,
-        dict,
+        appengine.DeleteVersionRequest(),
+        {},
     ],
 )
 def test_delete_version(request_type, transport: str = "grpc"):
@@ -2515,7 +2303,7 @@ def test_delete_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_version), "__call__") as call:
@@ -2556,9 +2344,10 @@ def test_delete_version_non_empty_request_with_auto_populated_field():
         client.delete_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == appengine.DeleteVersionRequest(
+        request_msg = appengine.DeleteVersionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_version_use_cached_wrapped_rpc():
@@ -2649,9 +2438,14 @@ async def test_delete_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_version_async(
-    transport: str = "grpc_asyncio", request_type=appengine.DeleteVersionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        appengine.DeleteVersionRequest(),
+        {},
+    ],
+)
+async def test_delete_version_async(request_type, transport: str = "grpc_asyncio"):
     client = VersionsAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2659,7 +2453,7 @@ async def test_delete_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_version), "__call__") as call:
@@ -2677,11 +2471,6 @@ async def test_delete_version_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_version_async_from_dict():
-    await test_delete_version_async(request_type=dict)
 
 
 def test_delete_version_field_headers():
@@ -2832,6 +2621,9 @@ def test_list_versions_rest_pager(transport: str = "rest"):
         sample_request = {"parent": "apps/sample1/services/sample2"}
 
         pager = client.list_versions(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -3121,7 +2913,6 @@ def test_list_versions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.ListVersionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -3142,7 +2933,6 @@ def test_get_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.GetVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -3163,7 +2953,6 @@ def test_create_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.CreateVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -3184,7 +2973,6 @@ def test_update_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.UpdateVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -3205,7 +2993,6 @@ def test_delete_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.DeleteVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -3246,7 +3033,6 @@ async def test_list_versions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.ListVersionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -3291,7 +3077,6 @@ async def test_get_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.GetVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -3316,7 +3101,6 @@ async def test_create_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.CreateVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -3341,7 +3125,6 @@ async def test_update_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.UpdateVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -3366,7 +3149,6 @@ async def test_delete_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.DeleteVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -4503,7 +4285,6 @@ def test_list_versions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.ListVersionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -4523,7 +4304,6 @@ def test_get_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.GetVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -4543,7 +4323,6 @@ def test_create_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.CreateVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -4563,7 +4342,6 @@ def test_update_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.UpdateVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -4583,7 +4361,6 @@ def test_delete_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = appengine.DeleteVersionRequest()
-
         assert args[0] == request_msg
 
 

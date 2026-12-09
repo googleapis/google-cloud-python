@@ -13,13 +13,20 @@
 # limitations under the License.
 
 import asyncio
+import datetime
+import http.client as http_client
+import json
+import threading
 from typing import AsyncGenerator
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
-from aioresponses import aioresponses  # type: ignore
 import pytest  # type: ignore
+from aioresponses import aioresponses  # type: ignore
 
-from google.auth.aio.credentials import AnonymousCredentials
+import google.auth.credentials
+import google.auth.transport.requests
+from google.auth import _helpers, crypt, jwt
+from google.auth.aio.credentials import AnonymousCredentials, Credentials
 from google.auth.aio.transport import (
     _DEFAULT_TIMEOUT_SECONDS,
     DEFAULT_MAX_RETRY_ATTEMPTS,
@@ -28,7 +35,13 @@ from google.auth.aio.transport import (
     Response,
     sessions,
 )
-from google.auth.exceptions import InvalidType, TimeoutError, TransportError
+from google.auth.exceptions import (
+    InvalidType,
+    RefreshError,
+    TimeoutError,
+    TransportError,
+)
+from google.oauth2 import service_account
 
 
 @pytest.fixture
@@ -105,7 +118,9 @@ class TestTimeoutGuard(object):
         self, simple_async_task
     ):
         task = False
-        with patch("time.monotonic", side_effect=[0, 0.25, 0.75]):
+        with patch(
+            "time.monotonic", side_effect=lambda it=iter([0, 0.25]): next(it, 0.75)
+        ):
             with patch("asyncio.wait_for", lambda coro, _: coro):
                 async with self.make_timeout_guard(
                     timeout=self.default_timeout
@@ -201,8 +216,311 @@ class TestAsyncAuthorizedSession(object):
             sessions.AsyncAuthorizedSession(credentials)
 
         exc.match(
-            f"The configured credentials of type {type(credentials)} are invalid and must be of type `google.auth.aio.credentials.Credentials`"
+            f"The configured credentials of type {type(credentials)} are invalid and must be of type `google.auth.aio.credentials.Credentials` or `google.auth.credentials.Credentials`"
         )
+
+    @pytest.mark.asyncio
+    async def test_constructor_with_sync_credentials(self):
+        sync_credentials = google.auth.credentials.AnonymousCredentials()
+        authed_session = sessions.AsyncAuthorizedSession(
+            sync_credentials, auth_request=MockRequest()
+        )
+
+        # Synchronous credentials are adapted to the asynchronous credentials interface.
+        assert isinstance(authed_session._credentials, Credentials)
+        assert isinstance(authed_session._credentials, sessions._SyncCredentialsAdapter)
+        assert authed_session._credentials._credentials is sync_credentials
+        with patch.object(
+            authed_session._credentials,
+            "close",
+            wraps=authed_session._credentials.close,
+        ) as mock_close:
+            await authed_session.close()
+            mock_close.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_request_with_sync_credentials_success(self, mocked_content):
+        sync_credentials = Mock(spec=google.auth.credentials.Credentials)
+        mocked_response = MockResponse(
+            status_code=http_client.OK,
+            headers={"Content-Type": "application/json"},
+            content=mocked_content,
+        )
+        auth_request = MockRequest(mocked_response)
+        authed_session = sessions.AsyncAuthorizedSession(sync_credentials, auth_request)
+
+        response = await authed_session.request(
+            "GET", self.TEST_URL, headers={"x-test": "value"}
+        )
+
+        assert response.status_code == http_client.OK
+        assert await response.read() == b"Cavefish have no sight."
+        # The synchronous credentials are invoked with a synchronous transport rather
+        # than the asynchronous transport of the session.
+        sync_credentials.before_request.assert_called_once()
+        request, method, url, headers = sync_credentials.before_request.call_args.args
+        assert isinstance(request, google.auth.transport.requests.Request)
+        assert method == "GET"
+        assert url == self.TEST_URL
+        assert headers == {"x-test": "value"}
+        await authed_session.close()
+
+    @pytest.mark.asyncio
+    async def test_request_with_sync_credentials_refreshes_on_unauthorized(self):
+        sync_credentials = Mock(spec=google.auth.credentials.Credentials)
+        unauthorized_response = MockResponse(status_code=http_client.UNAUTHORIZED)
+        ok_response = MockResponse(status_code=http_client.OK)
+        auth_request = AsyncMock(side_effect=[unauthorized_response, ok_response])
+        authed_session = sessions.AsyncAuthorizedSession(
+            sync_credentials, auth_request=auth_request
+        )
+
+        response = await authed_session.request("GET", self.TEST_URL)
+
+        assert response is ok_response
+        assert auth_request.call_count == 2
+        assert unauthorized_response._close
+        sync_credentials.refresh.assert_called_once()
+        (refresh_request,) = sync_credentials.refresh.call_args.args
+        assert isinstance(refresh_request, google.auth.transport.requests.Request)
+        # The same synchronous transport is reused for every call to the credentials.
+        assert refresh_request is sync_credentials.before_request.call_args.args[0]
+        await authed_session.close()
+
+    @pytest.mark.asyncio
+    async def test_constructor_with_service_account_and_default_host(self):
+        """AsyncAuthorizedSession forwards default_host to create a self-signed JWT."""
+        default_host = "pubsub.universe.foo"
+        sync_credentials = Mock(spec=service_account.Credentials)
+
+        authed_session = sessions.AsyncAuthorizedSession(
+            sync_credentials,
+            auth_request=MockRequest(),
+            default_host=default_host,
+        )
+
+        sync_credentials._create_self_signed_jwt.assert_called_once_with(
+            f"https://{default_host}/"
+        )
+        await authed_session.close()
+
+    @pytest.mark.asyncio
+    async def test_constructor_with_service_account_without_default_host(self):
+        """AsyncAuthorizedSession initializes service account JWT with None host."""
+        sync_credentials = Mock(spec=service_account.Credentials)
+
+        authed_session = sessions.AsyncAuthorizedSession(
+            sync_credentials,
+            auth_request=MockRequest(),
+        )
+
+        sync_credentials._create_self_signed_jwt.assert_called_once_with(None)
+        await authed_session.close()
+
+    @pytest.mark.asyncio
+    async def test_constructor_no_auth_request_does_not_mutate_service_account(self):
+        """Failed construction does not mutate service account credentials."""
+        sync_credentials = Mock(spec=service_account.Credentials)
+
+        with patch("google.auth.aio.transport.sessions.AIOHTTP_INSTALLED", False):
+            with pytest.raises(TransportError):
+                sessions.AsyncAuthorizedSession(
+                    sync_credentials, default_host="pubsub.universe.foo"
+                )
+
+        sync_credentials._create_self_signed_jwt.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_request_non_default_universe_domain_service_account(self):
+        """AsyncAuthorizedSession mints a URL-audience JWT for unscoped service account."""
+        signer = crypt.RSASigner.from_string(pytest.private_key_bytes, "1")
+        sync_credentials = service_account.Credentials(
+            signer,
+            "service-account@example.com",
+            service_account._GOOGLE_OAUTH2_TOKEN_ENDPOINT,
+            universe_domain="universe.foo",
+        )
+        ok_response = MockResponse(status_code=http_client.OK)
+        auth_request = AsyncMock(return_value=ok_response)
+
+        mock_sync_request = Mock()
+        mock_token_response = Mock()
+        mock_token_response.status = http_client.OK
+        mock_token_response.data = json.dumps(
+            {"access_token": "token", "expires_in": 3600}
+        ).encode("utf-8")
+        mock_sync_request.return_value = mock_token_response
+        mock_sync_request.session = Mock()
+
+        target_url = "https://storage.universe.foo/storage/v1/b"
+        other_url = "https://pubsub.universe.foo/v1/projects/p/topics"
+        with patch(
+            "google.auth.transport.requests.Request", return_value=mock_sync_request
+        ):
+            authed_session = sessions.AsyncAuthorizedSession(
+                sync_credentials, auth_request=auth_request
+            )
+            responses = await asyncio.gather(
+                authed_session.request("GET", target_url),
+                authed_session.request("GET", other_url),
+                authed_session.request("GET", target_url),
+            )
+            await authed_session.close()
+
+        assert all(r is ok_response for r in responses)
+        mock_sync_request.assert_not_called()
+        assert auth_request.call_count == 3
+        tokens_by_url = {}
+        for call in auth_request.call_args_list:
+            req_url = call.args[0]
+            sent_headers = call.args[3]
+            assert sent_headers["authorization"].startswith("Bearer ")
+            token = sent_headers["authorization"].split(" ", 1)[1]
+            payload = jwt.decode(token, pytest.public_cert_bytes)
+            expected_aud = (
+                "https://storage.universe.foo/"
+                if req_url == target_url
+                else "https://pubsub.universe.foo/"
+            )
+            assert payload["aud"] == expected_aud
+            tokens_by_url.setdefault(req_url, set()).add(token)
+        # Concurrent requests to the same host share the cached token.
+        assert len(tokens_by_url[target_url]) == 1
+
+    @pytest.mark.asyncio
+    async def test_request_non_default_universe_domain_service_account_401_retries(
+        self,
+    ):
+        """AsyncAuthorizedSession refreshes URL-derived JWT on 401 and retries."""
+        signer = crypt.RSASigner.from_string(pytest.private_key_bytes, "1")
+        sync_credentials = service_account.Credentials(
+            signer,
+            "service-account@example.com",
+            service_account._GOOGLE_OAUTH2_TOKEN_ENDPOINT,
+            universe_domain="universe.foo",
+        )
+        unauthorized_response = MockResponse(status_code=http_client.UNAUTHORIZED)
+        ok_response = MockResponse(status_code=http_client.OK)
+
+        real_now = _helpers.utcnow()
+        current_time = [real_now - datetime.timedelta(seconds=30)]
+        responses_iter = iter([unauthorized_response, ok_response])
+
+        async def mock_auth_request(*args, **kwargs):
+            resp = next(responses_iter)
+            current_time[0] = real_now
+            return resp
+
+        auth_request = AsyncMock(side_effect=mock_auth_request)
+        mock_sync_request = Mock()
+        mock_sync_request.session = Mock()
+
+        target_url = "https://storage.universe.foo/storage/v1/b"
+        with (
+            patch(
+                "google.auth.transport.requests.Request",
+                return_value=mock_sync_request,
+            ),
+            patch.object(_helpers, "utcnow", side_effect=lambda: current_time[0]),
+        ):
+            authed_session = sessions.AsyncAuthorizedSession(
+                sync_credentials, auth_request=auth_request
+            )
+            response = await authed_session.request("GET", target_url)
+            await authed_session.close()
+
+        assert response is ok_response
+        mock_sync_request.assert_not_called()
+        assert auth_request.call_count == 2
+        first_token = (
+            auth_request.call_args_list[0].args[3]["authorization"].split(" ", 1)[1]
+        )
+        second_token = (
+            auth_request.call_args_list[1].args[3]["authorization"].split(" ", 1)[1]
+        )
+        assert first_token != second_token
+        first_payload = jwt.decode(first_token, pytest.public_cert_bytes)
+        second_payload = jwt.decode(second_token, pytest.public_cert_bytes)
+        assert first_payload["aud"] == "https://storage.universe.foo/"
+        assert second_payload["aud"] == "https://storage.universe.foo/"
+        assert second_payload["iat"] > first_payload["iat"]
+
+    @pytest.mark.asyncio
+    async def test_request_non_default_universe_domain_service_account_401_exhausts_retries(
+        self,
+    ):
+        """Persistent 401 surfaces the final 401 after max_refresh_attempts."""
+        signer = crypt.RSASigner.from_string(pytest.private_key_bytes, "1")
+        sync_credentials = service_account.Credentials(
+            signer,
+            "service-account@example.com",
+            service_account._GOOGLE_OAUTH2_TOKEN_ENDPOINT,
+            universe_domain="universe.foo",
+        )
+        expected_attempts = 3
+        responses = [
+            MockResponse(status_code=http_client.UNAUTHORIZED)
+            for _ in range(expected_attempts)
+        ]
+
+        real_now = _helpers.utcnow()
+        current_time = [real_now - datetime.timedelta(seconds=60)]
+        responses_iter = iter(responses)
+
+        async def mock_auth_request(*args, **kwargs):
+            resp = next(responses_iter)
+            current_time[0] += datetime.timedelta(seconds=10)
+            return resp
+
+        auth_request = AsyncMock(side_effect=mock_auth_request)
+        mock_sync_request = Mock()
+        mock_sync_request.session = Mock()
+
+        target_url = "https://storage.universe.foo/storage/v1/b"
+        with (
+            patch(
+                "google.auth.transport.requests.Request",
+                return_value=mock_sync_request,
+            ),
+            patch.object(_helpers, "utcnow", side_effect=lambda: current_time[0]),
+        ):
+            authed_session = sessions.AsyncAuthorizedSession(
+                sync_credentials,
+                auth_request=auth_request,
+            )
+            response = await authed_session.request("GET", target_url)
+            await authed_session.close()
+
+        assert response is responses[-1]
+        assert response.status_code == http_client.UNAUTHORIZED
+        mock_sync_request.assert_not_called()
+        assert auth_request.call_count == expected_attempts
+        tokens = [
+            call.args[3]["authorization"].split(" ", 1)[1]
+            for call in auth_request.call_args_list
+        ]
+        assert len(set(tokens)) == expected_attempts
+        payloads = [jwt.decode(token, pytest.public_cert_bytes) for token in tokens]
+        assert all(p["aud"] == "https://storage.universe.foo/" for p in payloads)
+        assert len({p["iat"] for p in payloads}) == expected_attempts
+
+    @pytest.mark.asyncio
+    async def test_request_with_mock_service_account_credentials_still_refreshes(self):
+        """Mocked service_account.Credentials still refreshes when invalid."""
+        sync_credentials = Mock(spec=service_account.Credentials)
+        sync_credentials.valid = False
+        ok_response = MockResponse(status_code=http_client.OK)
+        auth_request = AsyncMock(return_value=ok_response)
+
+        authed_session = sessions.AsyncAuthorizedSession(
+            sync_credentials, auth_request=auth_request
+        )
+        response = await authed_session.request("GET", self.TEST_URL)
+        await authed_session.close()
+
+        assert response is ok_response
+        sync_credentials.refresh.assert_called_once()
+        sync_credentials.before_request.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_request_default_auth_request_success(self):
@@ -255,7 +573,7 @@ class TestAsyncAuthorizedSession(object):
     async def test_request_max_allowed_time_exceeded_error(self):
         auth_request = MockRequest(side_effect=TransportError)
         authed_session = sessions.AsyncAuthorizedSession(self.credentials, auth_request)
-        with patch("time.monotonic", side_effect=[0, 1, 1]):
+        with patch("time.monotonic", side_effect=[0, 0] + [2] * 10):
             with pytest.raises(TimeoutError):
                 await authed_session.request("GET", self.TEST_URL, max_allowed_time=1)
 
@@ -334,3 +652,211 @@ class TestAsyncAuthorizedSession(object):
             response = await authed_session.delete(self.TEST_URL)
             assert await response.read() == expected_payload
             response = await authed_session.close()
+
+    @pytest.mark.asyncio
+    async def test_configure_mtls_channel_with_custom_transport_and_broken_cert(self):
+        auth_request = MockRequest()
+        authed_session = sessions.AsyncAuthorizedSession(
+            self.credentials, auth_request=auth_request
+        )
+
+        with patch(
+            "google.auth.transport._mtls_helper.check_use_client_cert",
+            return_value=True,
+        ):
+
+            def callback():
+                return b"invalid-cert", b"invalid-key"
+
+            with pytest.warns(
+                UserWarning,
+                match="Attempted to establish mTLS, but a custom async transport was provided",
+            ):
+                await authed_session.configure_mtls_channel(callback)
+
+            assert authed_session._is_mtls is False
+            assert authed_session._cached_cert is None
+
+        await authed_session.close()
+
+
+def test_mock_request_clone():
+    request = MockRequest()
+    cloned = request._clone()
+    assert cloned is request
+
+
+class BlockingRefreshCredentials(google.auth.credentials.Credentials):
+    """Synchronous credentials whose refresh blocks until released by the test."""
+
+    def __init__(self):
+        super().__init__()
+        self.refresh_calls = 0
+        self.in_flight_refreshes = 0
+        self.max_in_flight_refreshes = 0
+        self.refresh_started = threading.Event()
+        self.release_refresh = threading.Event()
+
+    def refresh(self, request):
+        self.refresh_calls += 1
+        self.in_flight_refreshes += 1
+        self.max_in_flight_refreshes = max(
+            self.max_in_flight_refreshes, self.in_flight_refreshes
+        )
+        self.refresh_started.set()
+        self.release_refresh.wait(timeout=5)
+        self.in_flight_refreshes -= 1
+        self.token = "token"
+
+
+class TestSyncCredentialsAdapter(object):
+    TEST_URL = "http://example.com/"
+
+    @pytest.mark.asyncio
+    async def test_delegates_to_sync_credentials(self):
+        sync_credentials = Mock(spec=google.auth.credentials.Credentials)
+        sync_credentials.token = "sync-token"
+        sync_credentials.expiry = Mock()
+        sync_credentials.valid = True
+        sync_credentials.expired = False
+        adapter = sessions._SyncCredentialsAdapter(sync_credentials)
+        headers = {}
+
+        await adapter.before_request(Mock(), "GET", self.TEST_URL, headers)
+        await adapter.refresh(Mock())
+        await adapter.apply(headers, token="token")
+
+        assert adapter.token == "sync-token"
+        assert adapter.expiry is sync_credentials.expiry
+        assert adapter.valid is True
+        assert adapter.expired is False
+
+        # The same synchronous transport is used for every call.
+        sync_request = sync_credentials.before_request.call_args.args[0]
+        assert isinstance(sync_request, google.auth.transport.requests.Request)
+        sync_credentials.before_request.assert_called_once_with(
+            sync_request, "GET", self.TEST_URL, headers
+        )
+        sync_credentials.refresh.assert_called_once_with(sync_request)
+        sync_credentials.apply.assert_called_once_with(headers, token="token")
+        with patch.object(sync_request.session, "close") as mock_close:
+            adapter.close()
+            mock_close.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_blocking_calls_run_off_the_event_loop_thread(self):
+        sync_credentials = Mock(spec=google.auth.credentials.Credentials)
+        thread_ids = []
+        sync_credentials.before_request.side_effect = lambda *args: thread_ids.append(
+            threading.get_ident()
+        )
+        sync_credentials.refresh.side_effect = lambda *args: thread_ids.append(
+            threading.get_ident()
+        )
+        adapter = sessions._SyncCredentialsAdapter(sync_credentials)
+
+        await adapter.before_request(Mock(), "GET", self.TEST_URL, {})
+        await adapter.refresh(Mock())
+
+        assert len(thread_ids) == 2
+        assert threading.get_ident() not in thread_ids
+
+    @pytest.mark.asyncio
+    async def test_concurrent_before_request_refreshes_once(self):
+        sync_credentials = BlockingRefreshCredentials()
+        adapter = sessions._SyncCredentialsAdapter(sync_credentials)
+        headers = [{} for _ in range(5)]
+
+        tasks = [
+            asyncio.create_task(adapter.before_request(Mock(), "GET", self.TEST_URL, h))
+            for h in headers
+        ]
+        await asyncio.to_thread(sync_credentials.refresh_started.wait, 5)
+        # Yield to the event loop so all tasks run until they await the refresh.
+        await asyncio.sleep(0)
+        sync_credentials.release_refresh.set()
+        await asyncio.gather(*tasks)
+
+        assert sync_credentials.refresh_calls == 1
+        assert all(h["authorization"] == "Bearer token" for h in headers)
+
+    @pytest.mark.asyncio
+    async def test_refresh_and_before_request_share_one_refresh(self):
+        sync_credentials = BlockingRefreshCredentials()
+        adapter = sessions._SyncCredentialsAdapter(sync_credentials)
+        headers = {}
+
+        refresh_task = asyncio.create_task(adapter.refresh(Mock()))
+        await asyncio.to_thread(sync_credentials.refresh_started.wait, 5)
+        before_request_task = asyncio.create_task(
+            adapter.before_request(Mock(), "GET", self.TEST_URL, headers)
+        )
+        # Yield to the event loop so before_request_task reaches the refresh.
+        await asyncio.sleep(0)
+        sync_credentials.release_refresh.set()
+        await asyncio.gather(refresh_task, before_request_task)
+
+        assert sync_credentials.max_in_flight_refreshes == 1
+        assert sync_credentials.refresh_calls == 1
+        assert headers["authorization"] == "Bearer token"
+
+    @pytest.mark.asyncio
+    async def test_cancelled_caller_does_not_abandon_refresh(self):
+        sync_credentials = BlockingRefreshCredentials()
+        adapter = sessions._SyncCredentialsAdapter(sync_credentials)
+
+        cancelled_task = asyncio.create_task(
+            adapter.before_request(Mock(), "GET", self.TEST_URL, {})
+        )
+        await asyncio.to_thread(sync_credentials.refresh_started.wait, 5)
+        cancelled_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await cancelled_task
+
+        # The refresh started on behalf of the cancelled request is still running:
+        # a new request must wait for it rather than start a second refresh.
+        headers = {}
+        waiting_task = asyncio.create_task(
+            adapter.before_request(Mock(), "GET", self.TEST_URL, headers)
+        )
+        await asyncio.sleep(0)
+        assert not waiting_task.done()
+        sync_credentials.release_refresh.set()
+        await waiting_task
+
+        assert sync_credentials.refresh_calls == 1
+        assert sync_credentials.max_in_flight_refreshes == 1
+        assert headers["authorization"] == "Bearer token"
+
+    @pytest.mark.asyncio
+    async def test_failed_refresh_is_not_reused(self):
+        sync_credentials = Mock(spec=google.auth.credentials.Credentials)
+        sync_credentials.refresh.side_effect = [RefreshError("refresh failed"), None]
+        adapter = sessions._SyncCredentialsAdapter(sync_credentials)
+
+        with pytest.raises(RefreshError):
+            await adapter.refresh(Mock())
+        await adapter.refresh(Mock())
+
+        assert sync_credentials.refresh.call_count == 2
+
+    @pytest.mark.asyncio
+    async def test_before_request_with_valid_credentials_does_not_wait_for_refresh(
+        self,
+    ):
+        sync_credentials = BlockingRefreshCredentials()
+        sync_credentials.token = "token"
+        adapter = sessions._SyncCredentialsAdapter(sync_credentials)
+        headers = {}
+
+        refresh_task = asyncio.create_task(adapter.refresh(Mock()))
+        await asyncio.to_thread(sync_credentials.refresh_started.wait, 5)
+        # Requests that already have a valid token must not wait for the refresh.
+        await asyncio.wait_for(
+            adapter.before_request(Mock(), "GET", self.TEST_URL, headers), timeout=5
+        )
+        assert headers["authorization"] == "Bearer token"
+
+        sync_credentials.release_refresh.set()
+        await refresh_task
+        assert sync_credentials.refresh_calls == 1

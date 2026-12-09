@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -80,6 +81,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -120,213 +133,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert InsightsConfigServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        InsightsConfigServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        InsightsConfigServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        InsightsConfigServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        InsightsConfigServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        InsightsConfigServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        InsightsConfigServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert InsightsConfigServiceClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert InsightsConfigServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert InsightsConfigServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                InsightsConfigServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert InsightsConfigServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert InsightsConfigServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert InsightsConfigServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert InsightsConfigServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            InsightsConfigServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert InsightsConfigServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert InsightsConfigServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert InsightsConfigServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert InsightsConfigServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert InsightsConfigServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert InsightsConfigServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert InsightsConfigServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert InsightsConfigServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert InsightsConfigServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert InsightsConfigServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                InsightsConfigServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert InsightsConfigServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert InsightsConfigServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -364,105 +183,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    InsightsConfigServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(InsightsConfigServiceClient),
-)
-@mock.patch.object(
-    InsightsConfigServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(InsightsConfigServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = InsightsConfigServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = InsightsConfigServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = InsightsConfigServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        InsightsConfigServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        InsightsConfigServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == InsightsConfigServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        InsightsConfigServiceClient._get_api_endpoint(
-            None, None, default_universe, "auto"
-        )
-        == default_endpoint
-    )
-    assert (
-        InsightsConfigServiceClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == InsightsConfigServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        InsightsConfigServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == InsightsConfigServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        InsightsConfigServiceClient._get_api_endpoint(
-            None, None, mock_universe, "never"
-        )
-        == mock_endpoint
-    )
-    assert (
-        InsightsConfigServiceClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        InsightsConfigServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        InsightsConfigServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        InsightsConfigServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        InsightsConfigServiceClient._get_universe_domain(None, None)
-        == InsightsConfigServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        InsightsConfigServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -998,11 +718,19 @@ def test_insights_config_service_client_get_mtls_endpoint_and_cert_source(client
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1045,11 +773,19 @@ def test_insights_config_service_client_get_mtls_endpoint_and_cert_source(client
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1385,8 +1121,8 @@ def test_insights_config_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        insights_config.ListInsightsConfigsRequest,
-        dict,
+        insights_config.ListInsightsConfigsRequest(),
+        {},
     ],
 )
 def test_list_insights_configs(request_type, transport: str = "grpc"):
@@ -1397,7 +1133,7 @@ def test_list_insights_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1450,12 +1186,13 @@ def test_list_insights_configs_non_empty_request_with_auto_populated_field():
         client.list_insights_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == insights_config.ListInsightsConfigsRequest(
+        request_msg = insights_config.ListInsightsConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_insights_configs_use_cached_wrapped_rpc():
@@ -1541,9 +1278,15 @@ async def test_list_insights_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        insights_config.ListInsightsConfigsRequest(),
+        {},
+    ],
+)
 async def test_list_insights_configs_async(
-    transport: str = "grpc_asyncio",
-    request_type=insights_config.ListInsightsConfigsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InsightsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1552,7 +1295,7 @@ async def test_list_insights_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1577,11 +1320,6 @@ async def test_list_insights_configs_async(
     assert isinstance(response, pagers.ListInsightsConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_insights_configs_async_from_dict():
-    await test_list_insights_configs_async(request_type=dict)
 
 
 def test_list_insights_configs_field_headers():
@@ -1786,6 +1524,9 @@ def test_list_insights_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, insights_config.InsightsConfig) for i in results)
@@ -1878,6 +1619,8 @@ async def test_list_insights_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1936,8 +1679,8 @@ async def test_list_insights_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcd_insights_config.CreateInsightsConfigRequest,
-        dict,
+        gcd_insights_config.CreateInsightsConfigRequest(),
+        {},
     ],
 )
 def test_create_insights_config(request_type, transport: str = "grpc"):
@@ -1948,7 +1691,7 @@ def test_create_insights_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1994,10 +1737,11 @@ def test_create_insights_config_non_empty_request_with_auto_populated_field():
         client.create_insights_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcd_insights_config.CreateInsightsConfigRequest(
+        request_msg = gcd_insights_config.CreateInsightsConfigRequest(
             parent="parent_value",
             insights_config_id="insights_config_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_insights_config_use_cached_wrapped_rpc():
@@ -2093,9 +1837,15 @@ async def test_create_insights_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcd_insights_config.CreateInsightsConfigRequest(),
+        {},
+    ],
+)
 async def test_create_insights_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcd_insights_config.CreateInsightsConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InsightsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2104,7 +1854,7 @@ async def test_create_insights_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2124,11 +1874,6 @@ async def test_create_insights_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_insights_config_async_from_dict():
-    await test_create_insights_config_async(request_type=dict)
 
 
 def test_create_insights_config_field_headers():
@@ -2317,8 +2062,8 @@ async def test_create_insights_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        insights_config.GetInsightsConfigRequest,
-        dict,
+        insights_config.GetInsightsConfigRequest(),
+        {},
     ],
 )
 def test_get_insights_config(request_type, transport: str = "grpc"):
@@ -2329,7 +2074,7 @@ def test_get_insights_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2382,9 +2127,10 @@ def test_get_insights_config_non_empty_request_with_auto_populated_field():
         client.get_insights_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == insights_config.GetInsightsConfigRequest(
+        request_msg = insights_config.GetInsightsConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_insights_config_use_cached_wrapped_rpc():
@@ -2469,10 +2215,14 @@ async def test_get_insights_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_insights_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=insights_config.GetInsightsConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        insights_config.GetInsightsConfigRequest(),
+        {},
+    ],
+)
+async def test_get_insights_config_async(request_type, transport: str = "grpc_asyncio"):
     client = InsightsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2480,7 +2230,7 @@ async def test_get_insights_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2507,11 +2257,6 @@ async def test_get_insights_config_async(
     assert response.name == "name_value"
     assert response.state == insights_config.InsightsConfig.State.PENDING
     assert response.reconciling is True
-
-
-@pytest.mark.asyncio
-async def test_get_insights_config_async_from_dict():
-    await test_get_insights_config_async(request_type=dict)
 
 
 def test_get_insights_config_field_headers():
@@ -2668,8 +2413,8 @@ async def test_get_insights_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        insights_config.UpdateInsightsConfigRequest,
-        dict,
+        insights_config.UpdateInsightsConfigRequest(),
+        {},
     ],
 )
 def test_update_insights_config(request_type, transport: str = "grpc"):
@@ -2680,7 +2425,7 @@ def test_update_insights_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2723,7 +2468,8 @@ def test_update_insights_config_non_empty_request_with_auto_populated_field():
         client.update_insights_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == insights_config.UpdateInsightsConfigRequest()
+        request_msg = insights_config.UpdateInsightsConfigRequest()
+        assert args[0] == request_msg
 
 
 def test_update_insights_config_use_cached_wrapped_rpc():
@@ -2819,9 +2565,15 @@ async def test_update_insights_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        insights_config.UpdateInsightsConfigRequest(),
+        {},
+    ],
+)
 async def test_update_insights_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=insights_config.UpdateInsightsConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InsightsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2830,7 +2582,7 @@ async def test_update_insights_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2850,11 +2602,6 @@ async def test_update_insights_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_insights_config_async_from_dict():
-    await test_update_insights_config_async(request_type=dict)
 
 
 def test_update_insights_config_field_headers():
@@ -2925,8 +2672,8 @@ async def test_update_insights_config_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        insights_config.DeleteInsightsConfigRequest,
-        dict,
+        insights_config.DeleteInsightsConfigRequest(),
+        {},
     ],
 )
 def test_delete_insights_config(request_type, transport: str = "grpc"):
@@ -2937,7 +2684,7 @@ def test_delete_insights_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2983,10 +2730,11 @@ def test_delete_insights_config_non_empty_request_with_auto_populated_field():
         client.delete_insights_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == insights_config.DeleteInsightsConfigRequest(
+        request_msg = insights_config.DeleteInsightsConfigRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_insights_config_use_cached_wrapped_rpc():
@@ -3082,9 +2830,15 @@ async def test_delete_insights_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        insights_config.DeleteInsightsConfigRequest(),
+        {},
+    ],
+)
 async def test_delete_insights_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=insights_config.DeleteInsightsConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InsightsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3093,7 +2847,7 @@ async def test_delete_insights_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3113,11 +2867,6 @@ async def test_delete_insights_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_insights_config_async_from_dict():
-    await test_delete_insights_config_async(request_type=dict)
 
 
 def test_delete_insights_config_field_headers():
@@ -3274,8 +3023,8 @@ async def test_delete_insights_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        insights_config.GetDeploymentEventRequest,
-        dict,
+        insights_config.GetDeploymentEventRequest(),
+        {},
     ],
 )
 def test_get_deployment_event(request_type, transport: str = "grpc"):
@@ -3286,7 +3035,7 @@ def test_get_deployment_event(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3338,9 +3087,10 @@ def test_get_deployment_event_non_empty_request_with_auto_populated_field():
         client.get_deployment_event(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == insights_config.GetDeploymentEventRequest(
+        request_msg = insights_config.GetDeploymentEventRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_deployment_event_use_cached_wrapped_rpc():
@@ -3425,9 +3175,15 @@ async def test_get_deployment_event_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        insights_config.GetDeploymentEventRequest(),
+        {},
+    ],
+)
 async def test_get_deployment_event_async(
-    transport: str = "grpc_asyncio",
-    request_type=insights_config.GetDeploymentEventRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InsightsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3436,7 +3192,7 @@ async def test_get_deployment_event_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3463,11 +3219,6 @@ async def test_get_deployment_event_async(
     assert response.name == "name_value"
     assert response.runtime_deployment_uri == "runtime_deployment_uri_value"
     assert response.state == insights_config.DeploymentEvent.State.STATE_ACTIVE
-
-
-@pytest.mark.asyncio
-async def test_get_deployment_event_async_from_dict():
-    await test_get_deployment_event_async(request_type=dict)
 
 
 def test_get_deployment_event_field_headers():
@@ -3624,8 +3375,8 @@ async def test_get_deployment_event_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        insights_config.ListDeploymentEventsRequest,
-        dict,
+        insights_config.ListDeploymentEventsRequest(),
+        {},
     ],
 )
 def test_list_deployment_events(request_type, transport: str = "grpc"):
@@ -3636,7 +3387,7 @@ def test_list_deployment_events(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3686,11 +3437,12 @@ def test_list_deployment_events_non_empty_request_with_auto_populated_field():
         client.list_deployment_events(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == insights_config.ListDeploymentEventsRequest(
+        request_msg = insights_config.ListDeploymentEventsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_deployment_events_use_cached_wrapped_rpc():
@@ -3776,9 +3528,15 @@ async def test_list_deployment_events_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        insights_config.ListDeploymentEventsRequest(),
+        {},
+    ],
+)
 async def test_list_deployment_events_async(
-    transport: str = "grpc_asyncio",
-    request_type=insights_config.ListDeploymentEventsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = InsightsConfigServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3787,7 +3545,7 @@ async def test_list_deployment_events_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3810,11 +3568,6 @@ async def test_list_deployment_events_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListDeploymentEventsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_deployment_events_async_from_dict():
-    await test_list_deployment_events_async(request_type=dict)
 
 
 def test_list_deployment_events_field_headers():
@@ -4019,6 +3772,9 @@ def test_list_deployment_events_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, insights_config.DeploymentEvent) for i in results)
@@ -4111,6 +3867,8 @@ async def test_list_deployment_events_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4222,28 +3980,29 @@ def test_list_insights_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_insights_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListInsightsConfigs,
+        "_BaseListInsightsConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_insights_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -4289,25 +4048,6 @@ def test_list_insights_configs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_insights_configs_rest_unset_required_fields():
-    transport = transports.InsightsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_insights_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_insights_configs_rest_flattened():
@@ -4422,6 +4162,9 @@ def test_list_insights_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_insights_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, insights_config.InsightsConfig) for i in results)
@@ -4493,9 +4236,14 @@ def test_create_insights_config_rest_required_fields(
     # verify fields with default values are dropped
     assert "insightsConfigId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_insights_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateInsightsConfig,
+        "_BaseCreateInsightsConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -4505,17 +4253,13 @@ def test_create_insights_config_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["insightsConfigId"] = "insights_config_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_insights_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "insights_config_id",
-            "validate_only",
+            "insightsConfigId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -4567,29 +4311,6 @@ def test_create_insights_config_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_insights_config_rest_unset_required_fields():
-    transport = transports.InsightsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_insights_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "insightsConfigId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "insightsConfigId",
-                "insightsConfig",
-            )
-        )
-    )
 
 
 def test_create_insights_config_rest_flattened():
@@ -4711,19 +4432,19 @@ def test_get_insights_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_insights_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetInsightsConfig,
+        "_BaseGetInsightsConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_insights_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -4769,15 +4490,6 @@ def test_get_insights_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_insights_config_rest_unset_required_fields():
-    transport = transports.InsightsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_insights_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_insights_config_rest_flattened():
@@ -4899,25 +4611,26 @@ def test_update_insights_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_insights_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateInsightsConfig,
+        "_BaseUpdateInsightsConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_insights_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
-            "request_id",
-            "validate_only",
+            "allowMissing",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -4959,24 +4672,6 @@ def test_update_insights_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_insights_config_rest_unset_required_fields():
-    transport = transports.InsightsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_insights_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("insightsConfig",))
-    )
 
 
 def test_delete_insights_config_rest_use_cached_wrapped_rpc():
@@ -5039,27 +4734,28 @@ def test_delete_insights_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_insights_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteInsightsConfig,
+        "_BaseDeleteInsightsConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_insights_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "etag",
-            "request_id",
-            "validate_only",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -5102,24 +4798,6 @@ def test_delete_insights_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_insights_config_rest_unset_required_fields():
-    transport = transports.InsightsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_insights_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "etag",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_delete_insights_config_rest_flattened():
@@ -5235,19 +4913,19 @@ def test_get_deployment_event_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_deployment_event._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDeploymentEvent,
+        "_BaseGetDeploymentEvent__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_deployment_event._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -5293,15 +4971,6 @@ def test_get_deployment_event_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_deployment_event_rest_unset_required_fields():
-    transport = transports.InsightsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_deployment_event._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_deployment_event_rest_flattened():
@@ -5420,27 +5089,28 @@ def test_list_deployment_events_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_deployment_events._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDeploymentEvents,
+        "_BaseListDeploymentEvents__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_deployment_events._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -5486,24 +5156,6 @@ def test_list_deployment_events_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_deployment_events_rest_unset_required_fields():
-    transport = transports.InsightsConfigServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_deployment_events._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_deployment_events_rest_flattened():
@@ -5621,6 +5273,9 @@ def test_list_deployment_events_rest_pager(transport: str = "rest"):
         }
 
         pager = client.list_deployment_events(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -5756,7 +5411,6 @@ def test_list_insights_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.ListInsightsConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5779,7 +5433,6 @@ def test_create_insights_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcd_insights_config.CreateInsightsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -5802,7 +5455,6 @@ def test_get_insights_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.GetInsightsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -5825,7 +5477,6 @@ def test_update_insights_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.UpdateInsightsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -5848,7 +5499,6 @@ def test_delete_insights_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.DeleteInsightsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -5871,7 +5521,6 @@ def test_get_deployment_event_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.GetDeploymentEventRequest()
-
         assert args[0] == request_msg
 
 
@@ -5894,7 +5543,6 @@ def test_list_deployment_events_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.ListDeploymentEventsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5938,7 +5586,6 @@ async def test_list_insights_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.ListInsightsConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5965,7 +5612,6 @@ async def test_create_insights_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcd_insights_config.CreateInsightsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -5996,7 +5642,6 @@ async def test_get_insights_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.GetInsightsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -6023,7 +5668,6 @@ async def test_update_insights_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.UpdateInsightsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -6050,7 +5694,6 @@ async def test_delete_insights_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.DeleteInsightsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -6081,7 +5724,6 @@ async def test_get_deployment_event_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.GetDeploymentEventRequest()
-
         assert args[0] == request_msg
 
 
@@ -6110,7 +5752,6 @@ async def test_list_deployment_events_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.ListDeploymentEventsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7726,7 +7367,6 @@ def test_list_insights_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.ListInsightsConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7748,7 +7388,6 @@ def test_create_insights_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcd_insights_config.CreateInsightsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -7770,7 +7409,6 @@ def test_get_insights_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.GetInsightsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -7792,7 +7430,6 @@ def test_update_insights_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.UpdateInsightsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -7814,7 +7451,6 @@ def test_delete_insights_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.DeleteInsightsConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -7836,7 +7472,6 @@ def test_get_deployment_event_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.GetDeploymentEventRequest()
-
         assert args[0] == request_msg
 
 
@@ -7858,7 +7493,6 @@ def test_list_deployment_events_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = insights_config.ListDeploymentEventsRequest()
-
         assert args[0] == request_msg
 
 

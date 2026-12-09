@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -94,6 +95,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -134,213 +147,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert DashboardsServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        DashboardsServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DashboardsServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DashboardsServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DashboardsServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DashboardsServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        DashboardsServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert DashboardsServiceClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert DashboardsServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert DashboardsServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                DashboardsServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert DashboardsServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert DashboardsServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert DashboardsServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert DashboardsServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            DashboardsServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert DashboardsServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert DashboardsServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert DashboardsServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert DashboardsServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert DashboardsServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert DashboardsServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert DashboardsServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert DashboardsServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert DashboardsServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert DashboardsServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                DashboardsServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert DashboardsServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert DashboardsServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -376,99 +195,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    DashboardsServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DashboardsServiceClient),
-)
-@mock.patch.object(
-    DashboardsServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DashboardsServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = DashboardsServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = DashboardsServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = DashboardsServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        DashboardsServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        DashboardsServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == DashboardsServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DashboardsServiceClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        DashboardsServiceClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == DashboardsServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DashboardsServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == DashboardsServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DashboardsServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        DashboardsServiceClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        DashboardsServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        DashboardsServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        DashboardsServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        DashboardsServiceClient._get_universe_domain(None, None)
-        == DashboardsServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        DashboardsServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -996,11 +722,19 @@ def test_dashboards_service_client_get_mtls_endpoint_and_cert_source(client_clas
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1043,11 +777,19 @@ def test_dashboards_service_client_get_mtls_endpoint_and_cert_source(client_clas
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1380,8 +1122,8 @@ def test_dashboards_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        dashboards_service.CreateDashboardRequest,
-        dict,
+        dashboards_service.CreateDashboardRequest(),
+        {},
     ],
 )
 def test_create_dashboard(request_type, transport: str = "grpc"):
@@ -1392,7 +1134,7 @@ def test_create_dashboard(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_dashboard), "__call__") as call:
@@ -1440,9 +1182,10 @@ def test_create_dashboard_non_empty_request_with_auto_populated_field():
         client.create_dashboard(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dashboards_service.CreateDashboardRequest(
+        request_msg = dashboards_service.CreateDashboardRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_dashboard_use_cached_wrapped_rpc():
@@ -1525,10 +1268,14 @@ async def test_create_dashboard_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_dashboard_async(
-    transport: str = "grpc_asyncio",
-    request_type=dashboards_service.CreateDashboardRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dashboards_service.CreateDashboardRequest(),
+        {},
+    ],
+)
+async def test_create_dashboard_async(request_type, transport: str = "grpc_asyncio"):
     client = DashboardsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1536,7 +1283,7 @@ async def test_create_dashboard_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_dashboard), "__call__") as call:
@@ -1561,11 +1308,6 @@ async def test_create_dashboard_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_create_dashboard_async_from_dict():
-    await test_create_dashboard_async(request_type=dict)
 
 
 def test_create_dashboard_field_headers():
@@ -1724,8 +1466,8 @@ async def test_create_dashboard_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dashboards_service.ListDashboardsRequest,
-        dict,
+        dashboards_service.ListDashboardsRequest(),
+        {},
     ],
 )
 def test_list_dashboards(request_type, transport: str = "grpc"):
@@ -1736,7 +1478,7 @@ def test_list_dashboards(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_dashboards), "__call__") as call:
@@ -1781,10 +1523,11 @@ def test_list_dashboards_non_empty_request_with_auto_populated_field():
         client.list_dashboards(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dashboards_service.ListDashboardsRequest(
+        request_msg = dashboards_service.ListDashboardsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_dashboards_use_cached_wrapped_rpc():
@@ -1865,10 +1608,14 @@ async def test_list_dashboards_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_dashboards_async(
-    transport: str = "grpc_asyncio",
-    request_type=dashboards_service.ListDashboardsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dashboards_service.ListDashboardsRequest(),
+        {},
+    ],
+)
+async def test_list_dashboards_async(request_type, transport: str = "grpc_asyncio"):
     client = DashboardsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1876,7 +1623,7 @@ async def test_list_dashboards_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_dashboards), "__call__") as call:
@@ -1897,11 +1644,6 @@ async def test_list_dashboards_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListDashboardsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_dashboards_async_from_dict():
-    await test_list_dashboards_async(request_type=dict)
 
 
 def test_list_dashboards_field_headers():
@@ -2096,6 +1838,9 @@ def test_list_dashboards_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dashboard.Dashboard) for i in results)
@@ -2184,6 +1929,8 @@ async def test_list_dashboards_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2240,8 +1987,8 @@ async def test_list_dashboards_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dashboards_service.GetDashboardRequest,
-        dict,
+        dashboards_service.GetDashboardRequest(),
+        {},
     ],
 )
 def test_get_dashboard(request_type, transport: str = "grpc"):
@@ -2252,7 +1999,7 @@ def test_get_dashboard(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_dashboard), "__call__") as call:
@@ -2300,9 +2047,10 @@ def test_get_dashboard_non_empty_request_with_auto_populated_field():
         client.get_dashboard(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dashboards_service.GetDashboardRequest(
+        request_msg = dashboards_service.GetDashboardRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_dashboard_use_cached_wrapped_rpc():
@@ -2383,9 +2131,14 @@ async def test_get_dashboard_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_dashboard_async(
-    transport: str = "grpc_asyncio", request_type=dashboards_service.GetDashboardRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dashboards_service.GetDashboardRequest(),
+        {},
+    ],
+)
+async def test_get_dashboard_async(request_type, transport: str = "grpc_asyncio"):
     client = DashboardsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2393,7 +2146,7 @@ async def test_get_dashboard_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_dashboard), "__call__") as call:
@@ -2418,11 +2171,6 @@ async def test_get_dashboard_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_dashboard_async_from_dict():
-    await test_get_dashboard_async(request_type=dict)
 
 
 def test_get_dashboard_field_headers():
@@ -2567,8 +2315,8 @@ async def test_get_dashboard_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dashboards_service.DeleteDashboardRequest,
-        dict,
+        dashboards_service.DeleteDashboardRequest(),
+        {},
     ],
 )
 def test_delete_dashboard(request_type, transport: str = "grpc"):
@@ -2579,7 +2327,7 @@ def test_delete_dashboard(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_dashboard), "__call__") as call:
@@ -2620,9 +2368,10 @@ def test_delete_dashboard_non_empty_request_with_auto_populated_field():
         client.delete_dashboard(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dashboards_service.DeleteDashboardRequest(
+        request_msg = dashboards_service.DeleteDashboardRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_dashboard_use_cached_wrapped_rpc():
@@ -2705,10 +2454,14 @@ async def test_delete_dashboard_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_dashboard_async(
-    transport: str = "grpc_asyncio",
-    request_type=dashboards_service.DeleteDashboardRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dashboards_service.DeleteDashboardRequest(),
+        {},
+    ],
+)
+async def test_delete_dashboard_async(request_type, transport: str = "grpc_asyncio"):
     client = DashboardsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2716,7 +2469,7 @@ async def test_delete_dashboard_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_dashboard), "__call__") as call:
@@ -2732,11 +2485,6 @@ async def test_delete_dashboard_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_dashboard_async_from_dict():
-    await test_delete_dashboard_async(request_type=dict)
 
 
 def test_delete_dashboard_field_headers():
@@ -2881,8 +2629,8 @@ async def test_delete_dashboard_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dashboards_service.UpdateDashboardRequest,
-        dict,
+        dashboards_service.UpdateDashboardRequest(),
+        {},
     ],
 )
 def test_update_dashboard(request_type, transport: str = "grpc"):
@@ -2893,7 +2641,7 @@ def test_update_dashboard(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_dashboard), "__call__") as call:
@@ -2939,7 +2687,8 @@ def test_update_dashboard_non_empty_request_with_auto_populated_field():
         client.update_dashboard(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dashboards_service.UpdateDashboardRequest()
+        request_msg = dashboards_service.UpdateDashboardRequest()
+        assert args[0] == request_msg
 
 
 def test_update_dashboard_use_cached_wrapped_rpc():
@@ -3022,10 +2771,14 @@ async def test_update_dashboard_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_dashboard_async(
-    transport: str = "grpc_asyncio",
-    request_type=dashboards_service.UpdateDashboardRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dashboards_service.UpdateDashboardRequest(),
+        {},
+    ],
+)
+async def test_update_dashboard_async(request_type, transport: str = "grpc_asyncio"):
     client = DashboardsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3033,7 +2786,7 @@ async def test_update_dashboard_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_dashboard), "__call__") as call:
@@ -3058,11 +2811,6 @@ async def test_update_dashboard_async(
     assert response.name == "name_value"
     assert response.display_name == "display_name_value"
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_update_dashboard_async_from_dict():
-    await test_update_dashboard_async(request_type=dict)
 
 
 def test_update_dashboard_field_headers():
@@ -3177,21 +2925,22 @@ def test_create_dashboard_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_dashboard._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateDashboard,
+        "_BaseCreateDashboard__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_dashboard._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("validate_only",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("validateOnly",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -3238,23 +2987,6 @@ def test_create_dashboard_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_dashboard_rest_unset_required_fields():
-    transport = transports.DashboardsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_dashboard._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("validateOnly",))
-        & set(
-            (
-                "parent",
-                "dashboard",
-            )
-        )
-    )
 
 
 def test_create_dashboard_rest_flattened():
@@ -3366,26 +3098,27 @@ def test_list_dashboards_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_dashboards._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDashboards,
+        "_BaseListDashboards__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_dashboards._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -3431,23 +3164,6 @@ def test_list_dashboards_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_dashboards_rest_unset_required_fields():
-    transport = transports.DashboardsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_dashboards._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_dashboards_rest_flattened():
@@ -3560,6 +3276,9 @@ def test_list_dashboards_rest_pager(transport: str = "rest"):
 
         pager = client.list_dashboards(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dashboard.Dashboard) for i in results)
@@ -3620,19 +3339,19 @@ def test_get_dashboard_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_dashboard._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDashboard,
+        "_BaseGetDashboard__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_dashboard._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -3678,15 +3397,6 @@ def test_get_dashboard_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_dashboard_rest_unset_required_fields():
-    transport = transports.DashboardsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_dashboard._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_dashboard_rest_flattened():
@@ -3798,19 +3508,19 @@ def test_delete_dashboard_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_dashboard._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteDashboard,
+        "_BaseDeleteDashboard__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_dashboard._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -3853,15 +3563,6 @@ def test_delete_dashboard_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_dashboard_rest_unset_required_fields():
-    transport = transports.DashboardsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_dashboard._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_dashboard_rest_flattened():
@@ -3970,19 +3671,20 @@ def test_update_dashboard_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_dashboard._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateDashboard,
+        "_BaseUpdateDashboard__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_dashboard._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("validate_only",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("validateOnly",))
 
     # verify required fields with non-default values are left alone
 
@@ -4027,15 +3729,6 @@ def test_update_dashboard_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_dashboard_rest_unset_required_fields():
-    transport = transports.DashboardsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_dashboard._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("validateOnly",)) & set(("dashboard",)))
 
 
 def test_credentials_transport_error():
@@ -4161,7 +3854,6 @@ def test_create_dashboard_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.CreateDashboardRequest()
-
         assert args[0] == request_msg
 
 
@@ -4182,7 +3874,6 @@ def test_list_dashboards_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.ListDashboardsRequest()
-
         assert args[0] == request_msg
 
 
@@ -4203,7 +3894,6 @@ def test_get_dashboard_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.GetDashboardRequest()
-
         assert args[0] == request_msg
 
 
@@ -4224,7 +3914,6 @@ def test_delete_dashboard_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.DeleteDashboardRequest()
-
         assert args[0] == request_msg
 
 
@@ -4245,7 +3934,6 @@ def test_update_dashboard_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.UpdateDashboardRequest()
-
         assert args[0] == request_msg
 
 
@@ -4288,7 +3976,6 @@ async def test_create_dashboard_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.CreateDashboardRequest()
-
         assert args[0] == request_msg
 
 
@@ -4315,7 +4002,6 @@ async def test_list_dashboards_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.ListDashboardsRequest()
-
         assert args[0] == request_msg
 
 
@@ -4344,7 +4030,6 @@ async def test_get_dashboard_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.GetDashboardRequest()
-
         assert args[0] == request_msg
 
 
@@ -4367,7 +4052,6 @@ async def test_delete_dashboard_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.DeleteDashboardRequest()
-
         assert args[0] == request_msg
 
 
@@ -4396,7 +4080,6 @@ async def test_update_dashboard_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.UpdateDashboardRequest()
-
         assert args[0] == request_msg
 
 
@@ -5581,7 +5264,6 @@ def test_create_dashboard_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.CreateDashboardRequest()
-
         assert args[0] == request_msg
 
 
@@ -5601,7 +5283,6 @@ def test_list_dashboards_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.ListDashboardsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5621,7 +5302,6 @@ def test_get_dashboard_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.GetDashboardRequest()
-
         assert args[0] == request_msg
 
 
@@ -5641,7 +5321,6 @@ def test_delete_dashboard_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.DeleteDashboardRequest()
-
         assert args[0] == request_msg
 
 
@@ -5661,7 +5340,6 @@ def test_update_dashboard_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dashboards_service.UpdateDashboardRequest()
-
         assert args[0] == request_msg
 
 

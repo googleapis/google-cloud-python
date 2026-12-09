@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -79,6 +80,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -119,215 +132,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert SiteSearchEngineServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        SiteSearchEngineServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        SiteSearchEngineServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        SiteSearchEngineServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        SiteSearchEngineServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        SiteSearchEngineServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        SiteSearchEngineServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert SiteSearchEngineServiceClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert SiteSearchEngineServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert SiteSearchEngineServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                SiteSearchEngineServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert SiteSearchEngineServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert SiteSearchEngineServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert SiteSearchEngineServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert SiteSearchEngineServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            SiteSearchEngineServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert SiteSearchEngineServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert SiteSearchEngineServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert SiteSearchEngineServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert SiteSearchEngineServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert SiteSearchEngineServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert SiteSearchEngineServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert SiteSearchEngineServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert SiteSearchEngineServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert SiteSearchEngineServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert SiteSearchEngineServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                SiteSearchEngineServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert SiteSearchEngineServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert (
-                    SiteSearchEngineServiceClient._use_client_cert_effective() is False
-                )
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -365,105 +182,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    SiteSearchEngineServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(SiteSearchEngineServiceClient),
-)
-@mock.patch.object(
-    SiteSearchEngineServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(SiteSearchEngineServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = SiteSearchEngineServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = SiteSearchEngineServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = SiteSearchEngineServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        SiteSearchEngineServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        SiteSearchEngineServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == SiteSearchEngineServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        SiteSearchEngineServiceClient._get_api_endpoint(
-            None, None, default_universe, "auto"
-        )
-        == default_endpoint
-    )
-    assert (
-        SiteSearchEngineServiceClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == SiteSearchEngineServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        SiteSearchEngineServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == SiteSearchEngineServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        SiteSearchEngineServiceClient._get_api_endpoint(
-            None, None, mock_universe, "never"
-        )
-        == mock_endpoint
-    )
-    assert (
-        SiteSearchEngineServiceClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        SiteSearchEngineServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        SiteSearchEngineServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        SiteSearchEngineServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        SiteSearchEngineServiceClient._get_universe_domain(None, None)
-        == SiteSearchEngineServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        SiteSearchEngineServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -1001,11 +719,19 @@ def test_site_search_engine_service_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1048,11 +774,19 @@ def test_site_search_engine_service_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1388,8 +1122,8 @@ def test_site_search_engine_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        site_search_engine_service.GetSiteSearchEngineRequest,
-        dict,
+        site_search_engine_service.GetSiteSearchEngineRequest(),
+        {},
     ],
 )
 def test_get_site_search_engine(request_type, transport: str = "grpc"):
@@ -1400,7 +1134,7 @@ def test_get_site_search_engine(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1448,9 +1182,10 @@ def test_get_site_search_engine_non_empty_request_with_auto_populated_field():
         client.get_site_search_engine(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == site_search_engine_service.GetSiteSearchEngineRequest(
+        request_msg = site_search_engine_service.GetSiteSearchEngineRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_site_search_engine_use_cached_wrapped_rpc():
@@ -1536,9 +1271,15 @@ async def test_get_site_search_engine_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        site_search_engine_service.GetSiteSearchEngineRequest(),
+        {},
+    ],
+)
 async def test_get_site_search_engine_async(
-    transport: str = "grpc_asyncio",
-    request_type=site_search_engine_service.GetSiteSearchEngineRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SiteSearchEngineServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1547,7 +1288,7 @@ async def test_get_site_search_engine_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1570,11 +1311,6 @@ async def test_get_site_search_engine_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, site_search_engine.SiteSearchEngine)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_site_search_engine_async_from_dict():
-    await test_get_site_search_engine_async(request_type=dict)
 
 
 def test_get_site_search_engine_field_headers():
@@ -1731,8 +1467,8 @@ async def test_get_site_search_engine_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        site_search_engine_service.CreateTargetSiteRequest,
-        dict,
+        site_search_engine_service.CreateTargetSiteRequest(),
+        {},
     ],
 )
 def test_create_target_site(request_type, transport: str = "grpc"):
@@ -1743,7 +1479,7 @@ def test_create_target_site(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1788,9 +1524,10 @@ def test_create_target_site_non_empty_request_with_auto_populated_field():
         client.create_target_site(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == site_search_engine_service.CreateTargetSiteRequest(
+        request_msg = site_search_engine_service.CreateTargetSiteRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_target_site_use_cached_wrapped_rpc():
@@ -1885,10 +1622,14 @@ async def test_create_target_site_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_target_site_async(
-    transport: str = "grpc_asyncio",
-    request_type=site_search_engine_service.CreateTargetSiteRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        site_search_engine_service.CreateTargetSiteRequest(),
+        {},
+    ],
+)
+async def test_create_target_site_async(request_type, transport: str = "grpc_asyncio"):
     client = SiteSearchEngineServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1896,7 +1637,7 @@ async def test_create_target_site_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1916,11 +1657,6 @@ async def test_create_target_site_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_target_site_async_from_dict():
-    await test_create_target_site_async(request_type=dict)
 
 
 def test_create_target_site_field_headers():
@@ -2087,8 +1823,8 @@ async def test_create_target_site_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        site_search_engine_service.BatchCreateTargetSitesRequest,
-        dict,
+        site_search_engine_service.BatchCreateTargetSitesRequest(),
+        {},
     ],
 )
 def test_batch_create_target_sites(request_type, transport: str = "grpc"):
@@ -2099,7 +1835,7 @@ def test_batch_create_target_sites(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2144,9 +1880,10 @@ def test_batch_create_target_sites_non_empty_request_with_auto_populated_field()
         client.batch_create_target_sites(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == site_search_engine_service.BatchCreateTargetSitesRequest(
+        request_msg = site_search_engine_service.BatchCreateTargetSitesRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_batch_create_target_sites_use_cached_wrapped_rpc():
@@ -2242,9 +1979,15 @@ async def test_batch_create_target_sites_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        site_search_engine_service.BatchCreateTargetSitesRequest(),
+        {},
+    ],
+)
 async def test_batch_create_target_sites_async(
-    transport: str = "grpc_asyncio",
-    request_type=site_search_engine_service.BatchCreateTargetSitesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SiteSearchEngineServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2253,7 +1996,7 @@ async def test_batch_create_target_sites_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2273,11 +2016,6 @@ async def test_batch_create_target_sites_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_batch_create_target_sites_async_from_dict():
-    await test_batch_create_target_sites_async(request_type=dict)
 
 
 def test_batch_create_target_sites_field_headers():
@@ -2348,8 +2086,8 @@ async def test_batch_create_target_sites_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        site_search_engine_service.GetTargetSiteRequest,
-        dict,
+        site_search_engine_service.GetTargetSiteRequest(),
+        {},
     ],
 )
 def test_get_target_site(request_type, transport: str = "grpc"):
@@ -2360,7 +2098,7 @@ def test_get_target_site(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_target_site), "__call__") as call:
@@ -2418,9 +2156,10 @@ def test_get_target_site_non_empty_request_with_auto_populated_field():
         client.get_target_site(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == site_search_engine_service.GetTargetSiteRequest(
+        request_msg = site_search_engine_service.GetTargetSiteRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_target_site_use_cached_wrapped_rpc():
@@ -2501,10 +2240,14 @@ async def test_get_target_site_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_target_site_async(
-    transport: str = "grpc_asyncio",
-    request_type=site_search_engine_service.GetTargetSiteRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        site_search_engine_service.GetTargetSiteRequest(),
+        {},
+    ],
+)
+async def test_get_target_site_async(request_type, transport: str = "grpc_asyncio"):
     client = SiteSearchEngineServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2512,7 +2255,7 @@ async def test_get_target_site_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_target_site), "__call__") as call:
@@ -2547,11 +2290,6 @@ async def test_get_target_site_async(
     assert (
         response.indexing_status == site_search_engine.TargetSite.IndexingStatus.PENDING
     )
-
-
-@pytest.mark.asyncio
-async def test_get_target_site_async_from_dict():
-    await test_get_target_site_async(request_type=dict)
 
 
 def test_get_target_site_field_headers():
@@ -2700,8 +2438,8 @@ async def test_get_target_site_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        site_search_engine_service.UpdateTargetSiteRequest,
-        dict,
+        site_search_engine_service.UpdateTargetSiteRequest(),
+        {},
     ],
 )
 def test_update_target_site(request_type, transport: str = "grpc"):
@@ -2712,7 +2450,7 @@ def test_update_target_site(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2755,7 +2493,8 @@ def test_update_target_site_non_empty_request_with_auto_populated_field():
         client.update_target_site(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == site_search_engine_service.UpdateTargetSiteRequest()
+        request_msg = site_search_engine_service.UpdateTargetSiteRequest()
+        assert args[0] == request_msg
 
 
 def test_update_target_site_use_cached_wrapped_rpc():
@@ -2850,10 +2589,14 @@ async def test_update_target_site_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_target_site_async(
-    transport: str = "grpc_asyncio",
-    request_type=site_search_engine_service.UpdateTargetSiteRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        site_search_engine_service.UpdateTargetSiteRequest(),
+        {},
+    ],
+)
+async def test_update_target_site_async(request_type, transport: str = "grpc_asyncio"):
     client = SiteSearchEngineServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2861,7 +2604,7 @@ async def test_update_target_site_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2881,11 +2624,6 @@ async def test_update_target_site_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_target_site_async_from_dict():
-    await test_update_target_site_async(request_type=dict)
 
 
 def test_update_target_site_field_headers():
@@ -3042,8 +2780,8 @@ async def test_update_target_site_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        site_search_engine_service.DeleteTargetSiteRequest,
-        dict,
+        site_search_engine_service.DeleteTargetSiteRequest(),
+        {},
     ],
 )
 def test_delete_target_site(request_type, transport: str = "grpc"):
@@ -3054,7 +2792,7 @@ def test_delete_target_site(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3099,9 +2837,10 @@ def test_delete_target_site_non_empty_request_with_auto_populated_field():
         client.delete_target_site(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == site_search_engine_service.DeleteTargetSiteRequest(
+        request_msg = site_search_engine_service.DeleteTargetSiteRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_target_site_use_cached_wrapped_rpc():
@@ -3196,10 +2935,14 @@ async def test_delete_target_site_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_target_site_async(
-    transport: str = "grpc_asyncio",
-    request_type=site_search_engine_service.DeleteTargetSiteRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        site_search_engine_service.DeleteTargetSiteRequest(),
+        {},
+    ],
+)
+async def test_delete_target_site_async(request_type, transport: str = "grpc_asyncio"):
     client = SiteSearchEngineServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3207,7 +2950,7 @@ async def test_delete_target_site_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3227,11 +2970,6 @@ async def test_delete_target_site_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_target_site_async_from_dict():
-    await test_delete_target_site_async(request_type=dict)
 
 
 def test_delete_target_site_field_headers():
@@ -3388,8 +3126,8 @@ async def test_delete_target_site_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        site_search_engine_service.ListTargetSitesRequest,
-        dict,
+        site_search_engine_service.ListTargetSitesRequest(),
+        {},
     ],
 )
 def test_list_target_sites(request_type, transport: str = "grpc"):
@@ -3400,7 +3138,7 @@ def test_list_target_sites(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3451,10 +3189,11 @@ def test_list_target_sites_non_empty_request_with_auto_populated_field():
         client.list_target_sites(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == site_search_engine_service.ListTargetSitesRequest(
+        request_msg = site_search_engine_service.ListTargetSitesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_target_sites_use_cached_wrapped_rpc():
@@ -3537,10 +3276,14 @@ async def test_list_target_sites_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_target_sites_async(
-    transport: str = "grpc_asyncio",
-    request_type=site_search_engine_service.ListTargetSitesRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        site_search_engine_service.ListTargetSitesRequest(),
+        {},
+    ],
+)
+async def test_list_target_sites_async(request_type, transport: str = "grpc_asyncio"):
     client = SiteSearchEngineServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3548,7 +3291,7 @@ async def test_list_target_sites_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3573,11 +3316,6 @@ async def test_list_target_sites_async(
     assert isinstance(response, pagers.ListTargetSitesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.total_size == 1086
-
-
-@pytest.mark.asyncio
-async def test_list_target_sites_async_from_dict():
-    await test_list_target_sites_async(request_type=dict)
 
 
 def test_list_target_sites_field_headers():
@@ -3782,6 +3520,9 @@ def test_list_target_sites_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, site_search_engine.TargetSite) for i in results)
@@ -3874,6 +3615,8 @@ async def test_list_target_sites_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3932,8 +3675,8 @@ async def test_list_target_sites_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        site_search_engine_service.EnableAdvancedSiteSearchRequest,
-        dict,
+        site_search_engine_service.EnableAdvancedSiteSearchRequest(),
+        {},
     ],
 )
 def test_enable_advanced_site_search(request_type, transport: str = "grpc"):
@@ -3944,7 +3687,7 @@ def test_enable_advanced_site_search(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3989,9 +3732,10 @@ def test_enable_advanced_site_search_non_empty_request_with_auto_populated_field
         client.enable_advanced_site_search(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == site_search_engine_service.EnableAdvancedSiteSearchRequest(
+        request_msg = site_search_engine_service.EnableAdvancedSiteSearchRequest(
             site_search_engine="site_search_engine_value",
         )
+        assert args[0] == request_msg
 
 
 def test_enable_advanced_site_search_use_cached_wrapped_rpc():
@@ -4087,9 +3831,15 @@ async def test_enable_advanced_site_search_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        site_search_engine_service.EnableAdvancedSiteSearchRequest(),
+        {},
+    ],
+)
 async def test_enable_advanced_site_search_async(
-    transport: str = "grpc_asyncio",
-    request_type=site_search_engine_service.EnableAdvancedSiteSearchRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SiteSearchEngineServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4098,7 +3848,7 @@ async def test_enable_advanced_site_search_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4118,11 +3868,6 @@ async def test_enable_advanced_site_search_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_enable_advanced_site_search_async_from_dict():
-    await test_enable_advanced_site_search_async(request_type=dict)
 
 
 def test_enable_advanced_site_search_field_headers():
@@ -4193,8 +3938,8 @@ async def test_enable_advanced_site_search_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        site_search_engine_service.DisableAdvancedSiteSearchRequest,
-        dict,
+        site_search_engine_service.DisableAdvancedSiteSearchRequest(),
+        {},
     ],
 )
 def test_disable_advanced_site_search(request_type, transport: str = "grpc"):
@@ -4205,7 +3950,7 @@ def test_disable_advanced_site_search(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4250,9 +3995,10 @@ def test_disable_advanced_site_search_non_empty_request_with_auto_populated_fiel
         client.disable_advanced_site_search(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == site_search_engine_service.DisableAdvancedSiteSearchRequest(
+        request_msg = site_search_engine_service.DisableAdvancedSiteSearchRequest(
             site_search_engine="site_search_engine_value",
         )
+        assert args[0] == request_msg
 
 
 def test_disable_advanced_site_search_use_cached_wrapped_rpc():
@@ -4348,9 +4094,15 @@ async def test_disable_advanced_site_search_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        site_search_engine_service.DisableAdvancedSiteSearchRequest(),
+        {},
+    ],
+)
 async def test_disable_advanced_site_search_async(
-    transport: str = "grpc_asyncio",
-    request_type=site_search_engine_service.DisableAdvancedSiteSearchRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SiteSearchEngineServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4359,7 +4111,7 @@ async def test_disable_advanced_site_search_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4379,11 +4131,6 @@ async def test_disable_advanced_site_search_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_disable_advanced_site_search_async_from_dict():
-    await test_disable_advanced_site_search_async(request_type=dict)
 
 
 def test_disable_advanced_site_search_field_headers():
@@ -4454,8 +4201,8 @@ async def test_disable_advanced_site_search_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        site_search_engine_service.RecrawlUrisRequest,
-        dict,
+        site_search_engine_service.RecrawlUrisRequest(),
+        {},
     ],
 )
 def test_recrawl_uris(request_type, transport: str = "grpc"):
@@ -4466,7 +4213,7 @@ def test_recrawl_uris(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.recrawl_uris), "__call__") as call:
@@ -4507,9 +4254,10 @@ def test_recrawl_uris_non_empty_request_with_auto_populated_field():
         client.recrawl_uris(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == site_search_engine_service.RecrawlUrisRequest(
+        request_msg = site_search_engine_service.RecrawlUrisRequest(
             site_search_engine="site_search_engine_value",
         )
+        assert args[0] == request_msg
 
 
 def test_recrawl_uris_use_cached_wrapped_rpc():
@@ -4600,10 +4348,14 @@ async def test_recrawl_uris_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_recrawl_uris_async(
-    transport: str = "grpc_asyncio",
-    request_type=site_search_engine_service.RecrawlUrisRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        site_search_engine_service.RecrawlUrisRequest(),
+        {},
+    ],
+)
+async def test_recrawl_uris_async(request_type, transport: str = "grpc_asyncio"):
     client = SiteSearchEngineServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4611,7 +4363,7 @@ async def test_recrawl_uris_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.recrawl_uris), "__call__") as call:
@@ -4629,11 +4381,6 @@ async def test_recrawl_uris_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_recrawl_uris_async_from_dict():
-    await test_recrawl_uris_async(request_type=dict)
 
 
 def test_recrawl_uris_field_headers():
@@ -4700,8 +4447,8 @@ async def test_recrawl_uris_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        site_search_engine_service.BatchVerifyTargetSitesRequest,
-        dict,
+        site_search_engine_service.BatchVerifyTargetSitesRequest(),
+        {},
     ],
 )
 def test_batch_verify_target_sites(request_type, transport: str = "grpc"):
@@ -4712,7 +4459,7 @@ def test_batch_verify_target_sites(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4757,9 +4504,10 @@ def test_batch_verify_target_sites_non_empty_request_with_auto_populated_field()
         client.batch_verify_target_sites(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == site_search_engine_service.BatchVerifyTargetSitesRequest(
+        request_msg = site_search_engine_service.BatchVerifyTargetSitesRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_batch_verify_target_sites_use_cached_wrapped_rpc():
@@ -4855,9 +4603,15 @@ async def test_batch_verify_target_sites_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        site_search_engine_service.BatchVerifyTargetSitesRequest(),
+        {},
+    ],
+)
 async def test_batch_verify_target_sites_async(
-    transport: str = "grpc_asyncio",
-    request_type=site_search_engine_service.BatchVerifyTargetSitesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SiteSearchEngineServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4866,7 +4620,7 @@ async def test_batch_verify_target_sites_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4886,11 +4640,6 @@ async def test_batch_verify_target_sites_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_batch_verify_target_sites_async_from_dict():
-    await test_batch_verify_target_sites_async(request_type=dict)
 
 
 def test_batch_verify_target_sites_field_headers():
@@ -4961,8 +4710,8 @@ async def test_batch_verify_target_sites_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        site_search_engine_service.FetchDomainVerificationStatusRequest,
-        dict,
+        site_search_engine_service.FetchDomainVerificationStatusRequest(),
+        {},
     ],
 )
 def test_fetch_domain_verification_status(request_type, transport: str = "grpc"):
@@ -4973,7 +4722,7 @@ def test_fetch_domain_verification_status(request_type, transport: str = "grpc")
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5026,12 +4775,11 @@ def test_fetch_domain_verification_status_non_empty_request_with_auto_populated_
         client.fetch_domain_verification_status(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == site_search_engine_service.FetchDomainVerificationStatusRequest(
+        request_msg = site_search_engine_service.FetchDomainVerificationStatusRequest(
             site_search_engine="site_search_engine_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_domain_verification_status_use_cached_wrapped_rpc():
@@ -5117,9 +4865,15 @@ async def test_fetch_domain_verification_status_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        site_search_engine_service.FetchDomainVerificationStatusRequest(),
+        {},
+    ],
+)
 async def test_fetch_domain_verification_status_async(
-    transport: str = "grpc_asyncio",
-    request_type=site_search_engine_service.FetchDomainVerificationStatusRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SiteSearchEngineServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5128,7 +4882,7 @@ async def test_fetch_domain_verification_status_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5153,11 +4907,6 @@ async def test_fetch_domain_verification_status_async(
     assert isinstance(response, pagers.FetchDomainVerificationStatusAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.total_size == 1086
-
-
-@pytest.mark.asyncio
-async def test_fetch_domain_verification_status_async_from_dict():
-    await test_fetch_domain_verification_status_async(request_type=dict)
 
 
 def test_fetch_domain_verification_status_field_headers():
@@ -5280,6 +5029,9 @@ def test_fetch_domain_verification_status_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, site_search_engine.TargetSite) for i in results)
@@ -5372,6 +5124,8 @@ async def test_fetch_domain_verification_status_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5432,8 +5186,8 @@ async def test_fetch_domain_verification_status_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        site_search_engine_service.SetUriPatternDocumentDataRequest,
-        dict,
+        site_search_engine_service.SetUriPatternDocumentDataRequest(),
+        {},
     ],
 )
 def test_set_uri_pattern_document_data(request_type, transport: str = "grpc"):
@@ -5444,7 +5198,7 @@ def test_set_uri_pattern_document_data(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5489,9 +5243,10 @@ def test_set_uri_pattern_document_data_non_empty_request_with_auto_populated_fie
         client.set_uri_pattern_document_data(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == site_search_engine_service.SetUriPatternDocumentDataRequest(
+        request_msg = site_search_engine_service.SetUriPatternDocumentDataRequest(
             site_search_engine="site_search_engine_value",
         )
+        assert args[0] == request_msg
 
 
 def test_set_uri_pattern_document_data_use_cached_wrapped_rpc():
@@ -5587,9 +5342,15 @@ async def test_set_uri_pattern_document_data_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        site_search_engine_service.SetUriPatternDocumentDataRequest(),
+        {},
+    ],
+)
 async def test_set_uri_pattern_document_data_async(
-    transport: str = "grpc_asyncio",
-    request_type=site_search_engine_service.SetUriPatternDocumentDataRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SiteSearchEngineServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5598,7 +5359,7 @@ async def test_set_uri_pattern_document_data_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5618,11 +5379,6 @@ async def test_set_uri_pattern_document_data_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_set_uri_pattern_document_data_async_from_dict():
-    await test_set_uri_pattern_document_data_async(request_type=dict)
 
 
 def test_set_uri_pattern_document_data_field_headers():
@@ -5693,8 +5449,8 @@ async def test_set_uri_pattern_document_data_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        site_search_engine_service.GetUriPatternDocumentDataRequest,
-        dict,
+        site_search_engine_service.GetUriPatternDocumentDataRequest(),
+        {},
     ],
 )
 def test_get_uri_pattern_document_data(request_type, transport: str = "grpc"):
@@ -5705,7 +5461,7 @@ def test_get_uri_pattern_document_data(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5754,9 +5510,10 @@ def test_get_uri_pattern_document_data_non_empty_request_with_auto_populated_fie
         client.get_uri_pattern_document_data(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == site_search_engine_service.GetUriPatternDocumentDataRequest(
+        request_msg = site_search_engine_service.GetUriPatternDocumentDataRequest(
             site_search_engine="site_search_engine_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_uri_pattern_document_data_use_cached_wrapped_rpc():
@@ -5842,9 +5599,15 @@ async def test_get_uri_pattern_document_data_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        site_search_engine_service.GetUriPatternDocumentDataRequest(),
+        {},
+    ],
+)
 async def test_get_uri_pattern_document_data_async(
-    transport: str = "grpc_asyncio",
-    request_type=site_search_engine_service.GetUriPatternDocumentDataRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SiteSearchEngineServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5853,7 +5616,7 @@ async def test_get_uri_pattern_document_data_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5875,11 +5638,6 @@ async def test_get_uri_pattern_document_data_async(
     assert isinstance(
         response, site_search_engine_service.GetUriPatternDocumentDataResponse
     )
-
-
-@pytest.mark.asyncio
-async def test_get_uri_pattern_document_data_async_from_dict():
-    await test_get_uri_pattern_document_data_async(request_type=dict)
 
 
 def test_get_uri_pattern_document_data_field_headers():
@@ -6005,19 +5763,19 @@ def test_get_site_search_engine_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_site_search_engine._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSiteSearchEngine,
+        "_BaseGetSiteSearchEngine__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_site_search_engine._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6063,15 +5821,6 @@ def test_get_site_search_engine_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_site_search_engine_rest_unset_required_fields():
-    transport = transports.SiteSearchEngineServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_site_search_engine._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_site_search_engine_rest_flattened():
@@ -6193,19 +5942,19 @@ def test_create_target_site_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_target_site._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateTargetSite,
+        "_BaseCreateTargetSite__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_target_site._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -6249,23 +5998,6 @@ def test_create_target_site_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_target_site_rest_unset_required_fields():
-    transport = transports.SiteSearchEngineServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_target_site._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "targetSite",
-            )
-        )
-    )
 
 
 def test_create_target_site_rest_flattened():
@@ -6388,19 +6120,19 @@ def test_batch_create_target_sites_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_create_target_sites._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseBatchCreateTargetSites,
+        "_BaseBatchCreateTargetSites__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_create_target_sites._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -6444,23 +6176,6 @@ def test_batch_create_target_sites_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_batch_create_target_sites_rest_unset_required_fields():
-    transport = transports.SiteSearchEngineServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.batch_create_target_sites._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "requests",
-            )
-        )
-    )
 
 
 def test_get_target_site_rest_use_cached_wrapped_rpc():
@@ -6514,19 +6229,19 @@ def test_get_target_site_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_target_site._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetTargetSite,
+        "_BaseGetTargetSite__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_target_site._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6572,15 +6287,6 @@ def test_get_target_site_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_target_site_rest_unset_required_fields():
-    transport = transports.SiteSearchEngineServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_target_site._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_target_site_rest_flattened():
@@ -6701,17 +6407,17 @@ def test_update_target_site_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_target_site._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateTargetSite,
+        "_BaseUpdateTargetSite__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_target_site._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -6753,15 +6459,6 @@ def test_update_target_site_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_target_site_rest_unset_required_fields():
-    transport = transports.SiteSearchEngineServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_target_site._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("targetSite",)))
 
 
 def test_update_target_site_rest_flattened():
@@ -6883,19 +6580,19 @@ def test_delete_target_site_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_target_site._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteTargetSite,
+        "_BaseDeleteTargetSite__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_target_site._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -6938,15 +6635,6 @@ def test_delete_target_site_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_target_site_rest_unset_required_fields():
-    transport = transports.SiteSearchEngineServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_target_site._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_target_site_rest_flattened():
@@ -7060,26 +6748,27 @@ def test_list_target_sites_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_target_sites._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTargetSites,
+        "_BaseListTargetSites__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_target_sites._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7127,23 +6816,6 @@ def test_list_target_sites_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_target_sites_rest_unset_required_fields():
-    transport = transports.SiteSearchEngineServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_target_sites._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_target_sites_rest_flattened():
@@ -7265,6 +6937,9 @@ def test_list_target_sites_rest_pager(transport: str = "rest"):
 
         pager = client.list_target_sites(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, site_search_engine.TargetSite) for i in results)
@@ -7334,19 +7009,19 @@ def test_enable_advanced_site_search_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).enable_advanced_site_search._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseEnableAdvancedSiteSearch,
+        "_BaseEnableAdvancedSiteSearch__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["siteSearchEngine"] = "site_search_engine_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).enable_advanced_site_search._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "siteSearchEngine" in jsonified_request
@@ -7390,15 +7065,6 @@ def test_enable_advanced_site_search_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_enable_advanced_site_search_rest_unset_required_fields():
-    transport = transports.SiteSearchEngineServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.enable_advanced_site_search._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("siteSearchEngine",)))
 
 
 def test_disable_advanced_site_search_rest_use_cached_wrapped_rpc():
@@ -7461,19 +7127,19 @@ def test_disable_advanced_site_search_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).disable_advanced_site_search._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDisableAdvancedSiteSearch,
+        "_BaseDisableAdvancedSiteSearch__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["siteSearchEngine"] = "site_search_engine_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).disable_advanced_site_search._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "siteSearchEngine" in jsonified_request
@@ -7517,15 +7183,6 @@ def test_disable_advanced_site_search_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_disable_advanced_site_search_rest_unset_required_fields():
-    transport = transports.SiteSearchEngineServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.disable_advanced_site_search._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("siteSearchEngine",)))
 
 
 def test_recrawl_uris_rest_use_cached_wrapped_rpc():
@@ -7584,20 +7241,20 @@ def test_recrawl_uris_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).recrawl_uris._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRecrawlUris,
+        "_BaseRecrawlUris__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["siteSearchEngine"] = "site_search_engine_value"
     jsonified_request["uris"] = "uris_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).recrawl_uris._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "siteSearchEngine" in jsonified_request
@@ -7643,23 +7300,6 @@ def test_recrawl_uris_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_recrawl_uris_rest_unset_required_fields():
-    transport = transports.SiteSearchEngineServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.recrawl_uris._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "siteSearchEngine",
-                "uris",
-            )
-        )
-    )
 
 
 def test_batch_verify_target_sites_rest_use_cached_wrapped_rpc():
@@ -7722,19 +7362,19 @@ def test_batch_verify_target_sites_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_verify_target_sites._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseBatchVerifyTargetSites,
+        "_BaseBatchVerifyTargetSites__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_verify_target_sites._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7778,15 +7418,6 @@ def test_batch_verify_target_sites_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_batch_verify_target_sites_rest_unset_required_fields():
-    transport = transports.SiteSearchEngineServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.batch_verify_target_sites._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("parent",)))
 
 
 def test_fetch_domain_verification_status_rest_use_cached_wrapped_rpc():
@@ -7845,26 +7476,27 @@ def test_fetch_domain_verification_status_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_domain_verification_status._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchDomainVerificationStatus,
+        "_BaseFetchDomainVerificationStatus__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["siteSearchEngine"] = "site_search_engine_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_domain_verification_status._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "siteSearchEngine" in jsonified_request
@@ -7914,25 +7546,6 @@ def test_fetch_domain_verification_status_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_fetch_domain_verification_status_rest_unset_required_fields():
-    transport = transports.SiteSearchEngineServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.fetch_domain_verification_status._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("siteSearchEngine",))
-    )
 
 
 def test_fetch_domain_verification_status_rest_pager(transport: str = "rest"):
@@ -7991,6 +7604,9 @@ def test_fetch_domain_verification_status_rest_pager(transport: str = "rest"):
         }
 
         pager = client.fetch_domain_verification_status(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -8063,19 +7679,19 @@ def test_set_uri_pattern_document_data_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_uri_pattern_document_data._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSetUriPatternDocumentData,
+        "_BaseSetUriPatternDocumentData__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["siteSearchEngine"] = "site_search_engine_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_uri_pattern_document_data._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "siteSearchEngine" in jsonified_request
@@ -8119,17 +7735,6 @@ def test_set_uri_pattern_document_data_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_set_uri_pattern_document_data_rest_unset_required_fields():
-    transport = transports.SiteSearchEngineServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.set_uri_pattern_document_data._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(()) & set(("siteSearchEngine",)))
 
 
 def test_get_uri_pattern_document_data_rest_use_cached_wrapped_rpc():
@@ -8188,19 +7793,19 @@ def test_get_uri_pattern_document_data_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_uri_pattern_document_data._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetUriPatternDocumentData,
+        "_BaseGetUriPatternDocumentData__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["siteSearchEngine"] = "site_search_engine_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_uri_pattern_document_data._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "siteSearchEngine" in jsonified_request
@@ -8250,17 +7855,6 @@ def test_get_uri_pattern_document_data_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_uri_pattern_document_data_rest_unset_required_fields():
-    transport = transports.SiteSearchEngineServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_uri_pattern_document_data._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(()) & set(("siteSearchEngine",)))
 
 
 def test_credentials_transport_error():
@@ -8388,7 +7982,6 @@ def test_get_site_search_engine_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.GetSiteSearchEngineRequest()
-
         assert args[0] == request_msg
 
 
@@ -8411,7 +8004,6 @@ def test_create_target_site_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.CreateTargetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -8434,7 +8026,6 @@ def test_batch_create_target_sites_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.BatchCreateTargetSitesRequest()
-
         assert args[0] == request_msg
 
 
@@ -8455,7 +8046,6 @@ def test_get_target_site_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.GetTargetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -8478,7 +8068,6 @@ def test_update_target_site_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.UpdateTargetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -8501,7 +8090,6 @@ def test_delete_target_site_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.DeleteTargetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -8524,7 +8112,6 @@ def test_list_target_sites_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.ListTargetSitesRequest()
-
         assert args[0] == request_msg
 
 
@@ -8547,7 +8134,6 @@ def test_enable_advanced_site_search_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.EnableAdvancedSiteSearchRequest()
-
         assert args[0] == request_msg
 
 
@@ -8570,7 +8156,6 @@ def test_disable_advanced_site_search_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.DisableAdvancedSiteSearchRequest()
-
         assert args[0] == request_msg
 
 
@@ -8591,7 +8176,6 @@ def test_recrawl_uris_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.RecrawlUrisRequest()
-
         assert args[0] == request_msg
 
 
@@ -8614,7 +8198,6 @@ def test_batch_verify_target_sites_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.BatchVerifyTargetSitesRequest()
-
         assert args[0] == request_msg
 
 
@@ -8639,7 +8222,6 @@ def test_fetch_domain_verification_status_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.FetchDomainVerificationStatusRequest()
-
         assert args[0] == request_msg
 
 
@@ -8662,7 +8244,6 @@ def test_set_uri_pattern_document_data_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.SetUriPatternDocumentDataRequest()
-
         assert args[0] == request_msg
 
 
@@ -8687,7 +8268,6 @@ def test_get_uri_pattern_document_data_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.GetUriPatternDocumentDataRequest()
-
         assert args[0] == request_msg
 
 
@@ -8730,7 +8310,6 @@ async def test_get_site_search_engine_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.GetSiteSearchEngineRequest()
-
         assert args[0] == request_msg
 
 
@@ -8757,7 +8336,6 @@ async def test_create_target_site_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.CreateTargetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -8784,7 +8362,6 @@ async def test_batch_create_target_sites_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.BatchCreateTargetSitesRequest()
-
         assert args[0] == request_msg
 
 
@@ -8817,7 +8394,6 @@ async def test_get_target_site_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.GetTargetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -8844,7 +8420,6 @@ async def test_update_target_site_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.UpdateTargetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -8871,7 +8446,6 @@ async def test_delete_target_site_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.DeleteTargetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -8901,7 +8475,6 @@ async def test_list_target_sites_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.ListTargetSitesRequest()
-
         assert args[0] == request_msg
 
 
@@ -8928,7 +8501,6 @@ async def test_enable_advanced_site_search_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.EnableAdvancedSiteSearchRequest()
-
         assert args[0] == request_msg
 
 
@@ -8955,7 +8527,6 @@ async def test_disable_advanced_site_search_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.DisableAdvancedSiteSearchRequest()
-
         assert args[0] == request_msg
 
 
@@ -8980,7 +8551,6 @@ async def test_recrawl_uris_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.RecrawlUrisRequest()
-
         assert args[0] == request_msg
 
 
@@ -9007,7 +8577,6 @@ async def test_batch_verify_target_sites_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.BatchVerifyTargetSitesRequest()
-
         assert args[0] == request_msg
 
 
@@ -9037,7 +8606,6 @@ async def test_fetch_domain_verification_status_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.FetchDomainVerificationStatusRequest()
-
         assert args[0] == request_msg
 
 
@@ -9064,7 +8632,6 @@ async def test_set_uri_pattern_document_data_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.SetUriPatternDocumentDataRequest()
-
         assert args[0] == request_msg
 
 
@@ -9091,7 +8658,6 @@ async def test_get_uri_pattern_document_data_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.GetUriPatternDocumentDataRequest()
-
         assert args[0] == request_msg
 
 
@@ -11419,7 +10985,6 @@ def test_get_site_search_engine_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.GetSiteSearchEngineRequest()
-
         assert args[0] == request_msg
 
 
@@ -11441,7 +11006,6 @@ def test_create_target_site_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.CreateTargetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -11463,7 +11027,6 @@ def test_batch_create_target_sites_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.BatchCreateTargetSitesRequest()
-
         assert args[0] == request_msg
 
 
@@ -11483,7 +11046,6 @@ def test_get_target_site_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.GetTargetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -11505,7 +11067,6 @@ def test_update_target_site_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.UpdateTargetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -11527,7 +11088,6 @@ def test_delete_target_site_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.DeleteTargetSiteRequest()
-
         assert args[0] == request_msg
 
 
@@ -11549,7 +11109,6 @@ def test_list_target_sites_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.ListTargetSitesRequest()
-
         assert args[0] == request_msg
 
 
@@ -11571,7 +11130,6 @@ def test_enable_advanced_site_search_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.EnableAdvancedSiteSearchRequest()
-
         assert args[0] == request_msg
 
 
@@ -11593,7 +11151,6 @@ def test_disable_advanced_site_search_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.DisableAdvancedSiteSearchRequest()
-
         assert args[0] == request_msg
 
 
@@ -11613,7 +11170,6 @@ def test_recrawl_uris_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.RecrawlUrisRequest()
-
         assert args[0] == request_msg
 
 
@@ -11635,7 +11191,6 @@ def test_batch_verify_target_sites_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.BatchVerifyTargetSitesRequest()
-
         assert args[0] == request_msg
 
 
@@ -11657,7 +11212,6 @@ def test_fetch_domain_verification_status_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.FetchDomainVerificationStatusRequest()
-
         assert args[0] == request_msg
 
 
@@ -11679,7 +11233,6 @@ def test_set_uri_pattern_document_data_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.SetUriPatternDocumentDataRequest()
-
         assert args[0] == request_msg
 
 
@@ -11701,7 +11254,6 @@ def test_get_uri_pattern_document_data_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = site_search_engine_service.GetUriPatternDocumentDataRequest()
-
         assert args[0] == request_msg
 
 

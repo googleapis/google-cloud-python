@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-cloud-service-usage/#history
 
+## [1.18.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-service-usage-v1.17.0...google-cloud-service-usage-v1.18.0) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [1.17.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-service-usage-v1.16.0...google-cloud-service-usage-v1.17.0) (2026-06-02)
+
+
+### Features
+
+* regenerate google-cloud-s packages (#17086) ([40b522a8473dec7ade45113ddd44ccd960803c45](https://github.com/googleapis/google-cloud-python/commit/40b522a8473dec7ade45113ddd44ccd960803c45))
+
 ## [1.16.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-service-usage-v1.15.0...google-cloud-service-usage-v1.16.0) (2026-03-26)
 
 

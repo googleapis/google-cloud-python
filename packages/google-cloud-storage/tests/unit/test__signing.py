@@ -716,6 +716,27 @@ class Test_sign_message(unittest.TestCase):
             )
             assert returned_signature == signature
 
+    def test_sign_bytes_w_universe_domain(self):
+        signature = "DEADBEEF"
+        data = {"signedBlob": signature}
+        request = make_request(200, data)
+        service_account_email = "service@example.com"
+        universe_domain = "example.com"
+        with mock.patch("google.auth.transport.requests.Request", return_value=request):
+            returned_signature = self._call_fut(
+                "123",
+                service_account_email=service_account_email,
+                access_token="token",
+                universe_domain=universe_domain,
+            )
+
+        assert returned_signature == signature
+        request.assert_called_once()
+        assert (
+            request.call_args.kwargs["url"]
+            == f"https://iamcredentials.{universe_domain}/v1/projects/-/serviceAccounts/{service_account_email}:signBlob?alt=json"
+        )
+
     def test_sign_bytes_failure(self):
         from google.auth import exceptions
 

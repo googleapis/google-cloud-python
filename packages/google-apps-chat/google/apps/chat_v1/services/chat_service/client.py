@@ -46,6 +46,13 @@ from google.auth.transport.grpc import SslCredentials  # type: ignore
 from google.oauth2 import service_account  # type: ignore
 
 from google.apps.chat_v1 import gapic_version as package_version
+from google.apps.chat_v1._compat import (
+    get_api_endpoint,
+    get_default_mtls_endpoint,
+    get_universe_domain,
+    read_environment_variables,
+    should_use_client_cert,
+)
 
 try:
     OptionalRetry = Union[retries.Retry, gapic_v1.method._MethodDefault, None]
@@ -68,14 +75,18 @@ from google.apps.chat_v1.services.chat_service import pagers
 from google.apps.chat_v1.types import (
     annotation,
     attachment,
+    availability,
     contextual_addon,
     deletion_metadata,
+    elements,
     event_payload,
     group,
     history_state,
+    markup_syntax,
     matched_url,
     membership,
     message,
+    message_pin,
     reaction,
     section,
     slash_command,
@@ -87,8 +98,10 @@ from google.apps.chat_v1.types import (
     thread_read_state,
     user,
 )
+from google.apps.chat_v1.types import availability as gc_availability
 from google.apps.chat_v1.types import membership as gc_membership
 from google.apps.chat_v1.types import message as gc_message
+from google.apps.chat_v1.types import message_pin as gc_message_pin
 from google.apps.chat_v1.types import reaction as gc_reaction
 from google.apps.chat_v1.types import section as gc_section
 from google.apps.chat_v1.types import space as gc_space
@@ -96,6 +109,7 @@ from google.apps.chat_v1.types import (
     space_notification_setting as gc_space_notification_setting,
 )
 from google.apps.chat_v1.types import space_read_state as gc_space_read_state
+from google.apps.chat_v1.types import thread_read_state as gc_thread_read_state
 
 from .transports.base import DEFAULT_CLIENT_INFO, ChatServiceTransport
 from .transports.grpc import ChatServiceGrpcTransport
@@ -143,76 +157,12 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
     integrations on Google Chat Platform.
     """
 
-    @staticmethod
-    def _get_default_mtls_endpoint(api_endpoint) -> Optional[str]:
-        """Converts api endpoint to mTLS endpoint.
-
-        Convert "*.sandbox.googleapis.com" and "*.googleapis.com" to
-        "*.mtls.sandbox.googleapis.com" and "*.mtls.googleapis.com" respectively.
-        Args:
-            api_endpoint (Optional[str]): the api endpoint to convert.
-        Returns:
-            Optional[str]: converted mTLS api endpoint.
-        """
-        if not api_endpoint:
-            return api_endpoint
-
-        mtls_endpoint_re = re.compile(
-            r"(?P<name>[^.]+)(?P<mtls>\.mtls)?(?P<sandbox>\.sandbox)?(?P<googledomain>\.googleapis\.com)?"
-        )
-
-        m = mtls_endpoint_re.match(api_endpoint)
-        if m is None:
-            # Could not parse api_endpoint; return as-is.
-            return api_endpoint
-
-        name, mtls, sandbox, googledomain = m.groups()
-        if mtls or not googledomain:
-            return api_endpoint
-
-        if sandbox:
-            return api_endpoint.replace(
-                "sandbox.googleapis.com", "mtls.sandbox.googleapis.com"
-            )
-
-        return api_endpoint.replace(".googleapis.com", ".mtls.googleapis.com")
-
     # Note: DEFAULT_ENDPOINT is deprecated. Use _DEFAULT_ENDPOINT_TEMPLATE instead.
     DEFAULT_ENDPOINT = "chat.googleapis.com"
-    DEFAULT_MTLS_ENDPOINT = _get_default_mtls_endpoint.__func__(  # type: ignore
-        DEFAULT_ENDPOINT
-    )
+    DEFAULT_MTLS_ENDPOINT = get_default_mtls_endpoint(DEFAULT_ENDPOINT)
 
     _DEFAULT_ENDPOINT_TEMPLATE = "chat.{UNIVERSE_DOMAIN}"
     _DEFAULT_UNIVERSE = "googleapis.com"
-
-    @staticmethod
-    def _use_client_cert_effective():
-        """Returns whether client certificate should be used for mTLS if the
-        google-auth version supports should_use_client_cert automatic mTLS enablement.
-
-        Alternatively, read from the GOOGLE_API_USE_CLIENT_CERTIFICATE env var.
-
-        Returns:
-            bool: whether client certificate should be used for mTLS
-        Raises:
-            ValueError: (If using a version of google-auth without should_use_client_cert and
-            GOOGLE_API_USE_CLIENT_CERTIFICATE is set to an unexpected value.)
-        """
-        # check if google-auth version supports should_use_client_cert for automatic mTLS enablement
-        if hasattr(mtls, "should_use_client_cert"):  # pragma: NO COVER
-            return mtls.should_use_client_cert()
-        else:  # pragma: NO COVER
-            # if unsupported, fallback to reading from env var
-            use_client_cert_str = os.getenv(
-                "GOOGLE_API_USE_CLIENT_CERTIFICATE", "false"
-            ).lower()
-            if use_client_cert_str not in ("true", "false"):
-                raise ValueError(
-                    "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be"
-                    " either `true` or `false`"
-                )
-            return use_client_cert_str == "true"
 
     @classmethod
     def from_service_account_info(cls, info: dict, *args, **kwargs):
@@ -284,6 +234,21 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
         return m.groupdict() if m else {}
 
     @staticmethod
+    def availability_path(
+        user: str,
+    ) -> str:
+        """Returns a fully-qualified availability string."""
+        return "users/{user}/availability".format(
+            user=user,
+        )
+
+    @staticmethod
+    def parse_availability_path(path: str) -> Dict[str, str]:
+        """Parses a availability path into its component segments."""
+        m = re.match(r"^users/(?P<user>.+?)/availability$", path)
+        return m.groupdict() if m else {}
+
+    @staticmethod
     def custom_emoji_path(
         custom_emoji: str,
     ) -> str:
@@ -330,6 +295,23 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
     def parse_message_path(path: str) -> Dict[str, str]:
         """Parses a message path into its component segments."""
         m = re.match(r"^spaces/(?P<space>.+?)/messages/(?P<message>.+?)$", path)
+        return m.groupdict() if m else {}
+
+    @staticmethod
+    def message_pin_path(
+        space: str,
+        message_pin: str,
+    ) -> str:
+        """Returns a fully-qualified message_pin string."""
+        return "spaces/{space}/messagePins/{message_pin}".format(
+            space=space,
+            message_pin=message_pin,
+        )
+
+    @staticmethod
+    def parse_message_pin_path(path: str) -> Dict[str, str]:
+        """Parses a message_pin path into its component segments."""
+        m = re.match(r"^spaces/(?P<space>.+?)/messagePins/(?P<message_pin>.+?)$", path)
         return m.groupdict() if m else {}
 
     @staticmethod
@@ -657,7 +639,7 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
         )
         if client_options is None:
             client_options = client_options_lib.ClientOptions()
-        use_client_cert = ChatServiceClient._use_client_cert_effective()
+        use_client_cert = should_use_client_cert()
         use_mtls_endpoint = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto")
         if use_mtls_endpoint not in ("auto", "never", "always"):
             raise MutualTLSChannelError(
@@ -678,34 +660,11 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
         elif use_mtls_endpoint == "always" or (
             use_mtls_endpoint == "auto" and client_cert_source
         ):
-            api_endpoint = cls.DEFAULT_MTLS_ENDPOINT
+            api_endpoint = cls.DEFAULT_MTLS_ENDPOINT  # type: ignore
         else:
             api_endpoint = cls.DEFAULT_ENDPOINT
 
         return api_endpoint, client_cert_source
-
-    @staticmethod
-    def _read_environment_variables():
-        """Returns the environment variables used by the client.
-
-        Returns:
-            Tuple[bool, str, str]: returns the GOOGLE_API_USE_CLIENT_CERTIFICATE,
-            GOOGLE_API_USE_MTLS_ENDPOINT, and GOOGLE_CLOUD_UNIVERSE_DOMAIN environment variables.
-
-        Raises:
-            ValueError: If GOOGLE_API_USE_CLIENT_CERTIFICATE is not
-                any of ["true", "false"].
-            google.auth.exceptions.MutualTLSChannelError: If GOOGLE_API_USE_MTLS_ENDPOINT
-                is not any of ["auto", "never", "always"].
-        """
-        use_client_cert = ChatServiceClient._use_client_cert_effective()
-        use_mtls_endpoint = os.getenv("GOOGLE_API_USE_MTLS_ENDPOINT", "auto").lower()
-        universe_domain_env = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
-        if use_mtls_endpoint not in ("auto", "never", "always"):
-            raise MutualTLSChannelError(
-                "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-            )
-        return use_client_cert, use_mtls_endpoint, universe_domain_env
 
     @staticmethod
     def _get_client_cert_source(provided_cert_source, use_cert_flag):
@@ -725,65 +684,6 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
             elif mtls.has_default_client_cert_source():
                 client_cert_source = mtls.default_client_cert_source()
         return client_cert_source
-
-    @staticmethod
-    def _get_api_endpoint(
-        api_override, client_cert_source, universe_domain, use_mtls_endpoint
-    ) -> str:
-        """Return the API endpoint used by the client.
-
-        Args:
-            api_override (str): The API endpoint override. If specified, this is always
-                the return value of this function and the other arguments are not used.
-            client_cert_source (bytes): The client certificate source used by the client.
-            universe_domain (str): The universe domain used by the client.
-            use_mtls_endpoint (str): How to use the mTLS endpoint, which depends also on the other parameters.
-                Possible values are "always", "auto", or "never".
-
-        Returns:
-            str: The API endpoint to be used by the client.
-        """
-        if api_override is not None:
-            api_endpoint = api_override
-        elif use_mtls_endpoint == "always" or (
-            use_mtls_endpoint == "auto" and client_cert_source
-        ):
-            _default_universe = ChatServiceClient._DEFAULT_UNIVERSE
-            if universe_domain != _default_universe:
-                raise MutualTLSChannelError(
-                    f"mTLS is not supported in any universe other than {_default_universe}."
-                )
-            api_endpoint = ChatServiceClient.DEFAULT_MTLS_ENDPOINT
-        else:
-            api_endpoint = ChatServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-                UNIVERSE_DOMAIN=universe_domain
-            )
-        return api_endpoint
-
-    @staticmethod
-    def _get_universe_domain(
-        client_universe_domain: Optional[str], universe_domain_env: Optional[str]
-    ) -> str:
-        """Return the universe domain used by the client.
-
-        Args:
-            client_universe_domain (Optional[str]): The universe domain configured via the client options.
-            universe_domain_env (Optional[str]): The universe domain configured via the "GOOGLE_CLOUD_UNIVERSE_DOMAIN" environment variable.
-
-        Returns:
-            str: The universe domain to be used by the client.
-
-        Raises:
-            ValueError: If the universe domain is an empty string.
-        """
-        universe_domain = ChatServiceClient._DEFAULT_UNIVERSE
-        if client_universe_domain is not None:
-            universe_domain = client_universe_domain
-        elif universe_domain_env is not None:
-            universe_domain = universe_domain_env
-        if len(universe_domain.strip()) == 0:
-            raise ValueError("Universe Domain cannot be an empty string.")
-        return universe_domain
 
     def _validate_universe_domain(self):
         """Validates client's and credentials' universe domains are consistent.
@@ -914,13 +814,15 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
         universe_domain_opt = getattr(self._client_options, "universe_domain", None)
 
         self._use_client_cert, self._use_mtls_endpoint, self._universe_domain_env = (
-            ChatServiceClient._read_environment_variables()
+            read_environment_variables()
         )
         self._client_cert_source = ChatServiceClient._get_client_cert_source(
             self._client_options.client_cert_source, self._use_client_cert
         )
-        self._universe_domain = ChatServiceClient._get_universe_domain(
-            universe_domain_opt, self._universe_domain_env
+        self._universe_domain = get_universe_domain(
+            universe_domain_opt,
+            self._universe_domain_env,
+            default_universe=ChatServiceClient._DEFAULT_UNIVERSE,
         )
         self._api_endpoint: str = ""  # updated below, depending on `transport`
 
@@ -955,11 +857,14 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
             self._transport = cast(ChatServiceTransport, transport)
             self._api_endpoint = self._transport.host
 
-        self._api_endpoint = self._api_endpoint or ChatServiceClient._get_api_endpoint(
-            self._client_options.api_endpoint,
-            self._client_cert_source,
-            self._universe_domain,
-            self._use_mtls_endpoint,
+        self._api_endpoint = self._api_endpoint or get_api_endpoint(
+            api_override=self._client_options.api_endpoint,
+            universe_domain=self._universe_domain,
+            default_universe=ChatServiceClient._DEFAULT_UNIVERSE,
+            default_mtls_endpoint=ChatServiceClient.DEFAULT_MTLS_ENDPOINT,
+            default_endpoint_template=ChatServiceClient._DEFAULT_ENDPOINT_TEMPLATE,
+            use_mtls=self._use_mtls_endpoint == "always"
+            or (self._use_mtls_endpoint == "auto" and self._client_cert_source),
         )
 
         if not transport_provided:
@@ -2099,6 +2004,327 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
             metadata=metadata,
         )
 
+    def search_messages(
+        self,
+        request: Optional[Union[message.SearchMessagesRequest, dict]] = None,
+        *,
+        parent: Optional[str] = None,
+        filter: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.SearchMessagesPager:
+        r"""Searches for messages in Google Chat that the calling user has
+        access to. Returns a list of messages matching the search
+        criteria.
+
+        To search across all spaces the user has access to, set
+        ``parent`` to ``spaces/-``. Using any other value for ``parent``
+        results in an ``INVALID_ARGUMENT`` error. The returned messages
+        have their ``name`` field populated with the full resource name,
+        which includes the specific ``space`` in which the message
+        resides.
+
+        This API doesn't return all message types. The types of messages
+        listed below aren't included in the response. Use
+        [ListMessages][google.chat.v1.ChatService.ListMessages] to list
+        all messages.
+
+        - Private Messages that are visible to the authenticated user.
+        - Messages posted by Chat apps in spaces or group chats.
+        - Messages in a Chat app DM.
+        - Messages from blocked users.
+        - Messages in spaces that the caller has muted.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with one of the following `authorization
+        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.messages.readonly``
+        - ``https://www.googleapis.com/auth/chat.messages``
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.apps import chat_v1
+
+            def sample_search_messages():
+                # Create a client
+                client = chat_v1.ChatServiceClient()
+
+                # Initialize request argument(s)
+                request = chat_v1.SearchMessagesRequest(
+                    parent="parent_value",
+                    filter="filter_value",
+                )
+
+                # Make the request
+                page_result = client.search_messages(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.apps.chat_v1.types.SearchMessagesRequest, dict]):
+                The request object. Request message for searching
+                messages.
+            parent (str):
+                Required. The resource name of the space to search
+                within.
+
+                To search across all spaces the user has access to, set
+                this field to ``spaces/-``. Using any other value for
+                ``parent`` results in an ``INVALID_ARGUMENT`` error.
+
+                To limit the search to one or more spaces, use
+                ``space.name`` or ``space.display_name`` in the
+                ``filter``.
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            filter (str):
+                Required. A search query.
+
+                The query can specify one or more search keywords, which
+                are used to filter the results,
+
+                You can also filter the results using the following
+                message fields:
+
+                - ``create_time``: Accepts a timestamp in
+                  `RFC-3339 <https://www.rfc-editor.org/rfc/rfc3339>`__
+                  format and the supported comparison operators are:
+                  ``<`` and ``>=``.
+                - ``sender.name``: The resource name of the sender
+                  (``users/{user}``). Only supports ``=``. You can use
+                  the e-mail as an alias for ``{user}``. For example,
+                  ``users/example@gmail.com``, where
+                  ``example@gmail.com`` is the e-mail of the Google Chat
+                  user.
+                - ``space.name``: The resource name of the space where
+                  the message is posted. (``spaces/{space}``). Only
+                  supports ``=``. If this filter is not set, the search
+                  is performed across all direct messages and spaces the
+                  user has access to as a space member.
+                - ``space.display_name``: Supports the operator ``:``
+                  (has) and filters spaces based on a partial match of
+                  their display name. Results are limited to the top
+                  five space matches. For example,
+                  ``space.display_name:Project`` searches for messages
+                  in the top five spaces that contain the word "Project"
+                  in their display names.
+                - ``space.space_type``: The type of the space. Only
+                  supports ``=``. For example,
+                  ``space.space_type="DIRECT_MESSAGE"`` returns only
+                  messages from direct messages. The possible values are
+                  ``DIRECT_MESSAGE``, ``GROUP_CHAT``, and ``SPACE``.
+                - ``attachment``: Supports the operator ``:*`` (has any)
+                  to check for the presence of attachments. If
+                  ``attachment:*`` is specified, only messages that have
+                  at least one attachment are returned.
+                - ``annotations.user_mentions.user.name``: The resource
+                  name of the mentioned user (``users/{user}``). Only
+                  supports ``:`` (has). For example:
+                  ``annotations.user_mentions.user.name:"users/1234567890"``
+                  returns only messages that contain a mention to the
+                  specified user. Alternatively, the alias ``me`` can be
+                  used to filter for messages that mention the caller
+                  user, for example:
+                  ``annotations.user_mentions.user.name:users/me``. You
+                  can also use the e-mail as an alias for ``{user}``,
+                  for example, ``users/example@gmail.com``.
+
+                For advanced filtering, the following functions are also
+                available:
+
+                - ``has_link()``: Returns only messages that have at
+                  least one hyperlink in the message text.
+                - ``is_unread()``: Filters out messages that have been
+                  read by the calling user.
+
+                Using the ``space.display_name`` or the
+                ``space.space_type`` filters requires that the calling
+                credentials include one of the following `authorization
+                scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+                - ``https://www.googleapis.com/auth/chat.spaces.readonly``
+                - ``https://www.googleapis.com/auth/chat.spaces``
+
+                Using the ``is_unread()`` filter requires that the
+                calling credentials include one of the following
+                `authorization
+                scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+                - ``https://www.googleapis.com/auth/chat.users.readstate.readonly``
+                - ``https://www.googleapis.com/auth/chat.users.readstate``
+
+                Across different fields, only ``AND`` operators are
+                supported. A valid example is
+                ``sender.name = "users/1234567890" AND is_unread()``.
+                The word ``AND`` is optional and is implied if omitted.
+                For example,
+                ``sender.name = "users/1234567890" is_unread()`` is
+                valid and is equivalent to the previous example. An
+                invalid example is
+                ``sender.name = "users/1234567890" OR is_unread()``
+                because ``OR`` is not supported between different
+                fields.
+
+                Among the same field:
+
+                - ``create_time`` supports only ``AND``, and can only be
+                  used to represent an interval, such as
+                  ``create_time >= "2022-01-01T00:00:00+00:00" AND create_time < "2023-01-01T00:00:00+00:00"``.
+                - ``sender.name`` supports only the ``OR`` operator, for
+                  example:
+                  ``sender.name = "users/1234567890" OR sender.name = "users/0987654321"``.
+                - ``space.name`` supports only the ``OR`` operator, for
+                  example:
+                  ``space.name = "spaces/ABCDEFGH" OR space.name = "spaces/QWERTYUI"``.
+                - ``space.display_name`` supports the operators ``AND``
+                  and ``OR``, but not a mix of both. For example:
+                  ``space.display_name:Project AND space.display_name:Tasks``
+                  returns messages that are in spaces with display names
+                  containing both ``Project`` and ``Tasks``, whereas
+                  ``space.display_name:Project OR space.display_name:Tasks``
+                  returns messages that are in spaces with display names
+                  containing either ``Project`` or ``Tasks`` or both.
+                - ``space.space_type`` supports only the ``OR``
+                  operator, for example:
+                  ``space.space_type = "DIRECT_MESSAGE" OR space.space_type = "GROUP_CHAT"``.
+                - ``annotations.user_mentions.user.name`` supports the
+                  operators ``AND`` and ``OR``, but not a mix of both.
+                  For example:
+                  ``annotations.user_mentions.user.name:"users/1234567890" AND annotations.user_mentions.user.name:"users/0987654321"``
+                  returns only messages that mentions both users,
+                  whereas
+                  ``annotations.user_mentions.user.name:"users/1234567890" OR annotations.user_mentions.user.name:"users/0987654321"``
+                  returns messages that mention either user or both.
+
+                Parentheses are required to disambiguate operator
+                precedence when combining ``AND`` and ``OR`` operators
+                in the same query. For example:
+                ``(sender.name="users/me" OR sender.name="users/123456") AND is_unread()``.
+                Otherwise, parentheses are optional.
+
+                The following example queries are valid:
+
+                ::
+
+                   "Pending reports" AND create_time >= "2023-01-01T00:00:00Z"
+
+                   sender.name = "users/example@gmail.com"
+
+                   annotations.user_mentions.user.name:"users/0987654321"
+
+                   attachment:* AND space.name = "spaces/ABCDEFGH"
+
+                   tasks AND is_unread() AND sender.name = "users/1234567890"
+
+                   "things to do" "urgent"
+
+                   (sender.name = "users/1234567890")
+                   AND (create_time < "2023-05-01T00:00:00Z")
+
+                   tasks AND space.name = "spaces/ABCDEFGH" AND has_link()
+
+                   "project one" is_unread()
+
+                   space.display_name:Project tasks
+
+                The maximum query length is 1,000 characters.
+
+                Invalid queries are rejected by the server with an
+                ``INVALID_ARGUMENT`` error.
+
+                This corresponds to the ``filter`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.apps.chat_v1.services.chat_service.pagers.SearchMessagesPager:
+                Response message for searching
+                messages.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent, filter]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, message.SearchMessagesRequest):
+            request = message.SearchMessagesRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+            if filter is not None:
+                request.filter = filter
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.search_messages]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.SearchMessagesPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
     def get_attachment(
         self,
         request: Optional[Union[attachment.GetAttachmentRequest, dict]] = None,
@@ -2437,19 +2663,32 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
         timeout: Union[float, object] = gapic_v1.method.DEFAULT,
         metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
     ) -> pagers.SearchSpacesPager:
-        r"""Returns a list of spaces in a Google Workspace organization
-        based on an administrator's search. In the request, set
-        ``use_admin_access`` to ``true``. For an example, see `Search
-        for and manage
+        r"""Returns a list of spaces in a Google Workspace organization. For
+        an example, see `Search for and manage
         spaces <https://developers.google.com/workspace/chat/search-manage-admin>`__.
 
-        Requires `user authentication with administrator
-        privileges <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user#admin-privileges>`__
-        and one of the following `authorization
-        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+        When ``use_admin_access`` is set to ``false``, the results are
+        limited to spaces where the calling user is a joined member. To
+        search with administrator privileges, set ``use_admin_access``
+        to ``true``.
 
-        - ``https://www.googleapis.com/auth/chat.admin.spaces.readonly``
-        - ``https://www.googleapis.com/auth/chat.admin.spaces``
+        Supports the following types of
+        `authentication <https://developers.google.com/workspace/chat/authenticate-authorize>`__:
+
+        - `User
+          authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+          with one of the following authorization scopes:
+
+          - ``https://www.googleapis.com/auth/chat.spaces.readonly``
+          - ``https://www.googleapis.com/auth/chat.spaces``
+
+        - `User authentication with administrator
+          privileges <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user#admin-privileges>`__
+          and one of the following `authorization
+          scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+          - ``https://www.googleapis.com/auth/chat.admin.spaces.readonly``
+          - ``https://www.googleapis.com/auth/chat.admin.spaces``
 
         .. code-block:: python
 
@@ -3144,6 +3383,28 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
                 ``access_settings.audience`` is not supported with
                 ``useAdminAccess``.
 
+                ``access_settings.access_permission_settings``: Updates
+                the `access permission
+                settings <https://support.google.com/chat/answer/11971020>`__
+                of who can discover and join the space where
+                ``spaceType`` field is ``SPACE``. Principals allowed to
+                join the space must also be allowed to discover it. To
+                update access permission settings for a space, the
+                authenticating user must be a space manager or assistant
+                manager and omit all other field masks in the request.
+                You can't update this field if the space is in `import
+                mode <https://developers.google.com/workspace/chat/import-data-overview>`__.
+                To learn more, see `Make a space discoverable to
+                specific
+                users <https://developers.google.com/workspace/chat/space-target-audience>`__.
+                ``access_settings.access_permission_settings`` is not
+                supported with ``useAdminAccess``. The supported field
+                masks include:
+
+                - ``access_settings.access_permission_settings.discoverSpaceSetting``
+                - ``access_settings.access_permission_settings.joinSpaceSetting``
+                - ``access_settings.access_permission_settings.viewSpaceMembershipSetting``
+
                 ``permission_settings``: Supports changing the
                 `permission
                 settings <https://support.google.com/chat/answer/13340792>`__
@@ -3159,6 +3420,7 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
                 - ``permission_settings.manageApps``
                 - ``permission_settings.manageWebhooks``
                 - ``permission_settings.replyMessages``
+                - ``permission_settings.viewSpaceMembership``
 
                 This corresponds to the ``update_mask`` field
                 on the ``request`` instance; if ``request`` is provided, this
@@ -4583,6 +4845,375 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
             metadata=metadata,
         )
 
+    def list_message_pins(
+        self,
+        request: Optional[Union[message_pin.ListMessagePinsRequest, dict]] = None,
+        *,
+        parent: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> pagers.ListMessagePinsPager:
+        r"""Lists message pins in a space. Users can pin important messages
+        in spaces for easy access. For more information, see `Pin or
+        unpin a conversation in Google
+        Chat <https://support.google.com/chat/answer/15622437>`__.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with one of the following `authorization
+        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.spaces.pins.readonly``
+        - ``https://www.googleapis.com/auth/chat.spaces.pins``
+        - ``https://www.googleapis.com/auth/chat.spaces.readonly``
+        - ``https://www.googleapis.com/auth/chat.spaces``
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.apps import chat_v1
+
+            def sample_list_message_pins():
+                # Create a client
+                client = chat_v1.ChatServiceClient()
+
+                # Initialize request argument(s)
+                request = chat_v1.ListMessagePinsRequest(
+                    parent="parent_value",
+                )
+
+                # Make the request
+                page_result = client.list_message_pins(request=request)
+
+                # Handle the response
+                for response in page_result:
+                    print(response)
+
+        Args:
+            request (Union[google.apps.chat_v1.types.ListMessagePinsRequest, dict]):
+                The request object. Request message for listing message
+                pins.
+            parent (str):
+                Required. The parent space which owns the collection of
+                pinned items Format: ``spaces/{space}``
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.apps.chat_v1.services.chat_service.pagers.ListMessagePinsPager:
+                Response message for listing message
+                pins.
+                Iterating over this object will yield
+                results and resolve additional pages
+                automatically.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, message_pin.ListMessagePinsRequest):
+            request = message_pin.ListMessagePinsRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.list_message_pins]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # This method is paged; wrap the response in a pager, which provides
+        # an `__iter__` convenience method.
+        response = pagers.ListMessagePinsPager(
+            method=rpc,
+            request=request,
+            response=response,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def create_message_pin(
+        self,
+        request: Optional[Union[gc_message_pin.CreateMessagePinRequest, dict]] = None,
+        *,
+        parent: Optional[str] = None,
+        message_pin: Optional[gc_message_pin.MessagePin] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> gc_message_pin.MessagePin:
+        r"""Creates a message pin.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with one of the following `authorization
+        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.spaces.pins``
+        - ``https://www.googleapis.com/auth/chat.spaces``
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.apps import chat_v1
+
+            def sample_create_message_pin():
+                # Create a client
+                client = chat_v1.ChatServiceClient()
+
+                # Initialize request argument(s)
+                message_pin = chat_v1.MessagePin()
+                message_pin.message = "message_value"
+
+                request = chat_v1.CreateMessagePinRequest(
+                    parent="parent_value",
+                    message_pin=message_pin,
+                )
+
+                # Make the request
+                response = client.create_message_pin(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.apps.chat_v1.types.CreateMessagePinRequest, dict]):
+                The request object. Request message for creating a
+                message pin.
+            parent (str):
+                Required. The parent space in which
+                to create the message pin. Format:
+                spaces/{space}
+
+                This corresponds to the ``parent`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            message_pin (google.apps.chat_v1.types.MessagePin):
+                Required. The MessagePin to create.
+                This corresponds to the ``message_pin`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.apps.chat_v1.types.MessagePin:
+                A pin on a Chat message. For more information see [Pin a
+                   message](https://support.google.com/chat?p=chat-board-hc).
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [parent, message_pin]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, gc_message_pin.CreateMessagePinRequest):
+            request = gc_message_pin.CreateMessagePinRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if parent is not None:
+                request.parent = parent
+            if message_pin is not None:
+                request.message_pin = message_pin
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.create_message_pin]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", request.parent),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def delete_message_pin(
+        self,
+        request: Optional[Union[message_pin.DeleteMessagePinRequest, dict]] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> None:
+        r"""Deletes a message pin.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with one of the following `authorization
+        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.spaces.pins``
+        - ``https://www.googleapis.com/auth/chat.spaces``
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.apps import chat_v1
+
+            def sample_delete_message_pin():
+                # Create a client
+                client = chat_v1.ChatServiceClient()
+
+                # Initialize request argument(s)
+                request = chat_v1.DeleteMessagePinRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                client.delete_message_pin(request=request)
+
+        Args:
+            request (Union[google.apps.chat_v1.types.DeleteMessagePinRequest, dict]):
+                The request object. Request message for deleting a
+                message pin.
+            name (str):
+                Required. The resource name of the message pin to
+                remove. Format: spaces/{space}/messagePins/{message_pin}
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, message_pin.DeleteMessagePinRequest):
+            request = message_pin.DeleteMessagePinRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.delete_message_pin]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
     def create_custom_emoji(
         self,
         request: Optional[Union[reaction.CreateCustomEmojiRequest, dict]] = None,
@@ -5354,6 +5985,165 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
         # Done; return the response.
         return response
 
+    def update_thread_read_state(
+        self,
+        request: Optional[
+            Union[gc_thread_read_state.UpdateThreadReadStateRequest, dict]
+        ] = None,
+        *,
+        thread_read_state: Optional[gc_thread_read_state.ThreadReadState] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> gc_thread_read_state.ThreadReadState:
+        r"""Updates a user's read state within a thread, used to identify
+        read and unread messages. For an example, see `Update a user's
+        thread read
+        state <https://developers.google.com/workspace/chat/update-thread-read-state>`__.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with the `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.readstate``
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.apps import chat_v1
+
+            def sample_update_thread_read_state():
+                # Create a client
+                client = chat_v1.ChatServiceClient()
+
+                # Initialize request argument(s)
+                request = chat_v1.UpdateThreadReadStateRequest(
+                )
+
+                # Make the request
+                response = client.update_thread_read_state(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.apps.chat_v1.types.UpdateThreadReadStateRequest, dict]):
+                The request object. Request message for
+                UpdateThreadReadState API.
+            thread_read_state (google.apps.chat_v1.types.ThreadReadState):
+                Required. The thread read state and fields to update.
+
+                Only supports updating read state for the calling user.
+
+                To refer to the calling user, set one of the following:
+
+                - The ``me`` alias. For example,
+                  ``users/me/spaces/{space}/threads/{thread}/threadReadState``.
+
+                - Their Workspace email address. For example,
+                  ``users/user@example.com/spaces/{space}/threads/{thread}/threadReadState``.
+
+                - Their user id. For example,
+                  ``users/123456789/spaces/{space}/threads/{thread}/threadReadState``.
+
+                Format:
+                ``users/{user}/spaces/{space}/threads/{thread}/threadReadState``
+
+                This corresponds to the ``thread_read_state`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Required. The field paths to update. Currently supported
+                field paths:
+
+                - ``last_read_time``
+
+                When ``last_read_time`` is before the latest message
+                create time, the thread appears as unread in the UI.
+
+                To mark the thread as read, set ``last_read_time`` to a
+                timestamp equal to or later than the latest message
+                create time. Future timestamps are coerced to the
+                current request time. Setting a negative timestamp
+                (before ``1970-01-01T00:00:00Z``) returns an
+                ``INVALID_ARGUMENT`` error.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.apps.chat_v1.types.ThreadReadState:
+                A user's read state within a thread,
+                used to identify read and unread
+                messages.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [thread_read_state, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, gc_thread_read_state.UpdateThreadReadStateRequest):
+            request = gc_thread_read_state.UpdateThreadReadStateRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if thread_read_state is not None:
+                request.thread_read_state = thread_read_state
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.update_thread_read_state]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("thread_read_state.name", request.thread_read_state.name),)
+            ),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
     def get_thread_read_state(
         self,
         request: Optional[
@@ -5476,6 +6266,568 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
         # add these here.
         metadata = tuple(metadata) + (
             gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def get_availability(
+        self,
+        request: Optional[Union[availability.GetAvailabilityRequest, dict]] = None,
+        *,
+        name: Optional[str] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> availability.Availability:
+        r"""Returns availability information for a human user in Google
+        Chat. For example, this can be used to check if a user is online
+        or away, or to retrieve their custom status message.
+
+        This method only retrieves the authenticated user's
+        availability.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with one of the following `authorization
+        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.availability.readonly``
+        - ``https://www.googleapis.com/auth/chat.users.availability``
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.apps import chat_v1
+
+            def sample_get_availability():
+                # Create a client
+                client = chat_v1.ChatServiceClient()
+
+                # Initialize request argument(s)
+                request = chat_v1.GetAvailabilityRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.get_availability(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.apps.chat_v1.types.GetAvailabilityRequest, dict]):
+                The request object. Request message for the ``GetAvailability`` method.
+            name (str):
+                Required. The resource name of the availability to
+                retrieve.
+
+                Format: users/{user}/availability
+
+                ``{user}`` is the id for the Person in the People API or
+                Admin SDK directory API. For example,
+                ``users/123456789``.
+
+                The user's email address or ``me`` can also be used as
+                an alias to refer to the caller. For example,
+                ``users/user@example.com`` or ``users/me``.
+
+                This corresponds to the ``name`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.apps.chat_v1.types.Availability:
+                Represents a user's current
+                availability information in Google Chat,
+                including their state (for example,
+                Active, Away, Do Not Disturb) and any
+                custom status.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [name]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, availability.GetAvailabilityRequest):
+            request = availability.GetAvailabilityRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if name is not None:
+                request.name = name
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.get_availability]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def mark_as_active(
+        self,
+        request: Optional[Union[availability.MarkAsActiveRequest, dict]] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> availability.Availability:
+        r"""Marks user as ``ACTIVE`` in Google Chat.
+
+        Sets the user's availability state to ``ACTIVE``. The ``ACTIVE``
+        state lasts until the specified expiration, at which point the
+        user's state becomes ``AWAY``. Note that if the user is actively
+        using Chat, the ``ACTIVE`` state duration may extend beyond the
+        provided expiration.
+
+        This method only updates the authenticated user's availability.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.availability``
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.apps import chat_v1
+
+            def sample_mark_as_active():
+                # Create a client
+                client = chat_v1.ChatServiceClient()
+
+                # Initialize request argument(s)
+                request = chat_v1.MarkAsActiveRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.mark_as_active(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.apps.chat_v1.types.MarkAsActiveRequest, dict]):
+                The request object. Request message for the ``MarkAsActive`` method.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.apps.chat_v1.types.Availability:
+                Represents a user's current
+                availability information in Google Chat,
+                including their state (for example,
+                Active, Away, Do Not Disturb) and any
+                custom status.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, availability.MarkAsActiveRequest):
+            request = availability.MarkAsActiveRequest(request)
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.mark_as_active]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def mark_as_away(
+        self,
+        request: Optional[Union[availability.MarkAsAwayRequest, dict]] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> availability.Availability:
+        r"""Marks user as ``AWAY`` in Google Chat.
+
+        Sets the user's state to away and is not affected by the user's
+        activity.
+
+        This method only updates the authenticated user's availability.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.availability``
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.apps import chat_v1
+
+            def sample_mark_as_away():
+                # Create a client
+                client = chat_v1.ChatServiceClient()
+
+                # Initialize request argument(s)
+                request = chat_v1.MarkAsAwayRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.mark_as_away(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.apps.chat_v1.types.MarkAsAwayRequest, dict]):
+                The request object. Request message for the ``MarkAsAway`` method.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.apps.chat_v1.types.Availability:
+                Represents a user's current
+                availability information in Google Chat,
+                including their state (for example,
+                Active, Away, Do Not Disturb) and any
+                custom status.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, availability.MarkAsAwayRequest):
+            request = availability.MarkAsAwayRequest(request)
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.mark_as_away]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def mark_as_do_not_disturb(
+        self,
+        request: Optional[Union[availability.MarkAsDoNotDisturbRequest, dict]] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> availability.Availability:
+        r"""Marks user as ``DO_NOT_DISTURB`` in Google Chat.
+
+        Sets a user's availability state to ``DO_NOT_DISTURB`` until a
+        specified expiration time. When in ``DO_NOT_DISTURB``, users
+        typically won't receive notifications.
+
+        This method only updates the authenticated user's availability.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.availability``
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.apps import chat_v1
+
+            def sample_mark_as_do_not_disturb():
+                # Create a client
+                client = chat_v1.ChatServiceClient()
+
+                # Initialize request argument(s)
+                request = chat_v1.MarkAsDoNotDisturbRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.mark_as_do_not_disturb(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.apps.chat_v1.types.MarkAsDoNotDisturbRequest, dict]):
+                The request object. Request message for the ``MarkAsDoNotDisturb`` method.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.apps.chat_v1.types.Availability:
+                Represents a user's current
+                availability information in Google Chat,
+                including their state (for example,
+                Active, Away, Do Not Disturb) and any
+                custom status.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, availability.MarkAsDoNotDisturbRequest):
+            request = availability.MarkAsDoNotDisturbRequest(request)
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.mark_as_do_not_disturb]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
+    def update_availability(
+        self,
+        request: Optional[
+            Union[gc_availability.UpdateAvailabilityRequest, dict]
+        ] = None,
+        *,
+        availability: Optional[gc_availability.Availability] = None,
+        update_mask: Optional[field_mask_pb2.FieldMask] = None,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> gc_availability.Availability:
+        r"""Updates availability information for a human user. Only the
+        ``custom_status`` field can be updated through this method.
+
+        This method only updates the authenticated user's availability.
+
+        Requires `user
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-user>`__
+        with one of the following `authorization
+        scopes <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.users.availability``
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.apps import chat_v1
+
+            def sample_update_availability():
+                # Create a client
+                client = chat_v1.ChatServiceClient()
+
+                # Initialize request argument(s)
+                request = chat_v1.UpdateAvailabilityRequest(
+                )
+
+                # Make the request
+                response = client.update_availability(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.apps.chat_v1.types.UpdateAvailabilityRequest, dict]):
+                The request object. Request message for the ``UpdateAvailability`` method.
+            availability (google.apps.chat_v1.types.Availability):
+                Required. The availability to update.
+                This corresponds to the ``availability`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            update_mask (google.protobuf.field_mask_pb2.FieldMask):
+                Required. The list of fields to update. The only field
+                that can be updated is ``custom_status``.
+
+                This corresponds to the ``update_mask`` field
+                on the ``request`` instance; if ``request`` is provided, this
+                should not be set.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.apps.chat_v1.types.Availability:
+                Represents a user's current
+                availability information in Google Chat,
+                including their state (for example,
+                Active, Away, Do Not Disturb) and any
+                custom status.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Quick check: If we got a request object, we should *not* have
+        #   gotten any keyword arguments that map to the request.
+        flattened_params = [availability, update_mask]
+        has_flattened_params = (
+            len([param for param in flattened_params if param is not None]) > 0
+        )
+        if request is not None and has_flattened_params:
+            raise ValueError(
+                "If the `request` argument is set, then none of "
+                "the individual field arguments should be set."
+            )
+
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, gc_availability.UpdateAvailabilityRequest):
+            request = gc_availability.UpdateAvailabilityRequest(request)
+            # If we have keyword arguments corresponding to fields on the
+            # request, apply these.
+            if availability is not None:
+                request.availability = availability
+            if update_mask is not None:
+                request.update_mask = update_mask
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.update_availability]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata(
+                (("availability.name", request.availability.name),)
+            ),
         )
 
         # Validate the universe domain.
@@ -7098,6 +8450,105 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
         # Done; return the response.
         return response
 
+    def replace_message_cards(
+        self,
+        request: Optional[Union[message.ReplaceMessageCardsRequest, dict]] = None,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+    ) -> message.ReplaceMessageCardsResponse:
+        r"""Replaces the cards included in a message.
+
+        A Chat app can only replace cards on a human-created message if
+        the message already contains cards, and the cards were created
+        by the app.
+
+        If the app replaces the cards with an empty list, the cards are
+        removed. After removing the cards, the app cannot add cards back
+        to the message.
+
+        Requires `app
+        authentication <https://developers.google.com/workspace/chat/authenticate-authorize-chat-app>`__
+        with the `authorization
+        scope <https://developers.google.com/workspace/chat/authenticate-authorize#chat-api-scopes>`__:
+
+        - ``https://www.googleapis.com/auth/chat.bot``
+
+        .. code-block:: python
+
+            # This snippet has been automatically generated and should be regarded as a
+            # code template only.
+            # It will require modifications to work:
+            # - It may require correct/in-range values for request initialization.
+            # - It may require specifying regional endpoints when creating the service
+            #   client as shown in:
+            #   https://googleapis.dev/python/google-api-core/latest/client_options.html
+            from google.apps import chat_v1
+
+            def sample_replace_message_cards():
+                # Create a client
+                client = chat_v1.ChatServiceClient()
+
+                # Initialize request argument(s)
+                request = chat_v1.ReplaceMessageCardsRequest(
+                    name="name_value",
+                )
+
+                # Make the request
+                response = client.replace_message_cards(request=request)
+
+                # Handle the response
+                print(response)
+
+        Args:
+            request (Union[google.apps.chat_v1.types.ReplaceMessageCardsRequest, dict]):
+                The request object. Request message for
+                ReplaceMessageCards API method.
+            retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+
+        Returns:
+            google.apps.chat_v1.types.ReplaceMessageCardsResponse:
+                Response message for
+                ReplaceMessageCards API.
+
+        """
+        # Create or coerce a protobuf request object.
+        # - Use the request object if provided (there's no risk of modifying the input as
+        #   there are no flattened fields), or create one.
+        if not isinstance(request, message.ReplaceMessageCardsRequest):
+            request = message.ReplaceMessageCardsRequest(request)
+
+        # Wrap the RPC method; this adds retry and timeout information,
+        # and friendly error handling.
+        rpc = self._transport._wrapped_methods[self._transport.replace_message_cards]
+
+        # Certain fields should be provided within the metadata header;
+        # add these here.
+        metadata = tuple(metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", request.name),)),
+        )
+
+        # Validate the universe domain.
+        self._validate_universe_domain()
+
+        # Send the request.
+        response = rpc(
+            request,
+            retry=retry,
+            timeout=timeout,
+            metadata=metadata,
+        )
+
+        # Done; return the response.
+        return response
+
     def __enter__(self) -> "ChatServiceClient":
         return self
 
@@ -7115,8 +8566,6 @@ class ChatServiceClient(metaclass=ChatServiceClientMeta):
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 __all__ = ("ChatServiceClient",)

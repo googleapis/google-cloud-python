@@ -466,6 +466,36 @@ class DataformGrpcAsyncIOTransport(DataformTransport):
         return self._stubs["delete_team_folder"]
 
     @property
+    def delete_team_folder_tree(
+        self,
+    ) -> Callable[
+        [dataform.DeleteTeamFolderTreeRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the delete team folder tree method over gRPC.
+
+        Deletes a TeamFolder with its contents (Folders,
+        Repositories, Workspaces, ReleaseConfigs, and
+        WorkflowConfigs).
+
+        Returns:
+            Callable[[~.DeleteTeamFolderTreeRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_team_folder_tree" not in self._stubs:
+            self._stubs["delete_team_folder_tree"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataform.v1beta1.Dataform/DeleteTeamFolderTree",
+                request_serializer=dataform.DeleteTeamFolderTreeRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["delete_team_folder_tree"]
+
+    @property
     def query_team_folder_contents(
         self,
     ) -> Callable[
@@ -629,6 +659,36 @@ class DataformGrpcAsyncIOTransport(DataformTransport):
                 response_deserializer=empty_pb2.Empty.FromString,
             )
         return self._stubs["delete_folder"]
+
+    @property
+    def delete_folder_tree(
+        self,
+    ) -> Callable[
+        [dataform.DeleteFolderTreeRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the delete folder tree method over gRPC.
+
+        Deletes a Folder with its contents (Folders,
+        Repositories, Workspaces, ReleaseConfigs, and
+        WorkflowConfigs).
+
+        Returns:
+            Callable[[~.DeleteFolderTreeRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_folder_tree" not in self._stubs:
+            self._stubs["delete_folder_tree"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataform.v1beta1.Dataform/DeleteFolderTree",
+                request_serializer=dataform.DeleteFolderTreeRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["delete_folder_tree"]
 
     @property
     def query_folder_contents(
@@ -860,6 +920,37 @@ class DataformGrpcAsyncIOTransport(DataformTransport):
                 response_deserializer=empty_pb2.Empty.FromString,
             )
         return self._stubs["delete_repository"]
+
+    @property
+    def delete_repository_long_running(
+        self,
+    ) -> Callable[
+        [dataform.DeleteRepositoryLongRunningRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the delete repository long running method over gRPC.
+
+        Deletes a single repository asynchronously.
+
+        Returns:
+            Callable[[~.DeleteRepositoryLongRunningRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_repository_long_running" not in self._stubs:
+            self._stubs["delete_repository_long_running"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataform.v1beta1.Dataform/DeleteRepositoryLongRunning",
+                    request_serializer=dataform.DeleteRepositoryLongRunningRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["delete_repository_long_running"]
 
     @property
     def move_repository(
@@ -1156,6 +1247,37 @@ class DataformGrpcAsyncIOTransport(DataformTransport):
         return self._stubs["create_workspace"]
 
     @property
+    def create_workspace_long_running(
+        self,
+    ) -> Callable[
+        [dataform.CreateWorkspaceRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the create workspace long running method over gRPC.
+
+        Creates a new Workspace in a given Repository
+        asynchronously.
+
+        Returns:
+            Callable[[~.CreateWorkspaceRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_workspace_long_running" not in self._stubs:
+            self._stubs["create_workspace_long_running"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataform.v1beta1.Dataform/CreateWorkspaceLongRunning",
+                    request_serializer=dataform.CreateWorkspaceRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["create_workspace_long_running"]
+
+    @property
     def delete_workspace(
         self,
     ) -> Callable[[dataform.DeleteWorkspaceRequest], Awaitable[empty_pb2.Empty]]:
@@ -1239,6 +1361,151 @@ class DataformGrpcAsyncIOTransport(DataformTransport):
                 response_deserializer=dataform.PullGitCommitsResponse.deserialize,
             )
         return self._stubs["pull_git_commits"]
+
+    @property
+    def sync_workspace_refs(
+        self,
+    ) -> Callable[
+        [dataform.SyncWorkspaceRefsRequest],
+        Awaitable[dataform.SyncWorkspaceRefsResponse],
+    ]:
+        r"""Return a callable for the sync workspace refs method over gRPC.
+
+        Syncs the refs of a Workspace.
+
+        Returns:
+            Callable[[~.SyncWorkspaceRefsRequest],
+                    Awaitable[~.SyncWorkspaceRefsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "sync_workspace_refs" not in self._stubs:
+            self._stubs["sync_workspace_refs"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataform.v1beta1.Dataform/SyncWorkspaceRefs",
+                request_serializer=dataform.SyncWorkspaceRefsRequest.serialize,
+                response_deserializer=dataform.SyncWorkspaceRefsResponse.deserialize,
+            )
+        return self._stubs["sync_workspace_refs"]
+
+    @property
+    def fetch_workspace_branches(
+        self,
+    ) -> Callable[
+        [dataform.FetchWorkspaceBranchesRequest],
+        Awaitable[dataform.FetchWorkspaceBranchesResponse],
+    ]:
+        r"""Return a callable for the fetch workspace branches method over gRPC.
+
+        Fetches branches in a Workspace.
+
+        Returns:
+            Callable[[~.FetchWorkspaceBranchesRequest],
+                    Awaitable[~.FetchWorkspaceBranchesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "fetch_workspace_branches" not in self._stubs:
+            self._stubs["fetch_workspace_branches"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataform.v1beta1.Dataform/FetchWorkspaceBranches",
+                request_serializer=dataform.FetchWorkspaceBranchesRequest.serialize,
+                response_deserializer=dataform.FetchWorkspaceBranchesResponse.deserialize,
+            )
+        return self._stubs["fetch_workspace_branches"]
+
+    @property
+    def delete_branch(
+        self,
+    ) -> Callable[
+        [dataform.DeleteBranchRequest], Awaitable[dataform.DeleteBranchResponse]
+    ]:
+        r"""Return a callable for the delete branch method over gRPC.
+
+        Deletes a branch in a Workspace.
+
+        Returns:
+            Callable[[~.DeleteBranchRequest],
+                    Awaitable[~.DeleteBranchResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_branch" not in self._stubs:
+            self._stubs["delete_branch"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataform.v1beta1.Dataform/DeleteBranch",
+                request_serializer=dataform.DeleteBranchRequest.serialize,
+                response_deserializer=dataform.DeleteBranchResponse.deserialize,
+            )
+        return self._stubs["delete_branch"]
+
+    @property
+    def checkout_workspace_branch(
+        self,
+    ) -> Callable[
+        [dataform.CheckoutWorkspaceBranchRequest], Awaitable[empty_pb2.Empty]
+    ]:
+        r"""Return a callable for the checkout workspace branch method over gRPC.
+
+        Checkout a branch in a Workspace.
+
+        Returns:
+            Callable[[~.CheckoutWorkspaceBranchRequest],
+                    Awaitable[~.Empty]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "checkout_workspace_branch" not in self._stubs:
+            self._stubs["checkout_workspace_branch"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataform.v1beta1.Dataform/CheckoutWorkspaceBranch",
+                request_serializer=dataform.CheckoutWorkspaceBranchRequest.serialize,
+                response_deserializer=empty_pb2.Empty.FromString,
+            )
+        return self._stubs["checkout_workspace_branch"]
+
+    @property
+    def fetch_current_workspace_branch(
+        self,
+    ) -> Callable[
+        [dataform.FetchCurrentWorkspaceBranchRequest],
+        Awaitable[dataform.FetchCurrentWorkspaceBranchResponse],
+    ]:
+        r"""Return a callable for the fetch current workspace branch method over gRPC.
+
+        Fetches the current branch of a Workspace.
+
+        Returns:
+            Callable[[~.FetchCurrentWorkspaceBranchRequest],
+                    Awaitable[~.FetchCurrentWorkspaceBranchResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "fetch_current_workspace_branch" not in self._stubs:
+            self._stubs["fetch_current_workspace_branch"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataform.v1beta1.Dataform/FetchCurrentWorkspaceBranch",
+                    request_serializer=dataform.FetchCurrentWorkspaceBranchRequest.serialize,
+                    response_deserializer=dataform.FetchCurrentWorkspaceBranchResponse.deserialize,
+                )
+            )
+        return self._stubs["fetch_current_workspace_branch"]
 
     @property
     def push_git_commits(
@@ -1326,6 +1593,35 @@ class DataformGrpcAsyncIOTransport(DataformTransport):
                 response_deserializer=dataform.FetchGitAheadBehindResponse.deserialize,
             )
         return self._stubs["fetch_git_ahead_behind"]
+
+    @property
+    def fetch_workspace_history(
+        self,
+    ) -> Callable[
+        [dataform.FetchWorkspaceHistoryRequest],
+        Awaitable[dataform.FetchWorkspaceHistoryResponse],
+    ]:
+        r"""Return a callable for the fetch workspace history method over gRPC.
+
+        Fetches a Workspace's history of commits.
+
+        Returns:
+            Callable[[~.FetchWorkspaceHistoryRequest],
+                    Awaitable[~.FetchWorkspaceHistoryResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "fetch_workspace_history" not in self._stubs:
+            self._stubs["fetch_workspace_history"] = self._logged_channel.unary_unary(
+                "/google.cloud.dataform.v1beta1.Dataform/FetchWorkspaceHistory",
+                request_serializer=dataform.FetchWorkspaceHistoryRequest.serialize,
+                response_deserializer=dataform.FetchWorkspaceHistoryResponse.deserialize,
+            )
+        return self._stubs["fetch_workspace_history"]
 
     @property
     def commit_workspace_changes(
@@ -1896,6 +2192,38 @@ class DataformGrpcAsyncIOTransport(DataformTransport):
         return self._stubs["create_compilation_result"]
 
     @property
+    def create_compilation_result_long_running(
+        self,
+    ) -> Callable[
+        [dataform.CreateCompilationResultRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the create compilation result long
+        running method over gRPC.
+
+        Creates a new CompilationResult in a given project
+        and location asynchronously.
+
+        Returns:
+            Callable[[~.CreateCompilationResultRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_compilation_result_long_running" not in self._stubs:
+            self._stubs["create_compilation_result_long_running"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.dataform.v1beta1.Dataform/CreateCompilationResultLongRunning",
+                    request_serializer=dataform.CreateCompilationResultRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["create_compilation_result_long_running"]
+
+    @property
     def query_compilation_result_actions(
         self,
     ) -> Callable[
@@ -2432,6 +2760,11 @@ class DataformGrpcAsyncIOTransport(DataformTransport):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.delete_team_folder_tree: self._wrap_method(
+                self.delete_team_folder_tree,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.query_team_folder_contents: self._wrap_method(
                 self.query_team_folder_contents,
                 default_timeout=None,
@@ -2459,6 +2792,11 @@ class DataformGrpcAsyncIOTransport(DataformTransport):
             ),
             self.delete_folder: self._wrap_method(
                 self.delete_folder,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_folder_tree: self._wrap_method(
+                self.delete_folder_tree,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -2499,6 +2837,11 @@ class DataformGrpcAsyncIOTransport(DataformTransport):
             ),
             self.delete_repository: self._wrap_method(
                 self.delete_repository,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_repository_long_running: self._wrap_method(
+                self.delete_repository_long_running,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -2552,6 +2895,11 @@ class DataformGrpcAsyncIOTransport(DataformTransport):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.create_workspace_long_running: self._wrap_method(
+                self.create_workspace_long_running,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.delete_workspace: self._wrap_method(
                 self.delete_workspace,
                 default_timeout=None,
@@ -2567,6 +2915,31 @@ class DataformGrpcAsyncIOTransport(DataformTransport):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.sync_workspace_refs: self._wrap_method(
+                self.sync_workspace_refs,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.fetch_workspace_branches: self._wrap_method(
+                self.fetch_workspace_branches,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_branch: self._wrap_method(
+                self.delete_branch,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.checkout_workspace_branch: self._wrap_method(
+                self.checkout_workspace_branch,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.fetch_current_workspace_branch: self._wrap_method(
+                self.fetch_current_workspace_branch,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.push_git_commits: self._wrap_method(
                 self.push_git_commits,
                 default_timeout=None,
@@ -2579,6 +2952,11 @@ class DataformGrpcAsyncIOTransport(DataformTransport):
             ),
             self.fetch_git_ahead_behind: self._wrap_method(
                 self.fetch_git_ahead_behind,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.fetch_workspace_history: self._wrap_method(
+                self.fetch_workspace_history,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -2679,6 +3057,11 @@ class DataformGrpcAsyncIOTransport(DataformTransport):
             ),
             self.create_compilation_result: self._wrap_method(
                 self.create_compilation_result,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.create_compilation_result_long_running: self._wrap_method(
+                self.create_compilation_result_long_running,
                 default_timeout=None,
                 client_info=client_info,
             ),

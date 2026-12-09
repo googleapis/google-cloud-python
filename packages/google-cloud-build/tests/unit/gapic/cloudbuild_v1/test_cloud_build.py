@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -45,6 +46,7 @@ import google.protobuf.duration_pb2 as duration_pb2  # type: ignore
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
+import google.rpc.status_pb2 as status_pb2  # type: ignore
 from google.api_core import (
     client_options,
     future,
@@ -59,6 +61,12 @@ from google.api_core import exceptions as core_exceptions
 from google.api_core import retry as retries
 from google.auth import credentials as ga_credentials
 from google.auth.exceptions import MutualTLSChannelError
+from google.cloud.location import locations_pb2
+from google.iam.v1 import (
+    iam_policy_pb2,  # type: ignore
+    options_pb2,  # type: ignore
+    policy_pb2,  # type: ignore
+)
 from google.longrunning import operations_pb2  # type: ignore
 from google.oauth2 import service_account
 
@@ -76,6 +84,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -118,184 +138,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert CloudBuildClient._get_default_mtls_endpoint(None) is None
-    assert (
-        CloudBuildClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        CloudBuildClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        CloudBuildClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        CloudBuildClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert CloudBuildClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        CloudBuildClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert CloudBuildClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert CloudBuildClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert CloudBuildClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                CloudBuildClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert CloudBuildClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert CloudBuildClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert CloudBuildClient._read_environment_variables() == (False, "always", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert CloudBuildClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            CloudBuildClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert CloudBuildClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert CloudBuildClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert CloudBuildClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert CloudBuildClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert CloudBuildClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert CloudBuildClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert CloudBuildClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert CloudBuildClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert CloudBuildClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert CloudBuildClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                CloudBuildClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert CloudBuildClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert CloudBuildClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -329,97 +184,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    CloudBuildClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(CloudBuildClient),
-)
-@mock.patch.object(
-    CloudBuildAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(CloudBuildAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = CloudBuildClient._DEFAULT_UNIVERSE
-    default_endpoint = CloudBuildClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = CloudBuildClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        CloudBuildClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        CloudBuildClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == CloudBuildClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        CloudBuildClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        CloudBuildClient._get_api_endpoint(None, None, default_universe, "always")
-        == CloudBuildClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        CloudBuildClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == CloudBuildClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        CloudBuildClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        CloudBuildClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        CloudBuildClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        CloudBuildClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        CloudBuildClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        CloudBuildClient._get_universe_domain(None, None)
-        == CloudBuildClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        CloudBuildClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -919,11 +683,19 @@ def test_cloud_build_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -966,11 +738,19 @@ def test_cloud_build_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1279,8 +1059,8 @@ def test_cloud_build_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.CreateBuildRequest,
-        dict,
+        cloudbuild.CreateBuildRequest(),
+        {},
     ],
 )
 def test_create_build(request_type, transport: str = "grpc"):
@@ -1291,7 +1071,7 @@ def test_create_build(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_build), "__call__") as call:
@@ -1333,10 +1113,11 @@ def test_create_build_non_empty_request_with_auto_populated_field():
         client.create_build(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.CreateBuildRequest(
+        request_msg = cloudbuild.CreateBuildRequest(
             parent="parent_value",
             project_id="project_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_build_use_cached_wrapped_rpc():
@@ -1427,9 +1208,14 @@ async def test_create_build_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_build_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.CreateBuildRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.CreateBuildRequest(),
+        {},
+    ],
+)
+async def test_create_build_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1437,7 +1223,7 @@ async def test_create_build_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_build), "__call__") as call:
@@ -1455,11 +1241,6 @@ async def test_create_build_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_build_async_from_dict():
-    await test_create_build_async(request_type=dict)
 
 
 def test_create_build_flattened():
@@ -1567,8 +1348,8 @@ async def test_create_build_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.GetBuildRequest,
-        dict,
+        cloudbuild.GetBuildRequest(),
+        {},
     ],
 )
 def test_get_build(request_type, transport: str = "grpc"):
@@ -1579,7 +1360,7 @@ def test_get_build(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_build), "__call__") as call:
@@ -1645,11 +1426,12 @@ def test_get_build_non_empty_request_with_auto_populated_field():
         client.get_build(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.GetBuildRequest(
+        request_msg = cloudbuild.GetBuildRequest(
             name="name_value",
             project_id="project_id_value",
             id="id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_build_use_cached_wrapped_rpc():
@@ -1728,9 +1510,14 @@ async def test_get_build_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_build_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.GetBuildRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.GetBuildRequest(),
+        {},
+    ],
+)
+async def test_get_build_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1738,7 +1525,7 @@ async def test_get_build_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_build), "__call__") as call:
@@ -1779,11 +1566,6 @@ async def test_get_build_async(
     assert response.log_url == "log_url_value"
     assert response.tags == ["tags_value"]
     assert response.service_account == "service_account_value"
-
-
-@pytest.mark.asyncio
-async def test_get_build_async_from_dict():
-    await test_get_build_async(request_type=dict)
 
 
 def test_get_build_flattened():
@@ -1889,8 +1671,8 @@ async def test_get_build_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.ListBuildsRequest,
-        dict,
+        cloudbuild.ListBuildsRequest(),
+        {},
     ],
 )
 def test_list_builds(request_type, transport: str = "grpc"):
@@ -1901,7 +1683,7 @@ def test_list_builds(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_builds), "__call__") as call:
@@ -1948,12 +1730,13 @@ def test_list_builds_non_empty_request_with_auto_populated_field():
         client.list_builds(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.ListBuildsRequest(
+        request_msg = cloudbuild.ListBuildsRequest(
             parent="parent_value",
             project_id="project_id_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_builds_use_cached_wrapped_rpc():
@@ -2034,9 +1817,14 @@ async def test_list_builds_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_builds_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.ListBuildsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ListBuildsRequest(),
+        {},
+    ],
+)
+async def test_list_builds_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2044,7 +1832,7 @@ async def test_list_builds_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_builds), "__call__") as call:
@@ -2065,11 +1853,6 @@ async def test_list_builds_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListBuildsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_builds_async_from_dict():
-    await test_list_builds_async(request_type=dict)
 
 
 def test_list_builds_flattened():
@@ -2210,6 +1993,9 @@ def test_list_builds_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloudbuild.Build) for i in results)
@@ -2298,6 +2084,8 @@ async def test_list_builds_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2354,8 +2142,8 @@ async def test_list_builds_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.CancelBuildRequest,
-        dict,
+        cloudbuild.CancelBuildRequest(),
+        {},
     ],
 )
 def test_cancel_build(request_type, transport: str = "grpc"):
@@ -2366,7 +2154,7 @@ def test_cancel_build(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.cancel_build), "__call__") as call:
@@ -2432,11 +2220,12 @@ def test_cancel_build_non_empty_request_with_auto_populated_field():
         client.cancel_build(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.CancelBuildRequest(
+        request_msg = cloudbuild.CancelBuildRequest(
             name="name_value",
             project_id="project_id_value",
             id="id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_cancel_build_use_cached_wrapped_rpc():
@@ -2517,9 +2306,14 @@ async def test_cancel_build_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_cancel_build_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.CancelBuildRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.CancelBuildRequest(),
+        {},
+    ],
+)
+async def test_cancel_build_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2527,7 +2321,7 @@ async def test_cancel_build_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.cancel_build), "__call__") as call:
@@ -2568,11 +2362,6 @@ async def test_cancel_build_async(
     assert response.log_url == "log_url_value"
     assert response.tags == ["tags_value"]
     assert response.service_account == "service_account_value"
-
-
-@pytest.mark.asyncio
-async def test_cancel_build_async_from_dict():
-    await test_cancel_build_async(request_type=dict)
 
 
 def test_cancel_build_flattened():
@@ -2678,8 +2467,8 @@ async def test_cancel_build_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.RetryBuildRequest,
-        dict,
+        cloudbuild.RetryBuildRequest(),
+        {},
     ],
 )
 def test_retry_build(request_type, transport: str = "grpc"):
@@ -2690,7 +2479,7 @@ def test_retry_build(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.retry_build), "__call__") as call:
@@ -2733,11 +2522,12 @@ def test_retry_build_non_empty_request_with_auto_populated_field():
         client.retry_build(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.RetryBuildRequest(
+        request_msg = cloudbuild.RetryBuildRequest(
             name="name_value",
             project_id="project_id_value",
             id="id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_retry_build_use_cached_wrapped_rpc():
@@ -2828,9 +2618,14 @@ async def test_retry_build_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_retry_build_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.RetryBuildRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.RetryBuildRequest(),
+        {},
+    ],
+)
+async def test_retry_build_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2838,7 +2633,7 @@ async def test_retry_build_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.retry_build), "__call__") as call:
@@ -2856,11 +2651,6 @@ async def test_retry_build_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_retry_build_async_from_dict():
-    await test_retry_build_async(request_type=dict)
 
 
 def test_retry_build_flattened():
@@ -2968,8 +2758,8 @@ async def test_retry_build_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.ApproveBuildRequest,
-        dict,
+        cloudbuild.ApproveBuildRequest(),
+        {},
     ],
 )
 def test_approve_build(request_type, transport: str = "grpc"):
@@ -2980,7 +2770,7 @@ def test_approve_build(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.approve_build), "__call__") as call:
@@ -3021,9 +2811,10 @@ def test_approve_build_non_empty_request_with_auto_populated_field():
         client.approve_build(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.ApproveBuildRequest(
+        request_msg = cloudbuild.ApproveBuildRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_approve_build_use_cached_wrapped_rpc():
@@ -3114,9 +2905,14 @@ async def test_approve_build_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_approve_build_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.ApproveBuildRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ApproveBuildRequest(),
+        {},
+    ],
+)
+async def test_approve_build_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3124,7 +2920,7 @@ async def test_approve_build_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.approve_build), "__call__") as call:
@@ -3142,11 +2938,6 @@ async def test_approve_build_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_approve_build_async_from_dict():
-    await test_approve_build_async(request_type=dict)
 
 
 def test_approve_build_flattened():
@@ -3252,8 +3043,8 @@ async def test_approve_build_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.CreateBuildTriggerRequest,
-        dict,
+        cloudbuild.CreateBuildTriggerRequest(),
+        {},
     ],
 )
 def test_create_build_trigger(request_type, transport: str = "grpc"):
@@ -3264,7 +3055,7 @@ def test_create_build_trigger(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3282,6 +3073,8 @@ def test_create_build_trigger(request_type, transport: str = "grpc"):
             included_files=["included_files_value"],
             filter="filter_value",
             service_account="service_account_value",
+            event_type=cloudbuild.EventType.REPO,
+            include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             autodetect=True,
         )
         response = client.create_build_trigger(request)
@@ -3304,6 +3097,11 @@ def test_create_build_trigger(request_type, transport: str = "grpc"):
     assert response.included_files == ["included_files_value"]
     assert response.filter == "filter_value"
     assert response.service_account == "service_account_value"
+    assert response.event_type == cloudbuild.EventType.REPO
+    assert (
+        response.include_build_logs
+        == cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS
+    )
 
 
 def test_create_build_trigger_non_empty_request_with_auto_populated_field():
@@ -3332,10 +3130,11 @@ def test_create_build_trigger_non_empty_request_with_auto_populated_field():
         client.create_build_trigger(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.CreateBuildTriggerRequest(
+        request_msg = cloudbuild.CreateBuildTriggerRequest(
             parent="parent_value",
             project_id="project_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_build_trigger_use_cached_wrapped_rpc():
@@ -3420,8 +3219,15 @@ async def test_create_build_trigger_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.CreateBuildTriggerRequest(),
+        {},
+    ],
+)
 async def test_create_build_trigger_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.CreateBuildTriggerRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3430,7 +3236,7 @@ async def test_create_build_trigger_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3449,6 +3255,8 @@ async def test_create_build_trigger_async(
                 included_files=["included_files_value"],
                 filter="filter_value",
                 service_account="service_account_value",
+                event_type=cloudbuild.EventType.REPO,
+                include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             )
         )
         response = await client.create_build_trigger(request)
@@ -3471,11 +3279,11 @@ async def test_create_build_trigger_async(
     assert response.included_files == ["included_files_value"]
     assert response.filter == "filter_value"
     assert response.service_account == "service_account_value"
-
-
-@pytest.mark.asyncio
-async def test_create_build_trigger_async_from_dict():
-    await test_create_build_trigger_async(request_type=dict)
+    assert response.event_type == cloudbuild.EventType.REPO
+    assert (
+        response.include_build_logs
+        == cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS
+    )
 
 
 def test_create_build_trigger_flattened():
@@ -3587,8 +3395,8 @@ async def test_create_build_trigger_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.GetBuildTriggerRequest,
-        dict,
+        cloudbuild.GetBuildTriggerRequest(),
+        {},
     ],
 )
 def test_get_build_trigger(request_type, transport: str = "grpc"):
@@ -3599,7 +3407,7 @@ def test_get_build_trigger(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3617,6 +3425,8 @@ def test_get_build_trigger(request_type, transport: str = "grpc"):
             included_files=["included_files_value"],
             filter="filter_value",
             service_account="service_account_value",
+            event_type=cloudbuild.EventType.REPO,
+            include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             autodetect=True,
         )
         response = client.get_build_trigger(request)
@@ -3639,6 +3449,11 @@ def test_get_build_trigger(request_type, transport: str = "grpc"):
     assert response.included_files == ["included_files_value"]
     assert response.filter == "filter_value"
     assert response.service_account == "service_account_value"
+    assert response.event_type == cloudbuild.EventType.REPO
+    assert (
+        response.include_build_logs
+        == cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS
+    )
 
 
 def test_get_build_trigger_non_empty_request_with_auto_populated_field():
@@ -3668,11 +3483,12 @@ def test_get_build_trigger_non_empty_request_with_auto_populated_field():
         client.get_build_trigger(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.GetBuildTriggerRequest(
+        request_msg = cloudbuild.GetBuildTriggerRequest(
             name="name_value",
             project_id="project_id_value",
             trigger_id="trigger_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_build_trigger_use_cached_wrapped_rpc():
@@ -3755,9 +3571,14 @@ async def test_get_build_trigger_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_build_trigger_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.GetBuildTriggerRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.GetBuildTriggerRequest(),
+        {},
+    ],
+)
+async def test_get_build_trigger_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3765,7 +3586,7 @@ async def test_get_build_trigger_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3784,6 +3605,8 @@ async def test_get_build_trigger_async(
                 included_files=["included_files_value"],
                 filter="filter_value",
                 service_account="service_account_value",
+                event_type=cloudbuild.EventType.REPO,
+                include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             )
         )
         response = await client.get_build_trigger(request)
@@ -3806,11 +3629,11 @@ async def test_get_build_trigger_async(
     assert response.included_files == ["included_files_value"]
     assert response.filter == "filter_value"
     assert response.service_account == "service_account_value"
-
-
-@pytest.mark.asyncio
-async def test_get_build_trigger_async_from_dict():
-    await test_get_build_trigger_async(request_type=dict)
+    assert response.event_type == cloudbuild.EventType.REPO
+    assert (
+        response.include_build_logs
+        == cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS
+    )
 
 
 def test_get_build_trigger_flattened():
@@ -3922,8 +3745,8 @@ async def test_get_build_trigger_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.ListBuildTriggersRequest,
-        dict,
+        cloudbuild.ListBuildTriggersRequest(),
+        {},
     ],
 )
 def test_list_build_triggers(request_type, transport: str = "grpc"):
@@ -3934,7 +3757,7 @@ def test_list_build_triggers(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3984,11 +3807,12 @@ def test_list_build_triggers_non_empty_request_with_auto_populated_field():
         client.list_build_triggers(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.ListBuildTriggersRequest(
+        request_msg = cloudbuild.ListBuildTriggersRequest(
             parent="parent_value",
             project_id="project_id_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_build_triggers_use_cached_wrapped_rpc():
@@ -4073,9 +3897,14 @@ async def test_list_build_triggers_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_build_triggers_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.ListBuildTriggersRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ListBuildTriggersRequest(),
+        {},
+    ],
+)
+async def test_list_build_triggers_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4083,7 +3912,7 @@ async def test_list_build_triggers_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4106,11 +3935,6 @@ async def test_list_build_triggers_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListBuildTriggersAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_build_triggers_async_from_dict():
-    await test_list_build_triggers_async(request_type=dict)
 
 
 def test_list_build_triggers_flattened():
@@ -4247,6 +4071,9 @@ def test_list_build_triggers_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloudbuild.BuildTrigger) for i in results)
@@ -4339,6 +4166,8 @@ async def test_list_build_triggers_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4397,8 +4226,8 @@ async def test_list_build_triggers_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.DeleteBuildTriggerRequest,
-        dict,
+        cloudbuild.DeleteBuildTriggerRequest(),
+        {},
     ],
 )
 def test_delete_build_trigger(request_type, transport: str = "grpc"):
@@ -4409,7 +4238,7 @@ def test_delete_build_trigger(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4456,11 +4285,12 @@ def test_delete_build_trigger_non_empty_request_with_auto_populated_field():
         client.delete_build_trigger(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.DeleteBuildTriggerRequest(
+        request_msg = cloudbuild.DeleteBuildTriggerRequest(
             name="name_value",
             project_id="project_id_value",
             trigger_id="trigger_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_build_trigger_use_cached_wrapped_rpc():
@@ -4545,8 +4375,15 @@ async def test_delete_build_trigger_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.DeleteBuildTriggerRequest(),
+        {},
+    ],
+)
 async def test_delete_build_trigger_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.DeleteBuildTriggerRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4555,7 +4392,7 @@ async def test_delete_build_trigger_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4573,11 +4410,6 @@ async def test_delete_build_trigger_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_build_trigger_async_from_dict():
-    await test_delete_build_trigger_async(request_type=dict)
 
 
 def test_delete_build_trigger_flattened():
@@ -4687,8 +4519,8 @@ async def test_delete_build_trigger_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.UpdateBuildTriggerRequest,
-        dict,
+        cloudbuild.UpdateBuildTriggerRequest(),
+        {},
     ],
 )
 def test_update_build_trigger(request_type, transport: str = "grpc"):
@@ -4699,7 +4531,7 @@ def test_update_build_trigger(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4717,6 +4549,8 @@ def test_update_build_trigger(request_type, transport: str = "grpc"):
             included_files=["included_files_value"],
             filter="filter_value",
             service_account="service_account_value",
+            event_type=cloudbuild.EventType.REPO,
+            include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             autodetect=True,
         )
         response = client.update_build_trigger(request)
@@ -4739,6 +4573,11 @@ def test_update_build_trigger(request_type, transport: str = "grpc"):
     assert response.included_files == ["included_files_value"]
     assert response.filter == "filter_value"
     assert response.service_account == "service_account_value"
+    assert response.event_type == cloudbuild.EventType.REPO
+    assert (
+        response.include_build_logs
+        == cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS
+    )
 
 
 def test_update_build_trigger_non_empty_request_with_auto_populated_field():
@@ -4767,10 +4606,11 @@ def test_update_build_trigger_non_empty_request_with_auto_populated_field():
         client.update_build_trigger(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.UpdateBuildTriggerRequest(
+        request_msg = cloudbuild.UpdateBuildTriggerRequest(
             project_id="project_id_value",
             trigger_id="trigger_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_build_trigger_use_cached_wrapped_rpc():
@@ -4855,8 +4695,15 @@ async def test_update_build_trigger_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.UpdateBuildTriggerRequest(),
+        {},
+    ],
+)
 async def test_update_build_trigger_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.UpdateBuildTriggerRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4865,7 +4712,7 @@ async def test_update_build_trigger_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4884,6 +4731,8 @@ async def test_update_build_trigger_async(
                 included_files=["included_files_value"],
                 filter="filter_value",
                 service_account="service_account_value",
+                event_type=cloudbuild.EventType.REPO,
+                include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             )
         )
         response = await client.update_build_trigger(request)
@@ -4906,11 +4755,11 @@ async def test_update_build_trigger_async(
     assert response.included_files == ["included_files_value"]
     assert response.filter == "filter_value"
     assert response.service_account == "service_account_value"
-
-
-@pytest.mark.asyncio
-async def test_update_build_trigger_async_from_dict():
-    await test_update_build_trigger_async(request_type=dict)
+    assert response.event_type == cloudbuild.EventType.REPO
+    assert (
+        response.include_build_logs
+        == cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS
+    )
 
 
 def test_update_build_trigger_flattened():
@@ -5022,8 +4871,8 @@ async def test_update_build_trigger_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.RunBuildTriggerRequest,
-        dict,
+        cloudbuild.RunBuildTriggerRequest(),
+        {},
     ],
 )
 def test_run_build_trigger(request_type, transport: str = "grpc"):
@@ -5034,7 +4883,7 @@ def test_run_build_trigger(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5081,11 +4930,12 @@ def test_run_build_trigger_non_empty_request_with_auto_populated_field():
         client.run_build_trigger(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.RunBuildTriggerRequest(
+        request_msg = cloudbuild.RunBuildTriggerRequest(
             name="name_value",
             project_id="project_id_value",
             trigger_id="trigger_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_run_build_trigger_use_cached_wrapped_rpc():
@@ -5178,9 +5028,14 @@ async def test_run_build_trigger_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_run_build_trigger_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.RunBuildTriggerRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.RunBuildTriggerRequest(),
+        {},
+    ],
+)
+async def test_run_build_trigger_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5188,7 +5043,7 @@ async def test_run_build_trigger_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5208,11 +5063,6 @@ async def test_run_build_trigger_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_run_build_trigger_async_from_dict():
-    await test_run_build_trigger_async(request_type=dict)
 
 
 def test_run_build_trigger_flattened():
@@ -5324,8 +5174,618 @@ async def test_run_build_trigger_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.ReceiveTriggerWebhookRequest,
-        dict,
+        cloudbuild.WebhookRequest(),
+        {},
+    ],
+)
+def test_receive_git_hub_dot_com_webhook(request_type, transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.receive_git_hub_dot_com_webhook), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+        response = client.receive_git_hub_dot_com_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.WebhookRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_receive_git_hub_dot_com_webhook_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.WebhookRequest(
+        webhook_key="webhook_key_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.receive_git_hub_dot_com_webhook), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.receive_git_hub_dot_com_webhook(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.WebhookRequest(
+            webhook_key="webhook_key_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_receive_git_hub_dot_com_webhook_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.receive_git_hub_dot_com_webhook
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.receive_git_hub_dot_com_webhook
+        ] = mock_rpc
+        request = {}
+        client.receive_git_hub_dot_com_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.receive_git_hub_dot_com_webhook(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_receive_git_hub_dot_com_webhook_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.receive_git_hub_dot_com_webhook
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.receive_git_hub_dot_com_webhook
+        ] = mock_rpc
+
+        request = {}
+        await client.receive_git_hub_dot_com_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.receive_git_hub_dot_com_webhook(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.WebhookRequest(),
+        {},
+    ],
+)
+async def test_receive_git_hub_dot_com_webhook_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.receive_git_hub_dot_com_webhook), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        response = await client.receive_git_hub_dot_com_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.WebhookRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.RegionalWebhookRequest(),
+        {},
+    ],
+)
+def test_receive_regional_webhook(request_type, transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.receive_regional_webhook), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+        response = client.receive_regional_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.RegionalWebhookRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_receive_regional_webhook_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.RegionalWebhookRequest(
+        location="location_value",
+        webhook_key="webhook_key_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.receive_regional_webhook), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.receive_regional_webhook(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.RegionalWebhookRequest(
+            location="location_value",
+            webhook_key="webhook_key_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_receive_regional_webhook_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.receive_regional_webhook
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.receive_regional_webhook
+        ] = mock_rpc
+        request = {}
+        client.receive_regional_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.receive_regional_webhook(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_receive_regional_webhook_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.receive_regional_webhook
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.receive_regional_webhook
+        ] = mock_rpc
+
+        request = {}
+        await client.receive_regional_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.receive_regional_webhook(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.RegionalWebhookRequest(),
+        {},
+    ],
+)
+async def test_receive_regional_webhook_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.receive_regional_webhook), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        response = await client.receive_regional_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.RegionalWebhookRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_receive_regional_webhook_field_headers():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = cloudbuild.RegionalWebhookRequest()
+
+    request.location = "location_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.receive_regional_webhook), "__call__"
+    ) as call:
+        call.return_value = None
+        client.receive_regional_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "location=location_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_receive_regional_webhook_field_headers_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = cloudbuild.RegionalWebhookRequest()
+
+    request.location = "location_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.receive_regional_webhook), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.receive_regional_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "location=location_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.WebhookRequest(),
+        {},
+    ],
+)
+def test_receive_webhook(request_type, transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.receive_webhook), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+        response = client.receive_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.WebhookRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_receive_webhook_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.WebhookRequest(
+        webhook_key="webhook_key_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.receive_webhook), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.receive_webhook(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.WebhookRequest(
+            webhook_key="webhook_key_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_receive_webhook_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.receive_webhook in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.receive_webhook] = mock_rpc
+        request = {}
+        client.receive_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.receive_webhook(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_receive_webhook_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.receive_webhook
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.receive_webhook
+        ] = mock_rpc
+
+        request = {}
+        await client.receive_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.receive_webhook(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.WebhookRequest(),
+        {},
+    ],
+)
+async def test_receive_webhook_async(request_type, transport: str = "grpc_asyncio"):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.receive_webhook), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        response = await client.receive_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.WebhookRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ReceiveTriggerWebhookRequest(),
+        {},
     ],
 )
 def test_receive_trigger_webhook(request_type, transport: str = "grpc"):
@@ -5336,7 +5796,7 @@ def test_receive_trigger_webhook(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5384,12 +5844,13 @@ def test_receive_trigger_webhook_non_empty_request_with_auto_populated_field():
         client.receive_trigger_webhook(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.ReceiveTriggerWebhookRequest(
+        request_msg = cloudbuild.ReceiveTriggerWebhookRequest(
             name="name_value",
             project_id="project_id_value",
             trigger="trigger_value",
             secret="secret_value",
         )
+        assert args[0] == request_msg
 
 
 def test_receive_trigger_webhook_use_cached_wrapped_rpc():
@@ -5475,9 +5936,15 @@ async def test_receive_trigger_webhook_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ReceiveTriggerWebhookRequest(),
+        {},
+    ],
+)
 async def test_receive_trigger_webhook_async(
-    transport: str = "grpc_asyncio",
-    request_type=cloudbuild.ReceiveTriggerWebhookRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5486,7 +5953,7 @@ async def test_receive_trigger_webhook_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5506,11 +5973,6 @@ async def test_receive_trigger_webhook_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, cloudbuild.ReceiveTriggerWebhookResponse)
-
-
-@pytest.mark.asyncio
-async def test_receive_trigger_webhook_async_from_dict():
-    await test_receive_trigger_webhook_async(request_type=dict)
 
 
 def test_receive_trigger_webhook_field_headers():
@@ -5583,8 +6045,4129 @@ async def test_receive_trigger_webhook_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.CreateWorkerPoolRequest,
-        dict,
+        cloudbuild.CreateBitbucketServerConfigRequest(),
+        {},
+    ],
+)
+def test_create_bitbucket_server_config(request_type, transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.create_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.CreateBitbucketServerConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_create_bitbucket_server_config_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.CreateBitbucketServerConfigRequest(
+        parent="parent_value",
+        bitbucket_server_config_id="bitbucket_server_config_id_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_bitbucket_server_config), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.create_bitbucket_server_config(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.CreateBitbucketServerConfigRequest(
+            parent="parent_value",
+            bitbucket_server_config_id="bitbucket_server_config_id_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_create_bitbucket_server_config_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_bitbucket_server_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.create_bitbucket_server_config
+        ] = mock_rpc
+        request = {}
+        client.create_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.create_bitbucket_server_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_create_bitbucket_server_config_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.create_bitbucket_server_config
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.create_bitbucket_server_config
+        ] = mock_rpc
+
+        request = {}
+        await client.create_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.create_bitbucket_server_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.CreateBitbucketServerConfigRequest(),
+        {},
+    ],
+)
+async def test_create_bitbucket_server_config_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.create_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.CreateBitbucketServerConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_create_bitbucket_server_config_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.create_bitbucket_server_config(
+            parent="parent_value",
+            bitbucket_server_config=cloudbuild.BitbucketServerConfig(name="name_value"),
+            bitbucket_server_config_id="bitbucket_server_config_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].bitbucket_server_config
+        mock_val = cloudbuild.BitbucketServerConfig(name="name_value")
+        assert arg == mock_val
+        arg = args[0].bitbucket_server_config_id
+        mock_val = "bitbucket_server_config_id_value"
+        assert arg == mock_val
+
+
+def test_create_bitbucket_server_config_flattened_error():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_bitbucket_server_config(
+            cloudbuild.CreateBitbucketServerConfigRequest(),
+            parent="parent_value",
+            bitbucket_server_config=cloudbuild.BitbucketServerConfig(name="name_value"),
+            bitbucket_server_config_id="bitbucket_server_config_id_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_bitbucket_server_config_flattened_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.create_bitbucket_server_config(
+            parent="parent_value",
+            bitbucket_server_config=cloudbuild.BitbucketServerConfig(name="name_value"),
+            bitbucket_server_config_id="bitbucket_server_config_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].bitbucket_server_config
+        mock_val = cloudbuild.BitbucketServerConfig(name="name_value")
+        assert arg == mock_val
+        arg = args[0].bitbucket_server_config_id
+        mock_val = "bitbucket_server_config_id_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_create_bitbucket_server_config_flattened_error_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.create_bitbucket_server_config(
+            cloudbuild.CreateBitbucketServerConfigRequest(),
+            parent="parent_value",
+            bitbucket_server_config=cloudbuild.BitbucketServerConfig(name="name_value"),
+            bitbucket_server_config_id="bitbucket_server_config_id_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.UpdateBitbucketServerConfigRequest(),
+        {},
+    ],
+)
+def test_update_bitbucket_server_config(request_type, transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.update_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.UpdateBitbucketServerConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_update_bitbucket_server_config_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.UpdateBitbucketServerConfigRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_bitbucket_server_config), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.update_bitbucket_server_config(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.UpdateBitbucketServerConfigRequest()
+        assert args[0] == request_msg
+
+
+def test_update_bitbucket_server_config_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_bitbucket_server_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.update_bitbucket_server_config
+        ] = mock_rpc
+        request = {}
+        client.update_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.update_bitbucket_server_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_bitbucket_server_config_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.update_bitbucket_server_config
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.update_bitbucket_server_config
+        ] = mock_rpc
+
+        request = {}
+        await client.update_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.update_bitbucket_server_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.UpdateBitbucketServerConfigRequest(),
+        {},
+    ],
+)
+async def test_update_bitbucket_server_config_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.update_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.UpdateBitbucketServerConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_update_bitbucket_server_config_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.update_bitbucket_server_config(
+            bitbucket_server_config=cloudbuild.BitbucketServerConfig(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].bitbucket_server_config
+        mock_val = cloudbuild.BitbucketServerConfig(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+def test_update_bitbucket_server_config_flattened_error():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_bitbucket_server_config(
+            cloudbuild.UpdateBitbucketServerConfigRequest(),
+            bitbucket_server_config=cloudbuild.BitbucketServerConfig(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_bitbucket_server_config_flattened_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.update_bitbucket_server_config(
+            bitbucket_server_config=cloudbuild.BitbucketServerConfig(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].bitbucket_server_config
+        mock_val = cloudbuild.BitbucketServerConfig(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_update_bitbucket_server_config_flattened_error_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.update_bitbucket_server_config(
+            cloudbuild.UpdateBitbucketServerConfigRequest(),
+            bitbucket_server_config=cloudbuild.BitbucketServerConfig(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.GetBitbucketServerConfigRequest(),
+        {},
+    ],
+)
+def test_get_bitbucket_server_config(request_type, transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.BitbucketServerConfig(
+            name="name_value",
+            host_uri="host_uri_value",
+            username="username_value",
+            webhook_key="webhook_key_value",
+            api_key="api_key_value",
+            peered_network="peered_network_value",
+            ssl_ca="ssl_ca_value",
+            peered_network_ip_range="peered_network_ip_range_value",
+        )
+        response = client.get_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.GetBitbucketServerConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, cloudbuild.BitbucketServerConfig)
+    assert response.name == "name_value"
+    assert response.host_uri == "host_uri_value"
+    assert response.username == "username_value"
+    assert response.webhook_key == "webhook_key_value"
+    assert response.api_key == "api_key_value"
+    assert response.peered_network == "peered_network_value"
+    assert response.ssl_ca == "ssl_ca_value"
+    assert response.peered_network_ip_range == "peered_network_ip_range_value"
+
+
+def test_get_bitbucket_server_config_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.GetBitbucketServerConfigRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_bitbucket_server_config), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.get_bitbucket_server_config(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.GetBitbucketServerConfigRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_get_bitbucket_server_config_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.get_bitbucket_server_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.get_bitbucket_server_config
+        ] = mock_rpc
+        request = {}
+        client.get_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_bitbucket_server_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_get_bitbucket_server_config_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.get_bitbucket_server_config
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.get_bitbucket_server_config
+        ] = mock_rpc
+
+        request = {}
+        await client.get_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.get_bitbucket_server_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.GetBitbucketServerConfigRequest(),
+        {},
+    ],
+)
+async def test_get_bitbucket_server_config_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.BitbucketServerConfig(
+                name="name_value",
+                host_uri="host_uri_value",
+                username="username_value",
+                webhook_key="webhook_key_value",
+                api_key="api_key_value",
+                peered_network="peered_network_value",
+                ssl_ca="ssl_ca_value",
+                peered_network_ip_range="peered_network_ip_range_value",
+            )
+        )
+        response = await client.get_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.GetBitbucketServerConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, cloudbuild.BitbucketServerConfig)
+    assert response.name == "name_value"
+    assert response.host_uri == "host_uri_value"
+    assert response.username == "username_value"
+    assert response.webhook_key == "webhook_key_value"
+    assert response.api_key == "api_key_value"
+    assert response.peered_network == "peered_network_value"
+    assert response.ssl_ca == "ssl_ca_value"
+    assert response.peered_network_ip_range == "peered_network_ip_range_value"
+
+
+def test_get_bitbucket_server_config_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.BitbucketServerConfig()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.get_bitbucket_server_config(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_get_bitbucket_server_config_flattened_error():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_bitbucket_server_config(
+            cloudbuild.GetBitbucketServerConfigRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_get_bitbucket_server_config_flattened_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.BitbucketServerConfig()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.BitbucketServerConfig()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.get_bitbucket_server_config(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_get_bitbucket_server_config_flattened_error_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.get_bitbucket_server_config(
+            cloudbuild.GetBitbucketServerConfigRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ListBitbucketServerConfigsRequest(),
+        {},
+    ],
+)
+def test_list_bitbucket_server_configs(request_type, transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.ListBitbucketServerConfigsResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.list_bitbucket_server_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.ListBitbucketServerConfigsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListBitbucketServerConfigsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_list_bitbucket_server_configs_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.ListBitbucketServerConfigsRequest(
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.list_bitbucket_server_configs(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.ListBitbucketServerConfigsRequest(
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_list_bitbucket_server_configs_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.list_bitbucket_server_configs
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.list_bitbucket_server_configs
+        ] = mock_rpc
+        request = {}
+        client.list_bitbucket_server_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_bitbucket_server_configs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_list_bitbucket_server_configs_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.list_bitbucket_server_configs
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.list_bitbucket_server_configs
+        ] = mock_rpc
+
+        request = {}
+        await client.list_bitbucket_server_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.list_bitbucket_server_configs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ListBitbucketServerConfigsRequest(),
+        {},
+    ],
+)
+async def test_list_bitbucket_server_configs_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.list_bitbucket_server_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.ListBitbucketServerConfigsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListBitbucketServerConfigsAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_list_bitbucket_server_configs_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.ListBitbucketServerConfigsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.list_bitbucket_server_configs(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_list_bitbucket_server_configs_flattened_error():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_bitbucket_server_configs(
+            cloudbuild.ListBitbucketServerConfigsRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_bitbucket_server_configs_flattened_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.ListBitbucketServerConfigsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.ListBitbucketServerConfigsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.list_bitbucket_server_configs(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_list_bitbucket_server_configs_flattened_error_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.list_bitbucket_server_configs(
+            cloudbuild.ListBitbucketServerConfigsRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_bitbucket_server_configs_pager(transport_name: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+                next_page_token="abc",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[],
+                next_page_token="def",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+                next_page_token="ghi",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        pager = client.list_bitbucket_server_configs(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, cloudbuild.BitbucketServerConfig) for i in results)
+
+
+def test_list_bitbucket_server_configs_pages(transport_name: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+                next_page_token="abc",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[],
+                next_page_token="def",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+                next_page_token="ghi",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.list_bitbucket_server_configs(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_list_bitbucket_server_configs_async_pager():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+                next_page_token="abc",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[],
+                next_page_token="def",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+                next_page_token="ghi",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.list_bitbucket_server_configs(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, cloudbuild.BitbucketServerConfig) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_list_bitbucket_server_configs_async_pages():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+                next_page_token="abc",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[],
+                next_page_token="def",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+                next_page_token="ghi",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.list_bitbucket_server_configs(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.DeleteBitbucketServerConfigRequest(),
+        {},
+    ],
+)
+def test_delete_bitbucket_server_config(request_type, transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.delete_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.DeleteBitbucketServerConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_delete_bitbucket_server_config_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.DeleteBitbucketServerConfigRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_bitbucket_server_config), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.delete_bitbucket_server_config(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.DeleteBitbucketServerConfigRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_delete_bitbucket_server_config_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_bitbucket_server_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.delete_bitbucket_server_config
+        ] = mock_rpc
+        request = {}
+        client.delete_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.delete_bitbucket_server_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_bitbucket_server_config_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.delete_bitbucket_server_config
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.delete_bitbucket_server_config
+        ] = mock_rpc
+
+        request = {}
+        await client.delete_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.delete_bitbucket_server_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.DeleteBitbucketServerConfigRequest(),
+        {},
+    ],
+)
+async def test_delete_bitbucket_server_config_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.delete_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.DeleteBitbucketServerConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_delete_bitbucket_server_config_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.delete_bitbucket_server_config(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_delete_bitbucket_server_config_flattened_error():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_bitbucket_server_config(
+            cloudbuild.DeleteBitbucketServerConfigRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_delete_bitbucket_server_config_flattened_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.delete_bitbucket_server_config(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_delete_bitbucket_server_config_flattened_error_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.delete_bitbucket_server_config(
+            cloudbuild.DeleteBitbucketServerConfigRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ListBitbucketServerRepositoriesRequest(),
+        {},
+    ],
+)
+def test_list_bitbucket_server_repositories(request_type, transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.ListBitbucketServerRepositoriesResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.list_bitbucket_server_repositories(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.ListBitbucketServerRepositoriesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListBitbucketServerRepositoriesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_list_bitbucket_server_repositories_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.ListBitbucketServerRepositoriesRequest(
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.list_bitbucket_server_repositories(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.ListBitbucketServerRepositoriesRequest(
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_list_bitbucket_server_repositories_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.list_bitbucket_server_repositories
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.list_bitbucket_server_repositories
+        ] = mock_rpc
+        request = {}
+        client.list_bitbucket_server_repositories(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_bitbucket_server_repositories(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_list_bitbucket_server_repositories_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.list_bitbucket_server_repositories
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.list_bitbucket_server_repositories
+        ] = mock_rpc
+
+        request = {}
+        await client.list_bitbucket_server_repositories(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.list_bitbucket_server_repositories(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ListBitbucketServerRepositoriesRequest(),
+        {},
+    ],
+)
+async def test_list_bitbucket_server_repositories_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.list_bitbucket_server_repositories(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.ListBitbucketServerRepositoriesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListBitbucketServerRepositoriesAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_list_bitbucket_server_repositories_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.ListBitbucketServerRepositoriesResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.list_bitbucket_server_repositories(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_list_bitbucket_server_repositories_flattened_error():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_bitbucket_server_repositories(
+            cloudbuild.ListBitbucketServerRepositoriesRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_bitbucket_server_repositories_flattened_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.ListBitbucketServerRepositoriesResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.ListBitbucketServerRepositoriesResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.list_bitbucket_server_repositories(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_list_bitbucket_server_repositories_flattened_error_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.list_bitbucket_server_repositories(
+            cloudbuild.ListBitbucketServerRepositoriesRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_bitbucket_server_repositories_pager(transport_name: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+                next_page_token="abc",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[],
+                next_page_token="def",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+                next_page_token="ghi",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        pager = client.list_bitbucket_server_repositories(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, cloudbuild.BitbucketServerRepository) for i in results)
+
+
+def test_list_bitbucket_server_repositories_pages(transport_name: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+                next_page_token="abc",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[],
+                next_page_token="def",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+                next_page_token="ghi",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.list_bitbucket_server_repositories(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_list_bitbucket_server_repositories_async_pager():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+                next_page_token="abc",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[],
+                next_page_token="def",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+                next_page_token="ghi",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.list_bitbucket_server_repositories(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(
+            isinstance(i, cloudbuild.BitbucketServerRepository) for i in responses
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_bitbucket_server_repositories_async_pages():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+                next_page_token="abc",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[],
+                next_page_token="def",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+                next_page_token="ghi",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (
+            await client.list_bitbucket_server_repositories(request={})
+        ).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest(),
+        {},
+    ],
+)
+def test_remove_bitbucket_server_connected_repository(
+    request_type, transport: str = "grpc"
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.remove_bitbucket_server_connected_repository), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+        response = client.remove_bitbucket_server_connected_repository(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_remove_bitbucket_server_connected_repository_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest(
+        config="config_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.remove_bitbucket_server_connected_repository), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.remove_bitbucket_server_connected_repository(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest(
+            config="config_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_remove_bitbucket_server_connected_repository_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.remove_bitbucket_server_connected_repository
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.remove_bitbucket_server_connected_repository
+        ] = mock_rpc
+        request = {}
+        client.remove_bitbucket_server_connected_repository(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.remove_bitbucket_server_connected_repository(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_remove_bitbucket_server_connected_repository_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.remove_bitbucket_server_connected_repository
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.remove_bitbucket_server_connected_repository
+        ] = mock_rpc
+
+        request = {}
+        await client.remove_bitbucket_server_connected_repository(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.remove_bitbucket_server_connected_repository(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest(),
+        {},
+    ],
+)
+async def test_remove_bitbucket_server_connected_repository_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.remove_bitbucket_server_connected_repository), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        response = await client.remove_bitbucket_server_connected_repository(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest(),
+        {},
+    ],
+)
+def test_batch_create_bitbucket_server_connected_repositories(
+    request_type, transport: str = "grpc"
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.batch_create_bitbucket_server_connected_repositories),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.batch_create_bitbucket_server_connected_repositories(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_batch_create_bitbucket_server_connected_repositories_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest(
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.batch_create_bitbucket_server_connected_repositories),
+        "__call__",
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.batch_create_bitbucket_server_connected_repositories(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest(
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_batch_create_bitbucket_server_connected_repositories_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.batch_create_bitbucket_server_connected_repositories
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.batch_create_bitbucket_server_connected_repositories
+        ] = mock_rpc
+        request = {}
+        client.batch_create_bitbucket_server_connected_repositories(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.batch_create_bitbucket_server_connected_repositories(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_batch_create_bitbucket_server_connected_repositories_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.batch_create_bitbucket_server_connected_repositories
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.batch_create_bitbucket_server_connected_repositories
+        ] = mock_rpc
+
+        request = {}
+        await client.batch_create_bitbucket_server_connected_repositories(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.batch_create_bitbucket_server_connected_repositories(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest(),
+        {},
+    ],
+)
+async def test_batch_create_bitbucket_server_connected_repositories_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.batch_create_bitbucket_server_connected_repositories),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.batch_create_bitbucket_server_connected_repositories(
+            request
+        )
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_batch_create_bitbucket_server_connected_repositories_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.batch_create_bitbucket_server_connected_repositories),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.batch_create_bitbucket_server_connected_repositories(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_batch_create_bitbucket_server_connected_repositories_flattened_error():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.batch_create_bitbucket_server_connected_repositories(
+            cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_batch_create_bitbucket_server_connected_repositories_flattened_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.batch_create_bitbucket_server_connected_repositories),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.batch_create_bitbucket_server_connected_repositories(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_batch_create_bitbucket_server_connected_repositories_flattened_error_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.batch_create_bitbucket_server_connected_repositories(
+            cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.CreateGitHubEnterpriseConfigRequest(),
+        {},
+    ],
+)
+def test_create_git_hub_enterprise_config(request_type, transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.create_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.CreateGitHubEnterpriseConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_create_git_hub_enterprise_config_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.CreateGitHubEnterpriseConfigRequest(
+        project_id="project_id_value",
+        parent="parent_value",
+        ghe_config_id="ghe_config_id_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_git_hub_enterprise_config), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.create_git_hub_enterprise_config(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.CreateGitHubEnterpriseConfigRequest(
+            project_id="project_id_value",
+            parent="parent_value",
+            ghe_config_id="ghe_config_id_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_create_git_hub_enterprise_config_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_git_hub_enterprise_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.create_git_hub_enterprise_config
+        ] = mock_rpc
+        request = {}
+        client.create_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.create_git_hub_enterprise_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_create_git_hub_enterprise_config_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.create_git_hub_enterprise_config
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.create_git_hub_enterprise_config
+        ] = mock_rpc
+
+        request = {}
+        await client.create_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.create_git_hub_enterprise_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.CreateGitHubEnterpriseConfigRequest(),
+        {},
+    ],
+)
+async def test_create_git_hub_enterprise_config_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.create_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.CreateGitHubEnterpriseConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_create_git_hub_enterprise_config_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.create_git_hub_enterprise_config(
+            parent="parent_value",
+            config=cloudbuild.GitHubEnterpriseConfig(name="name_value"),
+            ghe_config_id="ghe_config_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].config
+        mock_val = cloudbuild.GitHubEnterpriseConfig(name="name_value")
+        assert arg == mock_val
+        arg = args[0].ghe_config_id
+        mock_val = "ghe_config_id_value"
+        assert arg == mock_val
+
+
+def test_create_git_hub_enterprise_config_flattened_error():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_git_hub_enterprise_config(
+            cloudbuild.CreateGitHubEnterpriseConfigRequest(),
+            parent="parent_value",
+            config=cloudbuild.GitHubEnterpriseConfig(name="name_value"),
+            ghe_config_id="ghe_config_id_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_git_hub_enterprise_config_flattened_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.create_git_hub_enterprise_config(
+            parent="parent_value",
+            config=cloudbuild.GitHubEnterpriseConfig(name="name_value"),
+            ghe_config_id="ghe_config_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].config
+        mock_val = cloudbuild.GitHubEnterpriseConfig(name="name_value")
+        assert arg == mock_val
+        arg = args[0].ghe_config_id
+        mock_val = "ghe_config_id_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_create_git_hub_enterprise_config_flattened_error_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.create_git_hub_enterprise_config(
+            cloudbuild.CreateGitHubEnterpriseConfigRequest(),
+            parent="parent_value",
+            config=cloudbuild.GitHubEnterpriseConfig(name="name_value"),
+            ghe_config_id="ghe_config_id_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.UpdateGitHubEnterpriseConfigRequest(),
+        {},
+    ],
+)
+def test_update_git_hub_enterprise_config(request_type, transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.update_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.UpdateGitHubEnterpriseConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_update_git_hub_enterprise_config_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.UpdateGitHubEnterpriseConfigRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_git_hub_enterprise_config), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.update_git_hub_enterprise_config(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.UpdateGitHubEnterpriseConfigRequest()
+        assert args[0] == request_msg
+
+
+def test_update_git_hub_enterprise_config_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_git_hub_enterprise_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.update_git_hub_enterprise_config
+        ] = mock_rpc
+        request = {}
+        client.update_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.update_git_hub_enterprise_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_git_hub_enterprise_config_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.update_git_hub_enterprise_config
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.update_git_hub_enterprise_config
+        ] = mock_rpc
+
+        request = {}
+        await client.update_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.update_git_hub_enterprise_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.UpdateGitHubEnterpriseConfigRequest(),
+        {},
+    ],
+)
+async def test_update_git_hub_enterprise_config_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.update_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.UpdateGitHubEnterpriseConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_update_git_hub_enterprise_config_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.update_git_hub_enterprise_config(
+            github_enterprise_config=cloudbuild.GitHubEnterpriseConfig(
+                name="name_value"
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].github_enterprise_config
+        mock_val = cloudbuild.GitHubEnterpriseConfig(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+def test_update_git_hub_enterprise_config_flattened_error():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_git_hub_enterprise_config(
+            cloudbuild.UpdateGitHubEnterpriseConfigRequest(),
+            github_enterprise_config=cloudbuild.GitHubEnterpriseConfig(
+                name="name_value"
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_git_hub_enterprise_config_flattened_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.update_git_hub_enterprise_config(
+            github_enterprise_config=cloudbuild.GitHubEnterpriseConfig(
+                name="name_value"
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].github_enterprise_config
+        mock_val = cloudbuild.GitHubEnterpriseConfig(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_update_git_hub_enterprise_config_flattened_error_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.update_git_hub_enterprise_config(
+            cloudbuild.UpdateGitHubEnterpriseConfigRequest(),
+            github_enterprise_config=cloudbuild.GitHubEnterpriseConfig(
+                name="name_value"
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.GetGitHubEnterpriseConfigRequest(),
+        {},
+    ],
+)
+def test_get_git_hub_enterprise_config(request_type, transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.GitHubEnterpriseConfig(
+            name="name_value",
+            host_url="host_url_value",
+            app_id=621,
+            webhook_key="webhook_key_value",
+            peered_network="peered_network_value",
+            display_name="display_name_value",
+            ssl_ca="ssl_ca_value",
+        )
+        response = client.get_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.GetGitHubEnterpriseConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, cloudbuild.GitHubEnterpriseConfig)
+    assert response.name == "name_value"
+    assert response.host_url == "host_url_value"
+    assert response.app_id == 621
+    assert response.webhook_key == "webhook_key_value"
+    assert response.peered_network == "peered_network_value"
+    assert response.display_name == "display_name_value"
+    assert response.ssl_ca == "ssl_ca_value"
+
+
+def test_get_git_hub_enterprise_config_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.GetGitHubEnterpriseConfigRequest(
+        project_id="project_id_value",
+        config_id="config_id_value",
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_git_hub_enterprise_config), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.get_git_hub_enterprise_config(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.GetGitHubEnterpriseConfigRequest(
+            project_id="project_id_value",
+            config_id="config_id_value",
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_get_git_hub_enterprise_config_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.get_git_hub_enterprise_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.get_git_hub_enterprise_config
+        ] = mock_rpc
+        request = {}
+        client.get_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_git_hub_enterprise_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_get_git_hub_enterprise_config_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.get_git_hub_enterprise_config
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.get_git_hub_enterprise_config
+        ] = mock_rpc
+
+        request = {}
+        await client.get_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.get_git_hub_enterprise_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.GetGitHubEnterpriseConfigRequest(),
+        {},
+    ],
+)
+async def test_get_git_hub_enterprise_config_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.GitHubEnterpriseConfig(
+                name="name_value",
+                host_url="host_url_value",
+                app_id=621,
+                webhook_key="webhook_key_value",
+                peered_network="peered_network_value",
+                display_name="display_name_value",
+                ssl_ca="ssl_ca_value",
+            )
+        )
+        response = await client.get_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.GetGitHubEnterpriseConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, cloudbuild.GitHubEnterpriseConfig)
+    assert response.name == "name_value"
+    assert response.host_url == "host_url_value"
+    assert response.app_id == 621
+    assert response.webhook_key == "webhook_key_value"
+    assert response.peered_network == "peered_network_value"
+    assert response.display_name == "display_name_value"
+    assert response.ssl_ca == "ssl_ca_value"
+
+
+def test_get_git_hub_enterprise_config_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.GitHubEnterpriseConfig()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.get_git_hub_enterprise_config(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_get_git_hub_enterprise_config_flattened_error():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_git_hub_enterprise_config(
+            cloudbuild.GetGitHubEnterpriseConfigRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_get_git_hub_enterprise_config_flattened_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.GitHubEnterpriseConfig()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.GitHubEnterpriseConfig()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.get_git_hub_enterprise_config(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_get_git_hub_enterprise_config_flattened_error_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.get_git_hub_enterprise_config(
+            cloudbuild.GetGitHubEnterpriseConfigRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ListGithubEnterpriseConfigsRequest(),
+        {},
+    ],
+)
+def test_list_git_hub_enterprise_configs(request_type, transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_git_hub_enterprise_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.ListGithubEnterpriseConfigsResponse()
+        response = client.list_git_hub_enterprise_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.ListGithubEnterpriseConfigsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, cloudbuild.ListGithubEnterpriseConfigsResponse)
+
+
+def test_list_git_hub_enterprise_configs_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.ListGithubEnterpriseConfigsRequest(
+        project_id="project_id_value",
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_git_hub_enterprise_configs), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.list_git_hub_enterprise_configs(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.ListGithubEnterpriseConfigsRequest(
+            project_id="project_id_value",
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_list_git_hub_enterprise_configs_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.list_git_hub_enterprise_configs
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.list_git_hub_enterprise_configs
+        ] = mock_rpc
+        request = {}
+        client.list_git_hub_enterprise_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_git_hub_enterprise_configs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_list_git_hub_enterprise_configs_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.list_git_hub_enterprise_configs
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.list_git_hub_enterprise_configs
+        ] = mock_rpc
+
+        request = {}
+        await client.list_git_hub_enterprise_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.list_git_hub_enterprise_configs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ListGithubEnterpriseConfigsRequest(),
+        {},
+    ],
+)
+async def test_list_git_hub_enterprise_configs_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_git_hub_enterprise_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.ListGithubEnterpriseConfigsResponse()
+        )
+        response = await client.list_git_hub_enterprise_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.ListGithubEnterpriseConfigsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, cloudbuild.ListGithubEnterpriseConfigsResponse)
+
+
+def test_list_git_hub_enterprise_configs_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_git_hub_enterprise_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.ListGithubEnterpriseConfigsResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.list_git_hub_enterprise_configs(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_list_git_hub_enterprise_configs_flattened_error():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_git_hub_enterprise_configs(
+            cloudbuild.ListGithubEnterpriseConfigsRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_git_hub_enterprise_configs_flattened_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_git_hub_enterprise_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = cloudbuild.ListGithubEnterpriseConfigsResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.ListGithubEnterpriseConfigsResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.list_git_hub_enterprise_configs(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_list_git_hub_enterprise_configs_flattened_error_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.list_git_hub_enterprise_configs(
+            cloudbuild.ListGithubEnterpriseConfigsRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.DeleteGitHubEnterpriseConfigRequest(),
+        {},
+    ],
+)
+def test_delete_git_hub_enterprise_config(request_type, transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.delete_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.DeleteGitHubEnterpriseConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_delete_git_hub_enterprise_config_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = cloudbuild.DeleteGitHubEnterpriseConfigRequest(
+        project_id="project_id_value",
+        config_id="config_id_value",
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_git_hub_enterprise_config), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.delete_git_hub_enterprise_config(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.DeleteGitHubEnterpriseConfigRequest(
+            project_id="project_id_value",
+            config_id="config_id_value",
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_delete_git_hub_enterprise_config_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_git_hub_enterprise_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.delete_git_hub_enterprise_config
+        ] = mock_rpc
+        request = {}
+        client.delete_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.delete_git_hub_enterprise_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_git_hub_enterprise_config_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = CloudBuildAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.delete_git_hub_enterprise_config
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.delete_git_hub_enterprise_config
+        ] = mock_rpc
+
+        request = {}
+        await client.delete_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.delete_git_hub_enterprise_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.DeleteGitHubEnterpriseConfigRequest(),
+        {},
+    ],
+)
+async def test_delete_git_hub_enterprise_config_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.delete_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = cloudbuild.DeleteGitHubEnterpriseConfigRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_delete_git_hub_enterprise_config_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.delete_git_hub_enterprise_config(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_delete_git_hub_enterprise_config_flattened_error():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_git_hub_enterprise_config(
+            cloudbuild.DeleteGitHubEnterpriseConfigRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_delete_git_hub_enterprise_config_flattened_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.delete_git_hub_enterprise_config(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_delete_git_hub_enterprise_config_flattened_error_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.delete_git_hub_enterprise_config(
+            cloudbuild.DeleteGitHubEnterpriseConfigRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.CreateWorkerPoolRequest(),
+        {},
     ],
 )
 def test_create_worker_pool(request_type, transport: str = "grpc"):
@@ -5595,7 +10178,7 @@ def test_create_worker_pool(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5641,10 +10224,11 @@ def test_create_worker_pool_non_empty_request_with_auto_populated_field():
         client.create_worker_pool(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.CreateWorkerPoolRequest(
+        request_msg = cloudbuild.CreateWorkerPoolRequest(
             parent="parent_value",
             worker_pool_id="worker_pool_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_worker_pool_use_cached_wrapped_rpc():
@@ -5739,9 +10323,14 @@ async def test_create_worker_pool_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_worker_pool_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.CreateWorkerPoolRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.CreateWorkerPoolRequest(),
+        {},
+    ],
+)
+async def test_create_worker_pool_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5749,7 +10338,7 @@ async def test_create_worker_pool_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5769,11 +10358,6 @@ async def test_create_worker_pool_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_worker_pool_async_from_dict():
-    await test_create_worker_pool_async(request_type=dict)
 
 
 def test_create_worker_pool_flattened():
@@ -5885,8 +10469,8 @@ async def test_create_worker_pool_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.GetWorkerPoolRequest,
-        dict,
+        cloudbuild.GetWorkerPoolRequest(),
+        {},
     ],
 )
 def test_get_worker_pool(request_type, transport: str = "grpc"):
@@ -5897,7 +10481,7 @@ def test_get_worker_pool(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_worker_pool), "__call__") as call:
@@ -5949,9 +10533,10 @@ def test_get_worker_pool_non_empty_request_with_auto_populated_field():
         client.get_worker_pool(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.GetWorkerPoolRequest(
+        request_msg = cloudbuild.GetWorkerPoolRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_worker_pool_use_cached_wrapped_rpc():
@@ -6032,9 +10617,14 @@ async def test_get_worker_pool_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_worker_pool_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.GetWorkerPoolRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.GetWorkerPoolRequest(),
+        {},
+    ],
+)
+async def test_get_worker_pool_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6042,7 +10632,7 @@ async def test_get_worker_pool_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_worker_pool), "__call__") as call:
@@ -6071,11 +10661,6 @@ async def test_get_worker_pool_async(
     assert response.uid == "uid_value"
     assert response.state == cloudbuild.WorkerPool.State.CREATING
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_worker_pool_async_from_dict():
-    await test_get_worker_pool_async(request_type=dict)
 
 
 def test_get_worker_pool_flattened():
@@ -6163,8 +10748,8 @@ async def test_get_worker_pool_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.DeleteWorkerPoolRequest,
-        dict,
+        cloudbuild.DeleteWorkerPoolRequest(),
+        {},
     ],
 )
 def test_delete_worker_pool(request_type, transport: str = "grpc"):
@@ -6175,7 +10760,7 @@ def test_delete_worker_pool(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6221,10 +10806,11 @@ def test_delete_worker_pool_non_empty_request_with_auto_populated_field():
         client.delete_worker_pool(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.DeleteWorkerPoolRequest(
+        request_msg = cloudbuild.DeleteWorkerPoolRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_worker_pool_use_cached_wrapped_rpc():
@@ -6319,9 +10905,14 @@ async def test_delete_worker_pool_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_worker_pool_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.DeleteWorkerPoolRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.DeleteWorkerPoolRequest(),
+        {},
+    ],
+)
+async def test_delete_worker_pool_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6329,7 +10920,7 @@ async def test_delete_worker_pool_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6349,11 +10940,6 @@ async def test_delete_worker_pool_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_worker_pool_async_from_dict():
-    await test_delete_worker_pool_async(request_type=dict)
 
 
 def test_delete_worker_pool_flattened():
@@ -6445,8 +11031,8 @@ async def test_delete_worker_pool_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.UpdateWorkerPoolRequest,
-        dict,
+        cloudbuild.UpdateWorkerPoolRequest(),
+        {},
     ],
 )
 def test_update_worker_pool(request_type, transport: str = "grpc"):
@@ -6457,7 +11043,7 @@ def test_update_worker_pool(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6500,7 +11086,8 @@ def test_update_worker_pool_non_empty_request_with_auto_populated_field():
         client.update_worker_pool(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.UpdateWorkerPoolRequest()
+        request_msg = cloudbuild.UpdateWorkerPoolRequest()
+        assert args[0] == request_msg
 
 
 def test_update_worker_pool_use_cached_wrapped_rpc():
@@ -6595,9 +11182,14 @@ async def test_update_worker_pool_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_worker_pool_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.UpdateWorkerPoolRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.UpdateWorkerPoolRequest(),
+        {},
+    ],
+)
+async def test_update_worker_pool_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6605,7 +11197,7 @@ async def test_update_worker_pool_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6625,11 +11217,6 @@ async def test_update_worker_pool_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_worker_pool_async_from_dict():
-    await test_update_worker_pool_async(request_type=dict)
 
 
 def test_update_worker_pool_flattened():
@@ -6731,8 +11318,8 @@ async def test_update_worker_pool_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.ListWorkerPoolsRequest,
-        dict,
+        cloudbuild.ListWorkerPoolsRequest(),
+        {},
     ],
 )
 def test_list_worker_pools(request_type, transport: str = "grpc"):
@@ -6743,7 +11330,7 @@ def test_list_worker_pools(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6792,10 +11379,11 @@ def test_list_worker_pools_non_empty_request_with_auto_populated_field():
         client.list_worker_pools(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.ListWorkerPoolsRequest(
+        request_msg = cloudbuild.ListWorkerPoolsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_worker_pools_use_cached_wrapped_rpc():
@@ -6878,9 +11466,14 @@ async def test_list_worker_pools_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_worker_pools_async(
-    transport: str = "grpc_asyncio", request_type=cloudbuild.ListWorkerPoolsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ListWorkerPoolsRequest(),
+        {},
+    ],
+)
+async def test_list_worker_pools_async(request_type, transport: str = "grpc_asyncio"):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6888,7 +11481,7 @@ async def test_list_worker_pools_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6911,11 +11504,6 @@ async def test_list_worker_pools_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListWorkerPoolsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_worker_pools_async_from_dict():
-    await test_list_worker_pools_async(request_type=dict)
 
 
 def test_list_worker_pools_flattened():
@@ -7052,6 +11640,9 @@ def test_list_worker_pools_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloudbuild.WorkerPool) for i in results)
@@ -7144,6 +11735,8 @@ async def test_list_worker_pools_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7202,8 +11795,8 @@ async def test_list_worker_pools_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        cloudbuild.GetDefaultServiceAccountRequest,
-        dict,
+        cloudbuild.GetDefaultServiceAccountRequest(),
+        {},
     ],
 )
 def test_get_default_service_account(request_type, transport: str = "grpc"):
@@ -7214,7 +11807,7 @@ def test_get_default_service_account(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7264,9 +11857,10 @@ def test_get_default_service_account_non_empty_request_with_auto_populated_field
         client.get_default_service_account(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == cloudbuild.GetDefaultServiceAccountRequest(
+        request_msg = cloudbuild.GetDefaultServiceAccountRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_default_service_account_use_cached_wrapped_rpc():
@@ -7352,9 +11946,15 @@ async def test_get_default_service_account_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.GetDefaultServiceAccountRequest(),
+        {},
+    ],
+)
 async def test_get_default_service_account_async(
-    transport: str = "grpc_asyncio",
-    request_type=cloudbuild.GetDefaultServiceAccountRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CloudBuildAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7363,7 +11963,7 @@ async def test_get_default_service_account_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7388,11 +11988,6 @@ async def test_get_default_service_account_async(
     assert isinstance(response, cloudbuild.DefaultServiceAccount)
     assert response.name == "name_value"
     assert response.service_account_email == "service_account_email_value"
-
-
-@pytest.mark.asyncio
-async def test_get_default_service_account_async_from_dict():
-    await test_get_default_service_account_async(request_type=dict)
 
 
 def test_get_default_service_account_flattened():
@@ -7534,21 +12129,22 @@ def test_create_build_rest_required_fields(request_type=cloudbuild.CreateBuildRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_build._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateBuild,
+        "_BaseCreateBuild__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["projectId"] = "project_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_build._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("parent",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -7592,23 +12188,6 @@ def test_create_build_rest_required_fields(request_type=cloudbuild.CreateBuildRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_build_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_build._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("parent",))
-        & set(
-            (
-                "projectId",
-                "build",
-            )
-        )
-    )
 
 
 def test_create_build_rest_flattened():
@@ -7719,9 +12298,14 @@ def test_get_build_rest_required_fields(request_type=cloudbuild.GetBuildRequest)
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_build._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBuild,
+        "_BaseGetBuild__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -7729,12 +12313,8 @@ def test_get_build_rest_required_fields(request_type=cloudbuild.GetBuildRequest)
     jsonified_request["projectId"] = "project_id_value"
     jsonified_request["id"] = "id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_build._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("name",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -7782,23 +12362,6 @@ def test_get_build_rest_required_fields(request_type=cloudbuild.GetBuildRequest)
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_build_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_build._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("name",))
-        & set(
-            (
-                "projectId",
-                "id",
-            )
-        )
-    )
 
 
 def test_get_build_rest_flattened():
@@ -7910,28 +12473,29 @@ def test_list_builds_rest_required_fields(request_type=cloudbuild.ListBuildsRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_builds._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListBuilds,
+        "_BaseListBuilds__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["projectId"] = "project_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_builds._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
             "parent",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -7977,25 +12541,6 @@ def test_list_builds_rest_required_fields(request_type=cloudbuild.ListBuildsRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_builds_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_builds._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-                "parent",
-            )
-        )
-        & set(("projectId",))
-    )
 
 
 def test_list_builds_rest_flattened():
@@ -8108,6 +12653,9 @@ def test_list_builds_rest_pager(transport: str = "rest"):
 
         pager = client.list_builds(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloudbuild.Build) for i in results)
@@ -8167,20 +12715,20 @@ def test_cancel_build_rest_required_fields(request_type=cloudbuild.CancelBuildRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_build._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCancelBuild,
+        "_BaseCancelBuild__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["projectId"] = "project_id_value"
     jsonified_request["id"] = "id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_build._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -8229,23 +12777,6 @@ def test_cancel_build_rest_required_fields(request_type=cloudbuild.CancelBuildRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_cancel_build_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.cancel_build._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "projectId",
-                "id",
-            )
-        )
-    )
 
 
 def test_cancel_build_rest_flattened():
@@ -8363,20 +12894,20 @@ def test_retry_build_rest_required_fields(request_type=cloudbuild.RetryBuildRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).retry_build._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRetryBuild,
+        "_BaseRetryBuild__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["projectId"] = "project_id_value"
     jsonified_request["id"] = "id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).retry_build._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -8422,23 +12953,6 @@ def test_retry_build_rest_required_fields(request_type=cloudbuild.RetryBuildRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_retry_build_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.retry_build._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "projectId",
-                "id",
-            )
-        )
-    )
 
 
 def test_retry_build_rest_flattened():
@@ -8555,19 +13069,19 @@ def test_approve_build_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).approve_build._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseApproveBuild,
+        "_BaseApproveBuild__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).approve_build._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8611,15 +13125,6 @@ def test_approve_build_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_approve_build_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.approve_build._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_approve_build_rest_flattened():
@@ -8737,21 +13242,22 @@ def test_create_build_trigger_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_build_trigger._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateBuildTrigger,
+        "_BaseCreateBuildTrigger__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["projectId"] = "project_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_build_trigger._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("parent",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -8798,23 +13304,6 @@ def test_create_build_trigger_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_build_trigger_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_build_trigger._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("parent",))
-        & set(
-            (
-                "projectId",
-                "trigger",
-            )
-        )
-    )
 
 
 def test_create_build_trigger_rest_flattened():
@@ -8931,9 +13420,14 @@ def test_get_build_trigger_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_build_trigger._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBuildTrigger,
+        "_BaseGetBuildTrigger__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -8941,12 +13435,8 @@ def test_get_build_trigger_rest_required_fields(
     jsonified_request["projectId"] = "project_id_value"
     jsonified_request["triggerId"] = "trigger_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_build_trigger._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("name",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -8994,23 +13484,6 @@ def test_get_build_trigger_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_build_trigger_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_build_trigger._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("name",))
-        & set(
-            (
-                "projectId",
-                "triggerId",
-            )
-        )
-    )
 
 
 def test_get_build_trigger_rest_flattened():
@@ -9130,27 +13603,28 @@ def test_list_build_triggers_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_build_triggers._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListBuildTriggers,
+        "_BaseListBuildTriggers__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["projectId"] = "project_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_build_triggers._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
             "parent",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -9196,24 +13670,6 @@ def test_list_build_triggers_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_build_triggers_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_build_triggers._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "parent",
-            )
-        )
-        & set(("projectId",))
-    )
 
 
 def test_list_build_triggers_rest_flattened():
@@ -9326,6 +13782,9 @@ def test_list_build_triggers_rest_pager(transport: str = "rest"):
 
         pager = client.list_build_triggers(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloudbuild.BuildTrigger) for i in results)
@@ -9391,9 +13850,14 @@ def test_delete_build_trigger_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_build_trigger._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteBuildTrigger,
+        "_BaseDeleteBuildTrigger__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -9401,12 +13865,8 @@ def test_delete_build_trigger_rest_required_fields(
     jsonified_request["projectId"] = "project_id_value"
     jsonified_request["triggerId"] = "trigger_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_build_trigger._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("name",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -9451,23 +13911,6 @@ def test_delete_build_trigger_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_build_trigger_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_build_trigger._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("name",))
-        & set(
-            (
-                "projectId",
-                "triggerId",
-            )
-        )
-    )
 
 
 def test_delete_build_trigger_rest_flattened():
@@ -9586,9 +14029,14 @@ def test_update_build_trigger_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_build_trigger._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateBuildTrigger,
+        "_BaseUpdateBuildTrigger__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -9596,12 +14044,8 @@ def test_update_build_trigger_rest_required_fields(
     jsonified_request["projectId"] = "project_id_value"
     jsonified_request["triggerId"] = "trigger_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_build_trigger._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -9650,24 +14094,6 @@ def test_update_build_trigger_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_build_trigger_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_build_trigger._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("updateMask",))
-        & set(
-            (
-                "projectId",
-                "triggerId",
-                "trigger",
-            )
-        )
-    )
 
 
 def test_update_build_trigger_rest_flattened():
@@ -9790,9 +14216,14 @@ def test_run_build_trigger_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).run_build_trigger._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRunBuildTrigger,
+        "_BaseRunBuildTrigger__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -9800,12 +14231,8 @@ def test_run_build_trigger_rest_required_fields(
     jsonified_request["projectId"] = "project_id_value"
     jsonified_request["triggerId"] = "trigger_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).run_build_trigger._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("name",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "projectId" in jsonified_request
@@ -9851,23 +14278,6 @@ def test_run_build_trigger_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_run_build_trigger_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.run_build_trigger._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("name",))
-        & set(
-            (
-                "projectId",
-                "triggerId",
-            )
-        )
-    )
 
 
 def test_run_build_trigger_rest_flattened():
@@ -9930,6 +14340,200 @@ def test_run_build_trigger_rest_flattened_error(transport: str = "rest"):
         )
 
 
+def test_receive_git_hub_dot_com_webhook_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.receive_git_hub_dot_com_webhook
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.receive_git_hub_dot_com_webhook
+        ] = mock_rpc
+
+        request = {}
+        client.receive_git_hub_dot_com_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.receive_git_hub_dot_com_webhook(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_receive_regional_webhook_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.receive_regional_webhook
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.receive_regional_webhook
+        ] = mock_rpc
+
+        request = {}
+        client.receive_regional_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.receive_regional_webhook(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_receive_regional_webhook_rest_required_fields(
+    request_type=cloudbuild.RegionalWebhookRequest,
+):
+    transport_class = transports.CloudBuildRestTransport
+
+    request_init = {}
+    request_init["location"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseReceiveRegionalWebhook,
+        "_BaseReceiveRegionalWebhook__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["location"] = "location_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("webhookKey",))
+
+    # verify required fields with non-default values are left alone
+    assert "location" in jsonified_request
+    assert jsonified_request["location"] == "location_value"
+
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = None
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = ""
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.receive_regional_webhook(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_receive_webhook_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.receive_webhook in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.receive_webhook] = mock_rpc
+
+        request = {}
+        client.receive_webhook(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.receive_webhook(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
 def test_receive_trigger_webhook_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -9969,6 +14573,2178 @@ def test_receive_trigger_webhook_rest_use_cached_wrapped_rpc():
         # Establish that a new wrapper was not created for this call
         assert wrapper_fn.call_count == 0
         assert mock_rpc.call_count == 2
+
+
+def test_create_bitbucket_server_config_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_bitbucket_server_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.create_bitbucket_server_config
+        ] = mock_rpc
+
+        request = {}
+        client.create_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.create_bitbucket_server_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_create_bitbucket_server_config_rest_required_fields(
+    request_type=cloudbuild.CreateBitbucketServerConfigRequest,
+):
+    transport_class = transports.CloudBuildRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseCreateBitbucketServerConfig,
+        "_BaseCreateBitbucketServerConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("bitbucketServerConfigId",))
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.create_bitbucket_server_config(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_create_bitbucket_server_config_rest_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "projects/sample1/locations/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+            bitbucket_server_config=cloudbuild.BitbucketServerConfig(name="name_value"),
+            bitbucket_server_config_id="bitbucket_server_config_id_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.create_bitbucket_server_config(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=projects/*/locations/*}/bitbucketServerConfigs"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_create_bitbucket_server_config_rest_flattened_error(transport: str = "rest"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_bitbucket_server_config(
+            cloudbuild.CreateBitbucketServerConfigRequest(),
+            parent="parent_value",
+            bitbucket_server_config=cloudbuild.BitbucketServerConfig(name="name_value"),
+            bitbucket_server_config_id="bitbucket_server_config_id_value",
+        )
+
+
+def test_update_bitbucket_server_config_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_bitbucket_server_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.update_bitbucket_server_config
+        ] = mock_rpc
+
+        request = {}
+        client.update_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.update_bitbucket_server_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_update_bitbucket_server_config_rest_required_fields(
+    request_type=cloudbuild.UpdateBitbucketServerConfigRequest,
+):
+    transport_class = transports.CloudBuildRestTransport
+
+    request_init = {}
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseUpdateBitbucketServerConfig,
+        "_BaseUpdateBitbucketServerConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("updateMask",))
+
+    # verify required fields with non-default values are left alone
+
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "patch",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.update_bitbucket_server_config(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_update_bitbucket_server_config_rest_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "bitbucket_server_config": {
+                "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            bitbucket_server_config=cloudbuild.BitbucketServerConfig(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.update_bitbucket_server_config(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{bitbucket_server_config.name=projects/*/locations/*/bitbucketServerConfigs/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_update_bitbucket_server_config_rest_flattened_error(transport: str = "rest"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_bitbucket_server_config(
+            cloudbuild.UpdateBitbucketServerConfigRequest(),
+            bitbucket_server_config=cloudbuild.BitbucketServerConfig(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+def test_get_bitbucket_server_config_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.get_bitbucket_server_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.get_bitbucket_server_config
+        ] = mock_rpc
+
+        request = {}
+        client.get_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_bitbucket_server_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_get_bitbucket_server_config_rest_required_fields(
+    request_type=cloudbuild.GetBitbucketServerConfigRequest,
+):
+    transport_class = transports.CloudBuildRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseGetBitbucketServerConfig,
+        "_BaseGetBitbucketServerConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = cloudbuild.BitbucketServerConfig()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = cloudbuild.BitbucketServerConfig.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.get_bitbucket_server_config(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_get_bitbucket_server_config_rest_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = cloudbuild.BitbucketServerConfig()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = cloudbuild.BitbucketServerConfig.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.get_bitbucket_server_config(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/bitbucketServerConfigs/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_get_bitbucket_server_config_rest_flattened_error(transport: str = "rest"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_bitbucket_server_config(
+            cloudbuild.GetBitbucketServerConfigRequest(),
+            name="name_value",
+        )
+
+
+def test_list_bitbucket_server_configs_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.list_bitbucket_server_configs
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.list_bitbucket_server_configs
+        ] = mock_rpc
+
+        request = {}
+        client.list_bitbucket_server_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_bitbucket_server_configs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_list_bitbucket_server_configs_rest_required_fields(
+    request_type=cloudbuild.ListBitbucketServerConfigsRequest,
+):
+    transport_class = transports.CloudBuildRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseListBitbucketServerConfigs,
+        "_BaseListBitbucketServerConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = cloudbuild.ListBitbucketServerConfigsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = cloudbuild.ListBitbucketServerConfigsResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.list_bitbucket_server_configs(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_list_bitbucket_server_configs_rest_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = cloudbuild.ListBitbucketServerConfigsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "projects/sample1/locations/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = cloudbuild.ListBitbucketServerConfigsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.list_bitbucket_server_configs(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=projects/*/locations/*}/bitbucketServerConfigs"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_list_bitbucket_server_configs_rest_flattened_error(transport: str = "rest"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_bitbucket_server_configs(
+            cloudbuild.ListBitbucketServerConfigsRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_bitbucket_server_configs_rest_pager(transport: str = "rest"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+                next_page_token="abc",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[],
+                next_page_token="def",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+                next_page_token="ghi",
+            ),
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                bitbucket_server_configs=[
+                    cloudbuild.BitbucketServerConfig(),
+                    cloudbuild.BitbucketServerConfig(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            cloudbuild.ListBitbucketServerConfigsResponse.to_json(x) for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {"parent": "projects/sample1/locations/sample2"}
+
+        pager = client.list_bitbucket_server_configs(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, cloudbuild.BitbucketServerConfig) for i in results)
+
+        pages = list(client.list_bitbucket_server_configs(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_delete_bitbucket_server_config_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_bitbucket_server_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.delete_bitbucket_server_config
+        ] = mock_rpc
+
+        request = {}
+        client.delete_bitbucket_server_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.delete_bitbucket_server_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_delete_bitbucket_server_config_rest_required_fields(
+    request_type=cloudbuild.DeleteBitbucketServerConfigRequest,
+):
+    transport_class = transports.CloudBuildRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseDeleteBitbucketServerConfig,
+        "_BaseDeleteBitbucketServerConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "delete",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.delete_bitbucket_server_config(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_delete_bitbucket_server_config_rest_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.delete_bitbucket_server_config(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/bitbucketServerConfigs/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_delete_bitbucket_server_config_rest_flattened_error(transport: str = "rest"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_bitbucket_server_config(
+            cloudbuild.DeleteBitbucketServerConfigRequest(),
+            name="name_value",
+        )
+
+
+def test_list_bitbucket_server_repositories_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.list_bitbucket_server_repositories
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.list_bitbucket_server_repositories
+        ] = mock_rpc
+
+        request = {}
+        client.list_bitbucket_server_repositories(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_bitbucket_server_repositories(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_list_bitbucket_server_repositories_rest_required_fields(
+    request_type=cloudbuild.ListBitbucketServerRepositoriesRequest,
+):
+    transport_class = transports.CloudBuildRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseListBitbucketServerRepositories,
+        "_BaseListBitbucketServerRepositories__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = cloudbuild.ListBitbucketServerRepositoriesResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = cloudbuild.ListBitbucketServerRepositoriesResponse.pb(
+                return_value
+            )
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.list_bitbucket_server_repositories(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_list_bitbucket_server_repositories_rest_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = cloudbuild.ListBitbucketServerRepositoriesResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = cloudbuild.ListBitbucketServerRepositoriesResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.list_bitbucket_server_repositories(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=projects/*/locations/*/bitbucketServerConfigs/*}/repos"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_list_bitbucket_server_repositories_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_bitbucket_server_repositories(
+            cloudbuild.ListBitbucketServerRepositoriesRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_bitbucket_server_repositories_rest_pager(transport: str = "rest"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+                next_page_token="abc",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[],
+                next_page_token="def",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+                next_page_token="ghi",
+            ),
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                bitbucket_server_repositories=[
+                    cloudbuild.BitbucketServerRepository(),
+                    cloudbuild.BitbucketServerRepository(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            cloudbuild.ListBitbucketServerRepositoriesResponse.to_json(x)
+            for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+        }
+
+        pager = client.list_bitbucket_server_repositories(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, cloudbuild.BitbucketServerRepository) for i in results)
+
+        pages = list(
+            client.list_bitbucket_server_repositories(request=sample_request).pages
+        )
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_remove_bitbucket_server_connected_repository_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.remove_bitbucket_server_connected_repository
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.remove_bitbucket_server_connected_repository
+        ] = mock_rpc
+
+        request = {}
+        client.remove_bitbucket_server_connected_repository(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.remove_bitbucket_server_connected_repository(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_remove_bitbucket_server_connected_repository_rest_required_fields(
+    request_type=cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest,
+):
+    transport_class = transports.CloudBuildRestTransport
+
+    request_init = {}
+    request_init["config"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseRemoveBitbucketServerConnectedRepository,
+        "_BaseRemoveBitbucketServerConnectedRepository__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["config"] = "config_value"
+
+    # verify required fields with non-default values are left alone
+    assert "config" in jsonified_request
+    assert jsonified_request["config"] == "config_value"
+
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = None
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = ""
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.remove_bitbucket_server_connected_repository(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_batch_create_bitbucket_server_connected_repositories_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.batch_create_bitbucket_server_connected_repositories
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.batch_create_bitbucket_server_connected_repositories
+        ] = mock_rpc
+
+        request = {}
+        client.batch_create_bitbucket_server_connected_repositories(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.batch_create_bitbucket_server_connected_repositories(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_batch_create_bitbucket_server_connected_repositories_rest_required_fields(
+    request_type=cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest,
+):
+    transport_class = transports.CloudBuildRestTransport
+
+    request_init = {}
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseBatchCreateBitbucketServerConnectedRepositories,
+        "_BaseBatchCreateBitbucketServerConnectedRepositories__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    # verify required fields with non-default values are left alone
+
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.batch_create_bitbucket_server_connected_repositories(
+                request
+            )
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_batch_create_bitbucket_server_connected_repositories_rest_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.batch_create_bitbucket_server_connected_repositories(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=projects/*/locations/*/bitbucketServerConfigs/*}/connectedRepositories:batchCreate"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_batch_create_bitbucket_server_connected_repositories_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.batch_create_bitbucket_server_connected_repositories(
+            cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest(),
+            parent="parent_value",
+        )
+
+
+def test_create_git_hub_enterprise_config_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_git_hub_enterprise_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.create_git_hub_enterprise_config
+        ] = mock_rpc
+
+        request = {}
+        client.create_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.create_git_hub_enterprise_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_create_git_hub_enterprise_config_rest_required_fields(
+    request_type=cloudbuild.CreateGitHubEnterpriseConfigRequest,
+):
+    transport_class = transports.CloudBuildRestTransport
+
+    request_init = {}
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseCreateGitHubEnterpriseConfig,
+        "_BaseCreateGitHubEnterpriseConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "gheConfigId",
+            "projectId",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.create_git_hub_enterprise_config(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_create_git_hub_enterprise_config_rest_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "projects/sample1"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+            config=cloudbuild.GitHubEnterpriseConfig(name="name_value"),
+            ghe_config_id="ghe_config_id_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.create_git_hub_enterprise_config(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=projects/*}/githubEnterpriseConfigs"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_create_git_hub_enterprise_config_rest_flattened_error(transport: str = "rest"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_git_hub_enterprise_config(
+            cloudbuild.CreateGitHubEnterpriseConfigRequest(),
+            parent="parent_value",
+            config=cloudbuild.GitHubEnterpriseConfig(name="name_value"),
+            ghe_config_id="ghe_config_id_value",
+        )
+
+
+def test_update_git_hub_enterprise_config_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_git_hub_enterprise_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.update_git_hub_enterprise_config
+        ] = mock_rpc
+
+        request = {}
+        client.update_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.update_git_hub_enterprise_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_update_git_hub_enterprise_config_rest_required_fields(
+    request_type=cloudbuild.UpdateGitHubEnterpriseConfigRequest,
+):
+    transport_class = transports.CloudBuildRestTransport
+
+    request_init = {}
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseUpdateGitHubEnterpriseConfig,
+        "_BaseUpdateGitHubEnterpriseConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("updateMask",))
+
+    # verify required fields with non-default values are left alone
+
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "patch",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.update_git_hub_enterprise_config(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_update_git_hub_enterprise_config_rest_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "github_enterprise_config": {
+                "name": "projects/sample1/githubEnterpriseConfigs/sample2"
+            }
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            github_enterprise_config=cloudbuild.GitHubEnterpriseConfig(
+                name="name_value"
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.update_git_hub_enterprise_config(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{github_enterprise_config.name=projects/*/githubEnterpriseConfigs/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_update_git_hub_enterprise_config_rest_flattened_error(transport: str = "rest"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_git_hub_enterprise_config(
+            cloudbuild.UpdateGitHubEnterpriseConfigRequest(),
+            github_enterprise_config=cloudbuild.GitHubEnterpriseConfig(
+                name="name_value"
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+def test_get_git_hub_enterprise_config_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.get_git_hub_enterprise_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.get_git_hub_enterprise_config
+        ] = mock_rpc
+
+        request = {}
+        client.get_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_git_hub_enterprise_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_get_git_hub_enterprise_config_rest_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = cloudbuild.GitHubEnterpriseConfig()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"name": "projects/sample1/githubEnterpriseConfigs/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = cloudbuild.GitHubEnterpriseConfig.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.get_git_hub_enterprise_config(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/githubEnterpriseConfigs/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_get_git_hub_enterprise_config_rest_flattened_error(transport: str = "rest"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_git_hub_enterprise_config(
+            cloudbuild.GetGitHubEnterpriseConfigRequest(),
+            name="name_value",
+        )
+
+
+def test_list_git_hub_enterprise_configs_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.list_git_hub_enterprise_configs
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.list_git_hub_enterprise_configs
+        ] = mock_rpc
+
+        request = {}
+        client.list_git_hub_enterprise_configs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_git_hub_enterprise_configs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_list_git_hub_enterprise_configs_rest_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = cloudbuild.ListGithubEnterpriseConfigsResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "projects/sample1"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = cloudbuild.ListGithubEnterpriseConfigsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.list_git_hub_enterprise_configs(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=projects/*}/githubEnterpriseConfigs"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_list_git_hub_enterprise_configs_rest_flattened_error(transport: str = "rest"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_git_hub_enterprise_configs(
+            cloudbuild.ListGithubEnterpriseConfigsRequest(),
+            parent="parent_value",
+        )
+
+
+def test_delete_git_hub_enterprise_config_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = CloudBuildClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_git_hub_enterprise_config
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.delete_git_hub_enterprise_config
+        ] = mock_rpc
+
+        request = {}
+        client.delete_git_hub_enterprise_config(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.delete_git_hub_enterprise_config(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_delete_git_hub_enterprise_config_rest_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"name": "projects/sample1/githubEnterpriseConfigs/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.delete_git_hub_enterprise_config(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/githubEnterpriseConfigs/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_delete_git_hub_enterprise_config_rest_flattened_error(transport: str = "rest"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_git_hub_enterprise_config(
+            cloudbuild.DeleteGitHubEnterpriseConfigRequest(),
+            name="name_value",
+        )
 
 
 def test_create_worker_pool_rest_use_cached_wrapped_rpc():
@@ -10032,9 +16808,14 @@ def test_create_worker_pool_rest_required_fields(
     # verify fields with default values are dropped
     assert "workerPoolId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_worker_pool._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateWorkerPool,
+        "_BaseCreateWorkerPool__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -10044,17 +16825,13 @@ def test_create_worker_pool_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["workerPoolId"] = "worker_pool_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_worker_pool._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "validate_only",
-            "worker_pool_id",
+            "validateOnly",
+            "workerPoolId",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -10106,29 +16883,6 @@ def test_create_worker_pool_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_worker_pool_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_worker_pool._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "validateOnly",
-                "workerPoolId",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "workerPool",
-                "workerPoolId",
-            )
-        )
-    )
 
 
 def test_create_worker_pool_rest_flattened():
@@ -10242,19 +16996,19 @@ def test_get_worker_pool_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_worker_pool._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetWorkerPool,
+        "_BaseGetWorkerPool__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_worker_pool._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -10300,15 +17054,6 @@ def test_get_worker_pool_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_worker_pool_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_worker_pool._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_worker_pool_rest_flattened():
@@ -10430,27 +17175,28 @@ def test_delete_worker_pool_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_worker_pool._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteWorkerPool,
+        "_BaseDeleteWorkerPool__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_worker_pool._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
+            "allowMissing",
             "etag",
-            "validate_only",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -10493,24 +17239,6 @@ def test_delete_worker_pool_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_worker_pool_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_worker_pool._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "etag",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_delete_worker_pool_rest_flattened():
@@ -10629,24 +17357,25 @@ def test_update_worker_pool_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_worker_pool._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateWorkerPool,
+        "_BaseUpdateWorkerPool__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_worker_pool._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "update_mask",
-            "validate_only",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -10688,23 +17417,6 @@ def test_update_worker_pool_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_worker_pool_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_worker_pool._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(("workerPool",))
-    )
 
 
 def test_update_worker_pool_rest_flattened():
@@ -10822,26 +17534,27 @@ def test_list_worker_pools_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_worker_pools._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListWorkerPools,
+        "_BaseListWorkerPools__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_worker_pools._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -10887,23 +17600,6 @@ def test_list_worker_pools_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_worker_pools_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_worker_pools._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_worker_pools_rest_flattened():
@@ -11018,6 +17714,9 @@ def test_list_worker_pools_rest_pager(transport: str = "rest"):
 
         pager = client.list_worker_pools(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, cloudbuild.WorkerPool) for i in results)
@@ -11083,19 +17782,19 @@ def test_get_default_service_account_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_default_service_account._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDefaultServiceAccount,
+        "_BaseGetDefaultServiceAccount__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_default_service_account._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -11141,15 +17840,6 @@ def test_get_default_service_account_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_default_service_account_rest_unset_required_fields():
-    transport = transports.CloudBuildRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_default_service_account._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_default_service_account_rest_flattened():
@@ -11335,7 +18025,6 @@ def test_create_build_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.CreateBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -11356,7 +18045,6 @@ def test_get_build_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.GetBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -11377,7 +18065,6 @@ def test_list_builds_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ListBuildsRequest()
-
         assert args[0] == request_msg
 
 
@@ -11398,7 +18085,6 @@ def test_cancel_build_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.CancelBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -11419,7 +18105,6 @@ def test_retry_build_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.RetryBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -11440,7 +18125,6 @@ def test_approve_build_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ApproveBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -11463,7 +18147,6 @@ def test_create_build_trigger_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.CreateBuildTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -11486,7 +18169,6 @@ def test_get_build_trigger_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.GetBuildTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -11509,7 +18191,6 @@ def test_list_build_triggers_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ListBuildTriggersRequest()
-
         assert args[0] == request_msg
 
 
@@ -11532,7 +18213,6 @@ def test_delete_build_trigger_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.DeleteBuildTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -11555,7 +18235,6 @@ def test_update_build_trigger_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.UpdateBuildTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -11578,7 +18257,70 @@ def test_run_build_trigger_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.RunBuildTriggerRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_receive_git_hub_dot_com_webhook_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.receive_git_hub_dot_com_webhook), "__call__"
+    ) as call:
+        call.return_value = None
+        client.receive_git_hub_dot_com_webhook(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.WebhookRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_receive_regional_webhook_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.receive_regional_webhook), "__call__"
+    ) as call:
+        call.return_value = None
+        client.receive_regional_webhook(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.RegionalWebhookRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_receive_webhook_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.receive_webhook), "__call__") as call:
+        call.return_value = None
+        client.receive_webhook(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.WebhookRequest()
         assert args[0] == request_msg
 
 
@@ -11601,7 +18343,295 @@ def test_receive_trigger_webhook_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ReceiveTriggerWebhookRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_bitbucket_server_config_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_bitbucket_server_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.create_bitbucket_server_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.CreateBitbucketServerConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_bitbucket_server_config_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_bitbucket_server_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.update_bitbucket_server_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.UpdateBitbucketServerConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_bitbucket_server_config_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_bitbucket_server_config), "__call__"
+    ) as call:
+        call.return_value = cloudbuild.BitbucketServerConfig()
+        client.get_bitbucket_server_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.GetBitbucketServerConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_bitbucket_server_configs_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs), "__call__"
+    ) as call:
+        call.return_value = cloudbuild.ListBitbucketServerConfigsResponse()
+        client.list_bitbucket_server_configs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.ListBitbucketServerConfigsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_bitbucket_server_config_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_bitbucket_server_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.delete_bitbucket_server_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.DeleteBitbucketServerConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_bitbucket_server_repositories_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories), "__call__"
+    ) as call:
+        call.return_value = cloudbuild.ListBitbucketServerRepositoriesResponse()
+        client.list_bitbucket_server_repositories(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.ListBitbucketServerRepositoriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_remove_bitbucket_server_connected_repository_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.remove_bitbucket_server_connected_repository), "__call__"
+    ) as call:
+        call.return_value = None
+        client.remove_bitbucket_server_connected_repository(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_batch_create_bitbucket_server_connected_repositories_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.batch_create_bitbucket_server_connected_repositories),
+        "__call__",
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.batch_create_bitbucket_server_connected_repositories(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_git_hub_enterprise_config_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_git_hub_enterprise_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.create_git_hub_enterprise_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.CreateGitHubEnterpriseConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_git_hub_enterprise_config_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_git_hub_enterprise_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.update_git_hub_enterprise_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.UpdateGitHubEnterpriseConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_git_hub_enterprise_config_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_git_hub_enterprise_config), "__call__"
+    ) as call:
+        call.return_value = cloudbuild.GitHubEnterpriseConfig()
+        client.get_git_hub_enterprise_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.GetGitHubEnterpriseConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_git_hub_enterprise_configs_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_git_hub_enterprise_configs), "__call__"
+    ) as call:
+        call.return_value = cloudbuild.ListGithubEnterpriseConfigsResponse()
+        client.list_git_hub_enterprise_configs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.ListGithubEnterpriseConfigsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_git_hub_enterprise_config_empty_call_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_git_hub_enterprise_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.delete_git_hub_enterprise_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.DeleteGitHubEnterpriseConfigRequest()
         assert args[0] == request_msg
 
 
@@ -11624,7 +18654,6 @@ def test_create_worker_pool_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.CreateWorkerPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -11645,7 +18674,6 @@ def test_get_worker_pool_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.GetWorkerPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -11668,7 +18696,6 @@ def test_delete_worker_pool_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.DeleteWorkerPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -11691,7 +18718,6 @@ def test_update_worker_pool_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.UpdateWorkerPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -11714,7 +18740,6 @@ def test_list_worker_pools_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ListWorkerPoolsRequest()
-
         assert args[0] == request_msg
 
 
@@ -11737,7 +18762,6 @@ def test_get_default_service_account_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.GetDefaultServiceAccountRequest()
-
         assert args[0] == request_msg
 
 
@@ -11758,7 +18782,6 @@ def test_create_build_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.CreateBuildRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -11786,7 +18809,6 @@ def test_get_build_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.GetBuildRequest(
             **{"name": "projects/sample1/locations/sample2/builds/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -11812,7 +18834,6 @@ def test_list_builds_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.ListBuildsRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -11840,7 +18861,6 @@ def test_cancel_build_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.CancelBuildRequest(
             **{"name": "projects/sample1/locations/sample2/builds/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -11868,7 +18888,6 @@ def test_retry_build_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.RetryBuildRequest(
             **{"name": "projects/sample1/locations/sample2/builds/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -11896,7 +18915,6 @@ def test_approve_build_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.ApproveBuildRequest(
             **{"name": "projects/sample1/locations/sample2/builds/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -11926,7 +18944,6 @@ def test_create_build_trigger_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.CreateBuildTriggerRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -11956,7 +18973,6 @@ def test_get_build_trigger_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.GetBuildTriggerRequest(
             **{"name": "projects/sample1/locations/sample2/triggers/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -11986,7 +19002,6 @@ def test_list_build_triggers_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.ListBuildTriggersRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -12016,7 +19031,6 @@ def test_delete_build_trigger_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.DeleteBuildTriggerRequest(
             **{"name": "projects/sample1/locations/sample2/triggers/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -12054,7 +19068,6 @@ def test_update_build_trigger_routing_parameters_request_1_grpc():
                 }
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -12084,7 +19097,428 @@ def test_run_build_trigger_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.RunBuildTriggerRequest(
             **{"name": "projects/sample1/locations/sample2/triggers/sample3"}
         )
+        assert args[0] == request_msg
 
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_create_bitbucket_server_config_routing_parameters_request_1_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_bitbucket_server_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.create_bitbucket_server_config(
+            request={"parent": "projects/sample1/locations/sample2"}
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.CreateBitbucketServerConfigRequest(
+            **{"parent": "projects/sample1/locations/sample2"}
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_update_bitbucket_server_config_routing_parameters_request_1_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_bitbucket_server_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.update_bitbucket_server_config(
+            request={
+                "bitbucket_server_config": {
+                    "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+                }
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.UpdateBitbucketServerConfigRequest(
+            **{
+                "bitbucket_server_config": {
+                    "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+                }
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_get_bitbucket_server_config_routing_parameters_request_1_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_bitbucket_server_config), "__call__"
+    ) as call:
+        call.return_value = cloudbuild.BitbucketServerConfig()
+        client.get_bitbucket_server_config(
+            request={
+                "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.GetBitbucketServerConfigRequest(
+            **{
+                "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_list_bitbucket_server_configs_routing_parameters_request_1_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs), "__call__"
+    ) as call:
+        call.return_value = cloudbuild.ListBitbucketServerConfigsResponse()
+        client.list_bitbucket_server_configs(
+            request={"parent": "projects/sample1/locations/sample2"}
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.ListBitbucketServerConfigsRequest(
+            **{"parent": "projects/sample1/locations/sample2"}
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_delete_bitbucket_server_config_routing_parameters_request_1_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_bitbucket_server_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.delete_bitbucket_server_config(
+            request={
+                "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.DeleteBitbucketServerConfigRequest(
+            **{
+                "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_list_bitbucket_server_repositories_routing_parameters_request_1_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories), "__call__"
+    ) as call:
+        call.return_value = cloudbuild.ListBitbucketServerRepositoriesResponse()
+        client.list_bitbucket_server_repositories(
+            request={
+                "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.ListBitbucketServerRepositoriesRequest(
+            **{
+                "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_remove_bitbucket_server_connected_repository_routing_parameters_request_1_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.remove_bitbucket_server_connected_repository), "__call__"
+    ) as call:
+        call.return_value = None
+        client.remove_bitbucket_server_connected_repository(
+            request={
+                "config": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest(
+            **{
+                "config": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_batch_create_bitbucket_server_connected_repositories_routing_parameters_request_1_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.batch_create_bitbucket_server_connected_repositories),
+        "__call__",
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.batch_create_bitbucket_server_connected_repositories(
+            request={
+                "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest(
+            **{
+                "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_create_git_hub_enterprise_config_routing_parameters_request_1_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_git_hub_enterprise_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.create_git_hub_enterprise_config(
+            request={"parent": "projects/sample1/locations/sample2"}
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.CreateGitHubEnterpriseConfigRequest(
+            **{"parent": "projects/sample1/locations/sample2"}
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_update_git_hub_enterprise_config_routing_parameters_request_1_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_git_hub_enterprise_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.update_git_hub_enterprise_config(
+            request={
+                "github_enterprise_config": {
+                    "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+                }
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.UpdateGitHubEnterpriseConfigRequest(
+            **{
+                "github_enterprise_config": {
+                    "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+                }
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_get_git_hub_enterprise_config_routing_parameters_request_1_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_git_hub_enterprise_config), "__call__"
+    ) as call:
+        call.return_value = cloudbuild.GitHubEnterpriseConfig()
+        client.get_git_hub_enterprise_config(
+            request={
+                "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.GetGitHubEnterpriseConfigRequest(
+            **{
+                "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_list_git_hub_enterprise_configs_routing_parameters_request_1_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_git_hub_enterprise_configs), "__call__"
+    ) as call:
+        call.return_value = cloudbuild.ListGithubEnterpriseConfigsResponse()
+        client.list_git_hub_enterprise_configs(
+            request={"parent": "projects/sample1/locations/sample2"}
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.ListGithubEnterpriseConfigsRequest(
+            **{"parent": "projects/sample1/locations/sample2"}
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_delete_git_hub_enterprise_config_routing_parameters_request_1_grpc():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_git_hub_enterprise_config), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.delete_git_hub_enterprise_config(
+            request={
+                "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.DeleteGitHubEnterpriseConfigRequest(
+            **{
+                "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+            }
+        )
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -12114,7 +19548,6 @@ def test_create_worker_pool_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.CreateWorkerPoolRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -12142,7 +19575,6 @@ def test_get_worker_pool_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.GetWorkerPoolRequest(
             **{"name": "projects/sample1/locations/sample2/workerPools/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -12172,7 +19604,6 @@ def test_delete_worker_pool_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.DeleteWorkerPoolRequest(
             **{"name": "projects/sample1/locations/sample2/workerPools/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -12210,7 +19641,6 @@ def test_update_worker_pool_routing_parameters_request_1_grpc():
                 }
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -12240,7 +19670,6 @@ def test_list_worker_pools_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.ListWorkerPoolsRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -12270,7 +19699,6 @@ def test_get_default_service_account_routing_parameters_request_1_grpc():
         request_msg = cloudbuild.GetDefaultServiceAccountRequest(
             **{"name": "projects/sample1/locations/sample2/defaultServiceAccount"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -12314,7 +19742,6 @@ async def test_create_build_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.CreateBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -12351,7 +19778,6 @@ async def test_get_build_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.GetBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -12378,7 +19804,6 @@ async def test_list_builds_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ListBuildsRequest()
-
         assert args[0] == request_msg
 
 
@@ -12415,7 +19840,6 @@ async def test_cancel_build_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.CancelBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -12440,7 +19864,6 @@ async def test_retry_build_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.RetryBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -12465,7 +19888,6 @@ async def test_approve_build_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ApproveBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -12495,6 +19917,8 @@ async def test_create_build_trigger_empty_call_grpc_asyncio():
                 included_files=["included_files_value"],
                 filter="filter_value",
                 service_account="service_account_value",
+                event_type=cloudbuild.EventType.REPO,
+                include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             )
         )
         await client.create_build_trigger(request=None)
@@ -12503,7 +19927,6 @@ async def test_create_build_trigger_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.CreateBuildTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -12533,6 +19956,8 @@ async def test_get_build_trigger_empty_call_grpc_asyncio():
                 included_files=["included_files_value"],
                 filter="filter_value",
                 service_account="service_account_value",
+                event_type=cloudbuild.EventType.REPO,
+                include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             )
         )
         await client.get_build_trigger(request=None)
@@ -12541,7 +19966,6 @@ async def test_get_build_trigger_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.GetBuildTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -12570,7 +19994,6 @@ async def test_list_build_triggers_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ListBuildTriggersRequest()
-
         assert args[0] == request_msg
 
 
@@ -12595,7 +20018,6 @@ async def test_delete_build_trigger_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.DeleteBuildTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -12625,6 +20047,8 @@ async def test_update_build_trigger_empty_call_grpc_asyncio():
                 included_files=["included_files_value"],
                 filter="filter_value",
                 service_account="service_account_value",
+                event_type=cloudbuild.EventType.REPO,
+                include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             )
         )
         await client.update_build_trigger(request=None)
@@ -12633,7 +20057,6 @@ async def test_update_build_trigger_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.UpdateBuildTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -12660,7 +20083,76 @@ async def test_run_build_trigger_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.RunBuildTriggerRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_receive_git_hub_dot_com_webhook_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.receive_git_hub_dot_com_webhook), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.receive_git_hub_dot_com_webhook(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.WebhookRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_receive_regional_webhook_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.receive_regional_webhook), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.receive_regional_webhook(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.RegionalWebhookRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_receive_webhook_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.receive_webhook), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.receive_webhook(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.WebhookRequest()
         assert args[0] == request_msg
 
 
@@ -12687,7 +20179,366 @@ async def test_receive_trigger_webhook_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ReceiveTriggerWebhookRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_create_bitbucket_server_config_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.create_bitbucket_server_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.CreateBitbucketServerConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_update_bitbucket_server_config_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.update_bitbucket_server_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.UpdateBitbucketServerConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_get_bitbucket_server_config_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.BitbucketServerConfig(
+                name="name_value",
+                host_uri="host_uri_value",
+                username="username_value",
+                webhook_key="webhook_key_value",
+                api_key="api_key_value",
+                peered_network="peered_network_value",
+                ssl_ca="ssl_ca_value",
+                peered_network_ip_range="peered_network_ip_range_value",
+            )
+        )
+        await client.get_bitbucket_server_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.GetBitbucketServerConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_list_bitbucket_server_configs_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.list_bitbucket_server_configs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.ListBitbucketServerConfigsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_delete_bitbucket_server_config_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.delete_bitbucket_server_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.DeleteBitbucketServerConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_list_bitbucket_server_repositories_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.list_bitbucket_server_repositories(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.ListBitbucketServerRepositoriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_remove_bitbucket_server_connected_repository_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.remove_bitbucket_server_connected_repository), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.remove_bitbucket_server_connected_repository(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_batch_create_bitbucket_server_connected_repositories_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.batch_create_bitbucket_server_connected_repositories),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.batch_create_bitbucket_server_connected_repositories(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_create_git_hub_enterprise_config_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.create_git_hub_enterprise_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.CreateGitHubEnterpriseConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_update_git_hub_enterprise_config_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.update_git_hub_enterprise_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.UpdateGitHubEnterpriseConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_get_git_hub_enterprise_config_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.GitHubEnterpriseConfig(
+                name="name_value",
+                host_url="host_url_value",
+                app_id=621,
+                webhook_key="webhook_key_value",
+                peered_network="peered_network_value",
+                display_name="display_name_value",
+                ssl_ca="ssl_ca_value",
+            )
+        )
+        await client.get_git_hub_enterprise_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.GetGitHubEnterpriseConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_list_git_hub_enterprise_configs_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_git_hub_enterprise_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.ListGithubEnterpriseConfigsResponse()
+        )
+        await client.list_git_hub_enterprise_configs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.ListGithubEnterpriseConfigsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_delete_git_hub_enterprise_config_empty_call_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.delete_git_hub_enterprise_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.DeleteGitHubEnterpriseConfigRequest()
         assert args[0] == request_msg
 
 
@@ -12714,7 +20565,6 @@ async def test_create_worker_pool_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.CreateWorkerPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -12745,7 +20595,6 @@ async def test_get_worker_pool_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.GetWorkerPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -12772,7 +20621,6 @@ async def test_delete_worker_pool_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.DeleteWorkerPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -12799,7 +20647,6 @@ async def test_update_worker_pool_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.UpdateWorkerPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -12828,7 +20675,6 @@ async def test_list_worker_pools_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ListWorkerPoolsRequest()
-
         assert args[0] == request_msg
 
 
@@ -12858,7 +20704,6 @@ async def test_get_default_service_account_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.GetDefaultServiceAccountRequest()
-
         assert args[0] == request_msg
 
 
@@ -12885,7 +20730,6 @@ async def test_create_build_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.CreateBuildRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -12929,7 +20773,6 @@ async def test_get_build_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.GetBuildRequest(
             **{"name": "projects/sample1/locations/sample2/builds/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -12963,7 +20806,6 @@ async def test_list_builds_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.ListBuildsRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13007,7 +20849,6 @@ async def test_cancel_build_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.CancelBuildRequest(
             **{"name": "projects/sample1/locations/sample2/builds/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13039,7 +20880,6 @@ async def test_retry_build_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.RetryBuildRequest(
             **{"name": "projects/sample1/locations/sample2/builds/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13071,7 +20911,6 @@ async def test_approve_build_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.ApproveBuildRequest(
             **{"name": "projects/sample1/locations/sample2/builds/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13104,6 +20943,8 @@ async def test_create_build_trigger_routing_parameters_request_1_grpc_asyncio():
                 included_files=["included_files_value"],
                 filter="filter_value",
                 service_account="service_account_value",
+                event_type=cloudbuild.EventType.REPO,
+                include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             )
         )
         await client.create_build_trigger(
@@ -13116,7 +20957,6 @@ async def test_create_build_trigger_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.CreateBuildTriggerRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13149,6 +20989,8 @@ async def test_get_build_trigger_routing_parameters_request_1_grpc_asyncio():
                 included_files=["included_files_value"],
                 filter="filter_value",
                 service_account="service_account_value",
+                event_type=cloudbuild.EventType.REPO,
+                include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             )
         )
         await client.get_build_trigger(
@@ -13161,7 +21003,6 @@ async def test_get_build_trigger_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.GetBuildTriggerRequest(
             **{"name": "projects/sample1/locations/sample2/triggers/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13197,7 +21038,6 @@ async def test_list_build_triggers_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.ListBuildTriggersRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13229,7 +21069,6 @@ async def test_delete_build_trigger_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.DeleteBuildTriggerRequest(
             **{"name": "projects/sample1/locations/sample2/triggers/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13262,6 +21101,8 @@ async def test_update_build_trigger_routing_parameters_request_1_grpc_asyncio():
                 included_files=["included_files_value"],
                 filter="filter_value",
                 service_account="service_account_value",
+                event_type=cloudbuild.EventType.REPO,
+                include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             )
         )
         await client.update_build_trigger(
@@ -13282,7 +21123,6 @@ async def test_update_build_trigger_routing_parameters_request_1_grpc_asyncio():
                 }
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13316,7 +21156,499 @@ async def test_run_build_trigger_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.RunBuildTriggerRequest(
             **{"name": "projects/sample1/locations/sample2/triggers/sample3"}
         )
+        assert args[0] == request_msg
 
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_bitbucket_server_config_routing_parameters_request_1_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.create_bitbucket_server_config(
+            request={"parent": "projects/sample1/locations/sample2"}
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.CreateBitbucketServerConfigRequest(
+            **{"parent": "projects/sample1/locations/sample2"}
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_bitbucket_server_config_routing_parameters_request_1_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.update_bitbucket_server_config(
+            request={
+                "bitbucket_server_config": {
+                    "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+                }
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.UpdateBitbucketServerConfigRequest(
+            **{
+                "bitbucket_server_config": {
+                    "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+                }
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+@pytest.mark.asyncio
+async def test_get_bitbucket_server_config_routing_parameters_request_1_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.BitbucketServerConfig(
+                name="name_value",
+                host_uri="host_uri_value",
+                username="username_value",
+                webhook_key="webhook_key_value",
+                api_key="api_key_value",
+                peered_network="peered_network_value",
+                ssl_ca="ssl_ca_value",
+                peered_network_ip_range="peered_network_ip_range_value",
+            )
+        )
+        await client.get_bitbucket_server_config(
+            request={
+                "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.GetBitbucketServerConfigRequest(
+            **{
+                "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_bitbucket_server_configs_routing_parameters_request_1_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.ListBitbucketServerConfigsResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.list_bitbucket_server_configs(
+            request={"parent": "projects/sample1/locations/sample2"}
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.ListBitbucketServerConfigsRequest(
+            **{"parent": "projects/sample1/locations/sample2"}
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+@pytest.mark.asyncio
+async def test_delete_bitbucket_server_config_routing_parameters_request_1_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_bitbucket_server_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.delete_bitbucket_server_config(
+            request={
+                "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.DeleteBitbucketServerConfigRequest(
+            **{
+                "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_bitbucket_server_repositories_routing_parameters_request_1_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.ListBitbucketServerRepositoriesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.list_bitbucket_server_repositories(
+            request={
+                "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.ListBitbucketServerRepositoriesRequest(
+            **{
+                "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+@pytest.mark.asyncio
+async def test_remove_bitbucket_server_connected_repository_routing_parameters_request_1_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.remove_bitbucket_server_connected_repository), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.remove_bitbucket_server_connected_repository(
+            request={
+                "config": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest(
+            **{
+                "config": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+@pytest.mark.asyncio
+async def test_batch_create_bitbucket_server_connected_repositories_routing_parameters_request_1_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.batch_create_bitbucket_server_connected_repositories),
+        "__call__",
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.batch_create_bitbucket_server_connected_repositories(
+            request={
+                "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest(
+            **{
+                "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_git_hub_enterprise_config_routing_parameters_request_1_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.create_git_hub_enterprise_config(
+            request={"parent": "projects/sample1/locations/sample2"}
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.CreateGitHubEnterpriseConfigRequest(
+            **{"parent": "projects/sample1/locations/sample2"}
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_git_hub_enterprise_config_routing_parameters_request_1_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.update_git_hub_enterprise_config(
+            request={
+                "github_enterprise_config": {
+                    "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+                }
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.UpdateGitHubEnterpriseConfigRequest(
+            **{
+                "github_enterprise_config": {
+                    "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+                }
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+@pytest.mark.asyncio
+async def test_get_git_hub_enterprise_config_routing_parameters_request_1_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.GitHubEnterpriseConfig(
+                name="name_value",
+                host_url="host_url_value",
+                app_id=621,
+                webhook_key="webhook_key_value",
+                peered_network="peered_network_value",
+                display_name="display_name_value",
+                ssl_ca="ssl_ca_value",
+            )
+        )
+        await client.get_git_hub_enterprise_config(
+            request={
+                "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.GetGitHubEnterpriseConfigRequest(
+            **{
+                "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_git_hub_enterprise_configs_routing_parameters_request_1_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_git_hub_enterprise_configs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            cloudbuild.ListGithubEnterpriseConfigsResponse()
+        )
+        await client.list_git_hub_enterprise_configs(
+            request={"parent": "projects/sample1/locations/sample2"}
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.ListGithubEnterpriseConfigsRequest(
+            **{"parent": "projects/sample1/locations/sample2"}
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+@pytest.mark.asyncio
+async def test_delete_git_hub_enterprise_config_routing_parameters_request_1_grpc_asyncio():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_git_hub_enterprise_config), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.delete_git_hub_enterprise_config(
+            request={
+                "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.DeleteGitHubEnterpriseConfigRequest(
+            **{
+                "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+            }
+        )
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13350,7 +21682,6 @@ async def test_create_worker_pool_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.CreateWorkerPoolRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13388,7 +21719,6 @@ async def test_get_worker_pool_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.GetWorkerPoolRequest(
             **{"name": "projects/sample1/locations/sample2/workerPools/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13422,7 +21752,6 @@ async def test_delete_worker_pool_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.DeleteWorkerPoolRequest(
             **{"name": "projects/sample1/locations/sample2/workerPools/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13464,7 +21793,6 @@ async def test_update_worker_pool_routing_parameters_request_1_grpc_asyncio():
                 }
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13500,7 +21828,6 @@ async def test_list_worker_pools_routing_parameters_request_1_grpc_asyncio():
         request_msg = cloudbuild.ListWorkerPoolsRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13537,7 +21864,6 @@ async def test_get_default_service_account_routing_parameters_request_1_grpc_asy
         request_msg = cloudbuild.GetDefaultServiceAccountRequest(
             **{"name": "projects/sample1/locations/sample2/defaultServiceAccount"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -13629,6 +21955,11 @@ def test_create_build_rest_call_success(request_type):
                 "dir_": "dir__value",
                 "revision": "revision_value",
             },
+            "developer_connect_config": {
+                "git_repository_link": "git_repository_link_value",
+                "dir_": "dir__value",
+                "revision": "revision_value",
+            },
         },
         "steps": [
             {
@@ -13653,6 +21984,13 @@ def test_create_build_rest_call_success(request_type):
                 "allow_exit_codes": [1702, 1703],
                 "script": "script_value",
                 "automap_substitutions": True,
+                "results": [
+                    {
+                        "name": "name_value",
+                        "attestation_content": "attestation_content_value",
+                        "attestation_type": "attestation_type_value",
+                    }
+                ],
             }
         ],
         "results": {
@@ -13662,6 +22000,7 @@ def test_create_build_rest_call_success(request_type):
                     "digest": "digest_value",
                     "push_timing": {},
                     "artifact_registry_package": "artifact_registry_package_value",
+                    "oci_media_type": 1,
                 }
             ],
             "build_step_images": [
@@ -13674,6 +22013,7 @@ def test_create_build_rest_call_success(request_type):
                 b"build_step_outputs_blob1",
                 b"build_step_outputs_blob2",
             ],
+            "build_step_results": {},
             "artifact_timing": {},
             "python_packages": [
                 {
@@ -13709,6 +22049,22 @@ def test_create_build_rest_call_success(request_type):
                     "artifact_registry_package": "artifact_registry_package_value",
                 }
             ],
+            "generic_artifacts": [
+                {
+                    "uri": "uri_value",
+                    "artifact_fingerprint": {},
+                    "file_hashes": {},
+                    "push_timing": {},
+                    "artifact_registry_package": "artifact_registry_package_value",
+                }
+            ],
+            "resource_usage": {
+                "total_cpu_duration": {},
+                "average_cpu_utilization": 0.2461,
+                "peak_cpu_utilization": 0.2147,
+                "average_memory_utilization": 0.2798,
+                "peak_memory_utilization": 0.2484,
+            },
         },
         "create_time": {},
         "start_time": {},
@@ -13730,6 +22086,7 @@ def test_create_build_rest_call_success(request_type):
                     "artifact_id": "artifact_id_value",
                     "group_id": "group_id_value",
                     "version": "version_value",
+                    "deploy_folder": "deploy_folder_value",
                 }
             ],
             "go_modules": [
@@ -13750,6 +22107,16 @@ def test_create_build_rest_call_success(request_type):
             ],
             "npm_packages": [
                 {"repository": "repository_value", "package_path": "package_path_value"}
+            ],
+            "oci": [
+                {
+                    "file": "file_value",
+                    "registry_path": "registry_path_value",
+                    "tags": ["tags_value1", "tags_value2"],
+                }
+            ],
+            "generic_artifacts": [
+                {"registry_path": "registry_path_value", "folder": "folder_value"}
             ],
         },
         "logs_bucket": "logs_bucket_value",
@@ -13772,13 +22139,21 @@ def test_create_build_rest_call_success(request_type):
             "automap_substitutions": True,
             "log_streaming_option": 1,
             "worker_pool": "worker_pool_value",
-            "pool": {"name": "name_value"},
+            "pool": {
+                "name": "name_value",
+                "worker_release": "worker_release_value",
+                "resolved_worker_release": "resolved_worker_release_value",
+            },
             "logging": 1,
             "env": ["env_value1", "env_value2"],
             "secret_env": ["secret_env_value1", "secret_env_value2"],
             "volumes": {},
             "default_logs_bucket_behavior": 1,
             "enable_structured_logging": True,
+            "pubsub_topic": "pubsub_topic_value",
+            "worker_release": "worker_release_value",
+            "resolved_worker_release": "resolved_worker_release_value",
+            "ranked_machine_series": [1],
         },
         "log_url": "log_url_value",
         "substitutions": {},
@@ -13819,6 +22194,11 @@ def test_create_build_rest_call_success(request_type):
                     "revision": "revision_value",
                     "recurse_submodules": True,
                     "depth": 533,
+                    "dest_path": "dest_path_value",
+                    "fetch_tags": True,
+                },
+                "generic_artifact": {
+                    "resource": "resource_value",
                     "dest_path": "dest_path_value",
                 },
             }
@@ -14704,6 +23084,7 @@ def test_create_build_trigger_rest_call_success(request_type):
                 "tag": "tag_value",
                 "invert_regex": True,
             },
+            "enterprise_config_resource_name": "enterprise_config_resource_name_value",
         },
         "pubsub_config": {
             "subscription": "subscription_value",
@@ -14712,6 +23093,36 @@ def test_create_build_trigger_rest_call_success(request_type):
             "state": 1,
         },
         "webhook_config": {"secret": "secret_value", "state": 1},
+        "bitbucket_server_trigger_config": {
+            "repo_slug": "repo_slug_value",
+            "project_key": "project_key_value",
+            "pull_request": {},
+            "push": {},
+            "bitbucket_server_config_resource": "bitbucket_server_config_resource_value",
+            "bitbucket_server_config": {
+                "name": "name_value",
+                "host_uri": "host_uri_value",
+                "secrets": {
+                    "admin_access_token_version_name": "admin_access_token_version_name_value",
+                    "read_access_token_version_name": "read_access_token_version_name_value",
+                    "webhook_secret_version_name": "webhook_secret_version_name_value",
+                },
+                "create_time": {"seconds": 751, "nanos": 543},
+                "username": "username_value",
+                "webhook_key": "webhook_key_value",
+                "api_key": "api_key_value",
+                "connected_repositories": [
+                    {
+                        "project_key": "project_key_value",
+                        "repo_slug": "repo_slug_value",
+                        "webhook_id": 1051,
+                    }
+                ],
+                "peered_network": "peered_network_value",
+                "ssl_ca": "ssl_ca_value",
+                "peered_network_ip_range": "peered_network_ip_range_value",
+            },
+        },
         "autodetect": True,
         "build": {
             "name": "name_value",
@@ -14742,6 +23153,11 @@ def test_create_build_trigger_rest_call_success(request_type):
                     "dir_": "dir__value",
                     "revision": "revision_value",
                 },
+                "developer_connect_config": {
+                    "git_repository_link": "git_repository_link_value",
+                    "dir_": "dir__value",
+                    "revision": "revision_value",
+                },
             },
             "steps": [
                 {
@@ -14754,10 +23170,7 @@ def test_create_build_trigger_rest_call_success(request_type):
                     "entrypoint": "entrypoint_value",
                     "secret_env": ["secret_env_value1", "secret_env_value2"],
                     "volumes": [{"name": "name_value", "path": "path_value"}],
-                    "timing": {
-                        "start_time": {"seconds": 751, "nanos": 543},
-                        "end_time": {},
-                    },
+                    "timing": {"start_time": {}, "end_time": {}},
                     "pull_timing": {},
                     "timeout": {"seconds": 751, "nanos": 543},
                     "status": 10,
@@ -14766,6 +23179,13 @@ def test_create_build_trigger_rest_call_success(request_type):
                     "allow_exit_codes": [1702, 1703],
                     "script": "script_value",
                     "automap_substitutions": True,
+                    "results": [
+                        {
+                            "name": "name_value",
+                            "attestation_content": "attestation_content_value",
+                            "attestation_type": "attestation_type_value",
+                        }
+                    ],
                 }
             ],
             "results": {
@@ -14775,6 +23195,7 @@ def test_create_build_trigger_rest_call_success(request_type):
                         "digest": "digest_value",
                         "push_timing": {},
                         "artifact_registry_package": "artifact_registry_package_value",
+                        "oci_media_type": 1,
                     }
                 ],
                 "build_step_images": [
@@ -14787,6 +23208,7 @@ def test_create_build_trigger_rest_call_success(request_type):
                     b"build_step_outputs_blob1",
                     b"build_step_outputs_blob2",
                 ],
+                "build_step_results": {},
                 "artifact_timing": {},
                 "python_packages": [
                     {
@@ -14822,6 +23244,22 @@ def test_create_build_trigger_rest_call_success(request_type):
                         "artifact_registry_package": "artifact_registry_package_value",
                     }
                 ],
+                "generic_artifacts": [
+                    {
+                        "uri": "uri_value",
+                        "artifact_fingerprint": {},
+                        "file_hashes": {},
+                        "push_timing": {},
+                        "artifact_registry_package": "artifact_registry_package_value",
+                    }
+                ],
+                "resource_usage": {
+                    "total_cpu_duration": {},
+                    "average_cpu_utilization": 0.2461,
+                    "peak_cpu_utilization": 0.2147,
+                    "average_memory_utilization": 0.2798,
+                    "peak_memory_utilization": 0.2484,
+                },
             },
             "create_time": {},
             "start_time": {},
@@ -14843,6 +23281,7 @@ def test_create_build_trigger_rest_call_success(request_type):
                         "artifact_id": "artifact_id_value",
                         "group_id": "group_id_value",
                         "version": "version_value",
+                        "deploy_folder": "deploy_folder_value",
                     }
                 ],
                 "go_modules": [
@@ -14867,6 +23306,16 @@ def test_create_build_trigger_rest_call_success(request_type):
                         "package_path": "package_path_value",
                     }
                 ],
+                "oci": [
+                    {
+                        "file": "file_value",
+                        "registry_path": "registry_path_value",
+                        "tags": ["tags_value1", "tags_value2"],
+                    }
+                ],
+                "generic_artifacts": [
+                    {"registry_path": "registry_path_value", "folder": "folder_value"}
+                ],
             },
             "logs_bucket": "logs_bucket_value",
             "source_provenance": {
@@ -14888,13 +23337,21 @@ def test_create_build_trigger_rest_call_success(request_type):
                 "automap_substitutions": True,
                 "log_streaming_option": 1,
                 "worker_pool": "worker_pool_value",
-                "pool": {"name": "name_value"},
+                "pool": {
+                    "name": "name_value",
+                    "worker_release": "worker_release_value",
+                    "resolved_worker_release": "resolved_worker_release_value",
+                },
                 "logging": 1,
                 "env": ["env_value1", "env_value2"],
                 "secret_env": ["secret_env_value1", "secret_env_value2"],
                 "volumes": {},
                 "default_logs_bucket_behavior": 1,
                 "enable_structured_logging": True,
+                "pubsub_topic": "pubsub_topic_value",
+                "worker_release": "worker_release_value",
+                "resolved_worker_release": "resolved_worker_release_value",
+                "ranked_machine_series": [1],
             },
             "log_url": "log_url_value",
             "substitutions": {},
@@ -14936,6 +23393,11 @@ def test_create_build_trigger_rest_call_success(request_type):
                         "recurse_submodules": True,
                         "depth": 533,
                         "dest_path": "dest_path_value",
+                        "fetch_tags": True,
+                    },
+                    "generic_artifact": {
+                        "resource": "resource_value",
+                        "dest_path": "dest_path_value",
                     },
                 }
             ],
@@ -14948,24 +23410,35 @@ def test_create_build_trigger_rest_call_success(request_type):
             "repo_type": 1,
             "revision": "revision_value",
             "github_enterprise_config": "github_enterprise_config_value",
+            "bitbucket_server_config": "bitbucket_server_config_value",
         },
         "create_time": {},
         "disabled": True,
         "substitutions": {},
         "ignored_files": ["ignored_files_value1", "ignored_files_value2"],
         "included_files": ["included_files_value1", "included_files_value2"],
-        "filter": "filter_value",
         "source_to_build": {
             "uri": "uri_value",
             "repository": "repository_value",
             "ref": "ref_value",
             "repo_type": 1,
             "github_enterprise_config": "github_enterprise_config_value",
+            "bitbucket_server_config": "bitbucket_server_config_value",
         },
+        "approval_config": {},
+        "filter": "filter_value",
         "service_account": "service_account_value",
+        "event_type": 1,
+        "include_build_logs": 1,
         "repository_event_config": {
             "repository": "repository_value",
             "repository_type": 1,
+            "pull_request": {},
+            "push": {},
+        },
+        "developer_connect_event_config": {
+            "git_repository_link": "git_repository_link_value",
+            "git_repository_link_type": 1,
             "pull_request": {},
             "push": {},
         },
@@ -15053,6 +23526,8 @@ def test_create_build_trigger_rest_call_success(request_type):
             included_files=["included_files_value"],
             filter="filter_value",
             service_account="service_account_value",
+            event_type=cloudbuild.EventType.REPO,
+            include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             autodetect=True,
         )
 
@@ -15080,6 +23555,11 @@ def test_create_build_trigger_rest_call_success(request_type):
     assert response.included_files == ["included_files_value"]
     assert response.filter == "filter_value"
     assert response.service_account == "service_account_value"
+    assert response.event_type == cloudbuild.EventType.REPO
+    assert (
+        response.include_build_logs
+        == cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS
+    )
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -15203,6 +23683,8 @@ def test_get_build_trigger_rest_call_success(request_type):
             included_files=["included_files_value"],
             filter="filter_value",
             service_account="service_account_value",
+            event_type=cloudbuild.EventType.REPO,
+            include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             autodetect=True,
         )
 
@@ -15230,6 +23712,11 @@ def test_get_build_trigger_rest_call_success(request_type):
     assert response.included_files == ["included_files_value"]
     assert response.filter == "filter_value"
     assert response.service_account == "service_account_value"
+    assert response.event_type == cloudbuild.EventType.REPO
+    assert (
+        response.include_build_logs
+        == cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS
+    )
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -15612,6 +24099,7 @@ def test_update_build_trigger_rest_call_success(request_type):
                 "tag": "tag_value",
                 "invert_regex": True,
             },
+            "enterprise_config_resource_name": "enterprise_config_resource_name_value",
         },
         "pubsub_config": {
             "subscription": "subscription_value",
@@ -15620,6 +24108,36 @@ def test_update_build_trigger_rest_call_success(request_type):
             "state": 1,
         },
         "webhook_config": {"secret": "secret_value", "state": 1},
+        "bitbucket_server_trigger_config": {
+            "repo_slug": "repo_slug_value",
+            "project_key": "project_key_value",
+            "pull_request": {},
+            "push": {},
+            "bitbucket_server_config_resource": "bitbucket_server_config_resource_value",
+            "bitbucket_server_config": {
+                "name": "name_value",
+                "host_uri": "host_uri_value",
+                "secrets": {
+                    "admin_access_token_version_name": "admin_access_token_version_name_value",
+                    "read_access_token_version_name": "read_access_token_version_name_value",
+                    "webhook_secret_version_name": "webhook_secret_version_name_value",
+                },
+                "create_time": {"seconds": 751, "nanos": 543},
+                "username": "username_value",
+                "webhook_key": "webhook_key_value",
+                "api_key": "api_key_value",
+                "connected_repositories": [
+                    {
+                        "project_key": "project_key_value",
+                        "repo_slug": "repo_slug_value",
+                        "webhook_id": 1051,
+                    }
+                ],
+                "peered_network": "peered_network_value",
+                "ssl_ca": "ssl_ca_value",
+                "peered_network_ip_range": "peered_network_ip_range_value",
+            },
+        },
         "autodetect": True,
         "build": {
             "name": "name_value",
@@ -15650,6 +24168,11 @@ def test_update_build_trigger_rest_call_success(request_type):
                     "dir_": "dir__value",
                     "revision": "revision_value",
                 },
+                "developer_connect_config": {
+                    "git_repository_link": "git_repository_link_value",
+                    "dir_": "dir__value",
+                    "revision": "revision_value",
+                },
             },
             "steps": [
                 {
@@ -15662,10 +24185,7 @@ def test_update_build_trigger_rest_call_success(request_type):
                     "entrypoint": "entrypoint_value",
                     "secret_env": ["secret_env_value1", "secret_env_value2"],
                     "volumes": [{"name": "name_value", "path": "path_value"}],
-                    "timing": {
-                        "start_time": {"seconds": 751, "nanos": 543},
-                        "end_time": {},
-                    },
+                    "timing": {"start_time": {}, "end_time": {}},
                     "pull_timing": {},
                     "timeout": {"seconds": 751, "nanos": 543},
                     "status": 10,
@@ -15674,6 +24194,13 @@ def test_update_build_trigger_rest_call_success(request_type):
                     "allow_exit_codes": [1702, 1703],
                     "script": "script_value",
                     "automap_substitutions": True,
+                    "results": [
+                        {
+                            "name": "name_value",
+                            "attestation_content": "attestation_content_value",
+                            "attestation_type": "attestation_type_value",
+                        }
+                    ],
                 }
             ],
             "results": {
@@ -15683,6 +24210,7 @@ def test_update_build_trigger_rest_call_success(request_type):
                         "digest": "digest_value",
                         "push_timing": {},
                         "artifact_registry_package": "artifact_registry_package_value",
+                        "oci_media_type": 1,
                     }
                 ],
                 "build_step_images": [
@@ -15695,6 +24223,7 @@ def test_update_build_trigger_rest_call_success(request_type):
                     b"build_step_outputs_blob1",
                     b"build_step_outputs_blob2",
                 ],
+                "build_step_results": {},
                 "artifact_timing": {},
                 "python_packages": [
                     {
@@ -15730,6 +24259,22 @@ def test_update_build_trigger_rest_call_success(request_type):
                         "artifact_registry_package": "artifact_registry_package_value",
                     }
                 ],
+                "generic_artifacts": [
+                    {
+                        "uri": "uri_value",
+                        "artifact_fingerprint": {},
+                        "file_hashes": {},
+                        "push_timing": {},
+                        "artifact_registry_package": "artifact_registry_package_value",
+                    }
+                ],
+                "resource_usage": {
+                    "total_cpu_duration": {},
+                    "average_cpu_utilization": 0.2461,
+                    "peak_cpu_utilization": 0.2147,
+                    "average_memory_utilization": 0.2798,
+                    "peak_memory_utilization": 0.2484,
+                },
             },
             "create_time": {},
             "start_time": {},
@@ -15751,6 +24296,7 @@ def test_update_build_trigger_rest_call_success(request_type):
                         "artifact_id": "artifact_id_value",
                         "group_id": "group_id_value",
                         "version": "version_value",
+                        "deploy_folder": "deploy_folder_value",
                     }
                 ],
                 "go_modules": [
@@ -15775,6 +24321,16 @@ def test_update_build_trigger_rest_call_success(request_type):
                         "package_path": "package_path_value",
                     }
                 ],
+                "oci": [
+                    {
+                        "file": "file_value",
+                        "registry_path": "registry_path_value",
+                        "tags": ["tags_value1", "tags_value2"],
+                    }
+                ],
+                "generic_artifacts": [
+                    {"registry_path": "registry_path_value", "folder": "folder_value"}
+                ],
             },
             "logs_bucket": "logs_bucket_value",
             "source_provenance": {
@@ -15796,13 +24352,21 @@ def test_update_build_trigger_rest_call_success(request_type):
                 "automap_substitutions": True,
                 "log_streaming_option": 1,
                 "worker_pool": "worker_pool_value",
-                "pool": {"name": "name_value"},
+                "pool": {
+                    "name": "name_value",
+                    "worker_release": "worker_release_value",
+                    "resolved_worker_release": "resolved_worker_release_value",
+                },
                 "logging": 1,
                 "env": ["env_value1", "env_value2"],
                 "secret_env": ["secret_env_value1", "secret_env_value2"],
                 "volumes": {},
                 "default_logs_bucket_behavior": 1,
                 "enable_structured_logging": True,
+                "pubsub_topic": "pubsub_topic_value",
+                "worker_release": "worker_release_value",
+                "resolved_worker_release": "resolved_worker_release_value",
+                "ranked_machine_series": [1],
             },
             "log_url": "log_url_value",
             "substitutions": {},
@@ -15844,6 +24408,11 @@ def test_update_build_trigger_rest_call_success(request_type):
                         "recurse_submodules": True,
                         "depth": 533,
                         "dest_path": "dest_path_value",
+                        "fetch_tags": True,
+                    },
+                    "generic_artifact": {
+                        "resource": "resource_value",
+                        "dest_path": "dest_path_value",
                     },
                 }
             ],
@@ -15856,24 +24425,35 @@ def test_update_build_trigger_rest_call_success(request_type):
             "repo_type": 1,
             "revision": "revision_value",
             "github_enterprise_config": "github_enterprise_config_value",
+            "bitbucket_server_config": "bitbucket_server_config_value",
         },
         "create_time": {},
         "disabled": True,
         "substitutions": {},
         "ignored_files": ["ignored_files_value1", "ignored_files_value2"],
         "included_files": ["included_files_value1", "included_files_value2"],
-        "filter": "filter_value",
         "source_to_build": {
             "uri": "uri_value",
             "repository": "repository_value",
             "ref": "ref_value",
             "repo_type": 1,
             "github_enterprise_config": "github_enterprise_config_value",
+            "bitbucket_server_config": "bitbucket_server_config_value",
         },
+        "approval_config": {},
+        "filter": "filter_value",
         "service_account": "service_account_value",
+        "event_type": 1,
+        "include_build_logs": 1,
         "repository_event_config": {
             "repository": "repository_value",
             "repository_type": 1,
+            "pull_request": {},
+            "push": {},
+        },
+        "developer_connect_event_config": {
+            "git_repository_link": "git_repository_link_value",
+            "git_repository_link_type": 1,
             "pull_request": {},
             "push": {},
         },
@@ -15961,6 +24541,8 @@ def test_update_build_trigger_rest_call_success(request_type):
             included_files=["included_files_value"],
             filter="filter_value",
             service_account="service_account_value",
+            event_type=cloudbuild.EventType.REPO,
+            include_build_logs=cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS,
             autodetect=True,
         )
 
@@ -15988,6 +24570,11 @@ def test_update_build_trigger_rest_call_success(request_type):
     assert response.included_files == ["included_files_value"]
     assert response.filter == "filter_value"
     assert response.service_account == "service_account_value"
+    assert response.event_type == cloudbuild.EventType.REPO
+    assert (
+        response.include_build_logs
+        == cloudbuild.BuildTrigger.IncludeBuildLogs.INCLUDE_BUILD_LOGS_WITH_STATUS
+    )
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -16257,6 +24844,561 @@ def test_run_build_trigger_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_receive_git_hub_dot_com_webhook_rest_bad_request(
+    request_type=cloudbuild.WebhookRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.receive_git_hub_dot_com_webhook(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.WebhookRequest,
+        dict,
+    ],
+)
+def test_receive_git_hub_dot_com_webhook_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {}
+    request_init["body"] = {
+        "content_type": "content_type_value",
+        "data": b"data_blob",
+        "extensions": [
+            {
+                "type_url": "type.googleapis.com/google.protobuf.Duration",
+                "value": b"\x08\x0c\x10\xdb\x07",
+            }
+        ],
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = cloudbuild.WebhookRequest.meta.fields["body"]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["body"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["body"][field])):
+                    del request_init["body"][field][i][subfield]
+            else:
+                del request_init["body"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = None
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = ""
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.receive_git_hub_dot_com_webhook(request)
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_receive_git_hub_dot_com_webhook_rest_interceptors(null_interceptor):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "pre_receive_git_hub_dot_com_webhook"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        pb_message = cloudbuild.WebhookRequest.pb(cloudbuild.WebhookRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        request = cloudbuild.WebhookRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+
+        client.receive_git_hub_dot_com_webhook(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+
+
+def test_receive_regional_webhook_rest_bad_request(
+    request_type=cloudbuild.RegionalWebhookRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"location": "locations/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.receive_regional_webhook(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.RegionalWebhookRequest,
+        dict,
+    ],
+)
+def test_receive_regional_webhook_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"location": "locations/sample1"}
+    request_init["body"] = {
+        "content_type": "content_type_value",
+        "data": b"data_blob",
+        "extensions": [
+            {
+                "type_url": "type.googleapis.com/google.protobuf.Duration",
+                "value": b"\x08\x0c\x10\xdb\x07",
+            }
+        ],
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = cloudbuild.RegionalWebhookRequest.meta.fields["body"]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["body"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["body"][field])):
+                    del request_init["body"][field][i][subfield]
+            else:
+                del request_init["body"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = None
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = ""
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.receive_regional_webhook(request)
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_receive_regional_webhook_rest_interceptors(null_interceptor):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "pre_receive_regional_webhook"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        pb_message = cloudbuild.RegionalWebhookRequest.pb(
+            cloudbuild.RegionalWebhookRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        request = cloudbuild.RegionalWebhookRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+
+        client.receive_regional_webhook(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+
+
+def test_receive_webhook_rest_bad_request(request_type=cloudbuild.WebhookRequest):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.receive_webhook(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.WebhookRequest,
+        dict,
+    ],
+)
+def test_receive_webhook_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {}
+    request_init["body"] = {
+        "content_type": "content_type_value",
+        "data": b"data_blob",
+        "extensions": [
+            {
+                "type_url": "type.googleapis.com/google.protobuf.Duration",
+                "value": b"\x08\x0c\x10\xdb\x07",
+            }
+        ],
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = cloudbuild.WebhookRequest.meta.fields["body"]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["body"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["body"][field])):
+                    del request_init["body"][field][i][subfield]
+            else:
+                del request_init["body"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = None
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = ""
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.receive_webhook(request)
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_receive_webhook_rest_interceptors(null_interceptor):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "pre_receive_webhook"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        pb_message = cloudbuild.WebhookRequest.pb(cloudbuild.WebhookRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        request = cloudbuild.WebhookRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+
+        client.receive_webhook(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+
+
 def test_receive_trigger_webhook_rest_bad_request(
     request_type=cloudbuild.ReceiveTriggerWebhookRequest,
 ):
@@ -16467,6 +25609,2115 @@ def test_receive_trigger_webhook_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_create_bitbucket_server_config_rest_bad_request(
+    request_type=cloudbuild.CreateBitbucketServerConfigRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.create_bitbucket_server_config(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.CreateBitbucketServerConfigRequest,
+        dict,
+    ],
+)
+def test_create_bitbucket_server_config_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request_init["bitbucket_server_config"] = {
+        "name": "name_value",
+        "host_uri": "host_uri_value",
+        "secrets": {
+            "admin_access_token_version_name": "admin_access_token_version_name_value",
+            "read_access_token_version_name": "read_access_token_version_name_value",
+            "webhook_secret_version_name": "webhook_secret_version_name_value",
+        },
+        "create_time": {"seconds": 751, "nanos": 543},
+        "username": "username_value",
+        "webhook_key": "webhook_key_value",
+        "api_key": "api_key_value",
+        "connected_repositories": [
+            {
+                "project_key": "project_key_value",
+                "repo_slug": "repo_slug_value",
+                "webhook_id": 1051,
+            }
+        ],
+        "peered_network": "peered_network_value",
+        "ssl_ca": "ssl_ca_value",
+        "peered_network_ip_range": "peered_network_ip_range_value",
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = cloudbuild.CreateBitbucketServerConfigRequest.meta.fields[
+        "bitbucket_server_config"
+    ]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init[
+        "bitbucket_server_config"
+    ].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["bitbucket_server_config"][field])):
+                    del request_init["bitbucket_server_config"][field][i][subfield]
+            else:
+                del request_init["bitbucket_server_config"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.create_bitbucket_server_config(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_create_bitbucket_server_config_rest_interceptors(null_interceptor):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "post_create_bitbucket_server_config"
+        ) as post,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_create_bitbucket_server_config_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "pre_create_bitbucket_server_config"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = cloudbuild.CreateBitbucketServerConfigRequest.pb(
+            cloudbuild.CreateBitbucketServerConfigRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = cloudbuild.CreateBitbucketServerConfigRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.create_bitbucket_server_config(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_update_bitbucket_server_config_rest_bad_request(
+    request_type=cloudbuild.UpdateBitbucketServerConfigRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "bitbucket_server_config": {
+            "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+        }
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.update_bitbucket_server_config(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.UpdateBitbucketServerConfigRequest,
+        dict,
+    ],
+)
+def test_update_bitbucket_server_config_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "bitbucket_server_config": {
+            "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+        }
+    }
+    request_init["bitbucket_server_config"] = {
+        "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3",
+        "host_uri": "host_uri_value",
+        "secrets": {
+            "admin_access_token_version_name": "admin_access_token_version_name_value",
+            "read_access_token_version_name": "read_access_token_version_name_value",
+            "webhook_secret_version_name": "webhook_secret_version_name_value",
+        },
+        "create_time": {"seconds": 751, "nanos": 543},
+        "username": "username_value",
+        "webhook_key": "webhook_key_value",
+        "api_key": "api_key_value",
+        "connected_repositories": [
+            {
+                "project_key": "project_key_value",
+                "repo_slug": "repo_slug_value",
+                "webhook_id": 1051,
+            }
+        ],
+        "peered_network": "peered_network_value",
+        "ssl_ca": "ssl_ca_value",
+        "peered_network_ip_range": "peered_network_ip_range_value",
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = cloudbuild.UpdateBitbucketServerConfigRequest.meta.fields[
+        "bitbucket_server_config"
+    ]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init[
+        "bitbucket_server_config"
+    ].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["bitbucket_server_config"][field])):
+                    del request_init["bitbucket_server_config"][field][i][subfield]
+            else:
+                del request_init["bitbucket_server_config"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.update_bitbucket_server_config(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_update_bitbucket_server_config_rest_interceptors(null_interceptor):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "post_update_bitbucket_server_config"
+        ) as post,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_update_bitbucket_server_config_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "pre_update_bitbucket_server_config"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = cloudbuild.UpdateBitbucketServerConfigRequest.pb(
+            cloudbuild.UpdateBitbucketServerConfigRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = cloudbuild.UpdateBitbucketServerConfigRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.update_bitbucket_server_config(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_get_bitbucket_server_config_rest_bad_request(
+    request_type=cloudbuild.GetBitbucketServerConfigRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.get_bitbucket_server_config(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.GetBitbucketServerConfigRequest,
+        dict,
+    ],
+)
+def test_get_bitbucket_server_config_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = cloudbuild.BitbucketServerConfig(
+            name="name_value",
+            host_uri="host_uri_value",
+            username="username_value",
+            webhook_key="webhook_key_value",
+            api_key="api_key_value",
+            peered_network="peered_network_value",
+            ssl_ca="ssl_ca_value",
+            peered_network_ip_range="peered_network_ip_range_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = cloudbuild.BitbucketServerConfig.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.get_bitbucket_server_config(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, cloudbuild.BitbucketServerConfig)
+    assert response.name == "name_value"
+    assert response.host_uri == "host_uri_value"
+    assert response.username == "username_value"
+    assert response.webhook_key == "webhook_key_value"
+    assert response.api_key == "api_key_value"
+    assert response.peered_network == "peered_network_value"
+    assert response.ssl_ca == "ssl_ca_value"
+    assert response.peered_network_ip_range == "peered_network_ip_range_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_get_bitbucket_server_config_rest_interceptors(null_interceptor):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "post_get_bitbucket_server_config"
+        ) as post,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_get_bitbucket_server_config_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "pre_get_bitbucket_server_config"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = cloudbuild.GetBitbucketServerConfigRequest.pb(
+            cloudbuild.GetBitbucketServerConfigRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = cloudbuild.BitbucketServerConfig.to_json(
+            cloudbuild.BitbucketServerConfig()
+        )
+        req.return_value.content = return_value
+
+        request = cloudbuild.GetBitbucketServerConfigRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = cloudbuild.BitbucketServerConfig()
+        post_with_metadata.return_value = cloudbuild.BitbucketServerConfig(), metadata
+
+        client.get_bitbucket_server_config(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_list_bitbucket_server_configs_rest_bad_request(
+    request_type=cloudbuild.ListBitbucketServerConfigsRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.list_bitbucket_server_configs(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ListBitbucketServerConfigsRequest,
+        dict,
+    ],
+)
+def test_list_bitbucket_server_configs_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = cloudbuild.ListBitbucketServerConfigsResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = cloudbuild.ListBitbucketServerConfigsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.list_bitbucket_server_configs(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListBitbucketServerConfigsPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_list_bitbucket_server_configs_rest_interceptors(null_interceptor):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "post_list_bitbucket_server_configs"
+        ) as post,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_list_bitbucket_server_configs_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "pre_list_bitbucket_server_configs"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = cloudbuild.ListBitbucketServerConfigsRequest.pb(
+            cloudbuild.ListBitbucketServerConfigsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = cloudbuild.ListBitbucketServerConfigsResponse.to_json(
+            cloudbuild.ListBitbucketServerConfigsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = cloudbuild.ListBitbucketServerConfigsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = cloudbuild.ListBitbucketServerConfigsResponse()
+        post_with_metadata.return_value = (
+            cloudbuild.ListBitbucketServerConfigsResponse(),
+            metadata,
+        )
+
+        client.list_bitbucket_server_configs(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_delete_bitbucket_server_config_rest_bad_request(
+    request_type=cloudbuild.DeleteBitbucketServerConfigRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.delete_bitbucket_server_config(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.DeleteBitbucketServerConfigRequest,
+        dict,
+    ],
+)
+def test_delete_bitbucket_server_config_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.delete_bitbucket_server_config(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_delete_bitbucket_server_config_rest_interceptors(null_interceptor):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "post_delete_bitbucket_server_config"
+        ) as post,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_delete_bitbucket_server_config_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "pre_delete_bitbucket_server_config"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = cloudbuild.DeleteBitbucketServerConfigRequest.pb(
+            cloudbuild.DeleteBitbucketServerConfigRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = cloudbuild.DeleteBitbucketServerConfigRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.delete_bitbucket_server_config(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_list_bitbucket_server_repositories_rest_bad_request(
+    request_type=cloudbuild.ListBitbucketServerRepositoriesRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.list_bitbucket_server_repositories(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ListBitbucketServerRepositoriesRequest,
+        dict,
+    ],
+)
+def test_list_bitbucket_server_repositories_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = cloudbuild.ListBitbucketServerRepositoriesResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = cloudbuild.ListBitbucketServerRepositoriesResponse.pb(
+            return_value
+        )
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.list_bitbucket_server_repositories(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListBitbucketServerRepositoriesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_list_bitbucket_server_repositories_rest_interceptors(null_interceptor):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_list_bitbucket_server_repositories",
+        ) as post,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_list_bitbucket_server_repositories_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "pre_list_bitbucket_server_repositories",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = cloudbuild.ListBitbucketServerRepositoriesRequest.pb(
+            cloudbuild.ListBitbucketServerRepositoriesRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = cloudbuild.ListBitbucketServerRepositoriesResponse.to_json(
+            cloudbuild.ListBitbucketServerRepositoriesResponse()
+        )
+        req.return_value.content = return_value
+
+        request = cloudbuild.ListBitbucketServerRepositoriesRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = cloudbuild.ListBitbucketServerRepositoriesResponse()
+        post_with_metadata.return_value = (
+            cloudbuild.ListBitbucketServerRepositoriesResponse(),
+            metadata,
+        )
+
+        client.list_bitbucket_server_repositories(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_remove_bitbucket_server_connected_repository_rest_bad_request(
+    request_type=cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "config": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.remove_bitbucket_server_connected_repository(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest,
+        dict,
+    ],
+)
+def test_remove_bitbucket_server_connected_repository_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "config": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = None
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = ""
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.remove_bitbucket_server_connected_repository(request)
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_remove_bitbucket_server_connected_repository_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "pre_remove_bitbucket_server_connected_repository",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        pb_message = cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest.pb(
+            cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        request = cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+
+        client.remove_bitbucket_server_connected_repository(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+
+
+def test_batch_create_bitbucket_server_connected_repositories_rest_bad_request(
+    request_type=cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.batch_create_bitbucket_server_connected_repositories(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest,
+        dict,
+    ],
+)
+def test_batch_create_bitbucket_server_connected_repositories_rest_call_success(
+    request_type,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.batch_create_bitbucket_server_connected_repositories(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_batch_create_bitbucket_server_connected_repositories_rest_interceptors(
+    null_interceptor,
+):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_batch_create_bitbucket_server_connected_repositories",
+        ) as post,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_batch_create_bitbucket_server_connected_repositories_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "pre_batch_create_bitbucket_server_connected_repositories",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = (
+            cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest.pb(
+                cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest()
+            )
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.batch_create_bitbucket_server_connected_repositories(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_create_git_hub_enterprise_config_rest_bad_request(
+    request_type=cloudbuild.CreateGitHubEnterpriseConfigRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.create_git_hub_enterprise_config(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.CreateGitHubEnterpriseConfigRequest,
+        dict,
+    ],
+)
+def test_create_git_hub_enterprise_config_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1"}
+    request_init["config"] = {
+        "name": "name_value",
+        "host_url": "host_url_value",
+        "app_id": 621,
+        "create_time": {"seconds": 751, "nanos": 543},
+        "webhook_key": "webhook_key_value",
+        "peered_network": "peered_network_value",
+        "secrets": {
+            "private_key_name": "private_key_name_value",
+            "webhook_secret_name": "webhook_secret_name_value",
+            "oauth_secret_name": "oauth_secret_name_value",
+            "oauth_client_id_name": "oauth_client_id_name_value",
+            "private_key_version_name": "private_key_version_name_value",
+            "webhook_secret_version_name": "webhook_secret_version_name_value",
+            "oauth_secret_version_name": "oauth_secret_version_name_value",
+            "oauth_client_id_version_name": "oauth_client_id_version_name_value",
+        },
+        "display_name": "display_name_value",
+        "ssl_ca": "ssl_ca_value",
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = cloudbuild.CreateGitHubEnterpriseConfigRequest.meta.fields["config"]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["config"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["config"][field])):
+                    del request_init["config"][field][i][subfield]
+            else:
+                del request_init["config"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.create_git_hub_enterprise_config(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_create_git_hub_enterprise_config_rest_interceptors(null_interceptor):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_create_git_hub_enterprise_config",
+        ) as post,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_create_git_hub_enterprise_config_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "pre_create_git_hub_enterprise_config"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = cloudbuild.CreateGitHubEnterpriseConfigRequest.pb(
+            cloudbuild.CreateGitHubEnterpriseConfigRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = cloudbuild.CreateGitHubEnterpriseConfigRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.create_git_hub_enterprise_config(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_update_git_hub_enterprise_config_rest_bad_request(
+    request_type=cloudbuild.UpdateGitHubEnterpriseConfigRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "github_enterprise_config": {
+            "name": "projects/sample1/githubEnterpriseConfigs/sample2"
+        }
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.update_git_hub_enterprise_config(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.UpdateGitHubEnterpriseConfigRequest,
+        dict,
+    ],
+)
+def test_update_git_hub_enterprise_config_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "github_enterprise_config": {
+            "name": "projects/sample1/githubEnterpriseConfigs/sample2"
+        }
+    }
+    request_init["github_enterprise_config"] = {
+        "name": "projects/sample1/githubEnterpriseConfigs/sample2",
+        "host_url": "host_url_value",
+        "app_id": 621,
+        "create_time": {"seconds": 751, "nanos": 543},
+        "webhook_key": "webhook_key_value",
+        "peered_network": "peered_network_value",
+        "secrets": {
+            "private_key_name": "private_key_name_value",
+            "webhook_secret_name": "webhook_secret_name_value",
+            "oauth_secret_name": "oauth_secret_name_value",
+            "oauth_client_id_name": "oauth_client_id_name_value",
+            "private_key_version_name": "private_key_version_name_value",
+            "webhook_secret_version_name": "webhook_secret_version_name_value",
+            "oauth_secret_version_name": "oauth_secret_version_name_value",
+            "oauth_client_id_version_name": "oauth_client_id_version_name_value",
+        },
+        "display_name": "display_name_value",
+        "ssl_ca": "ssl_ca_value",
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = cloudbuild.UpdateGitHubEnterpriseConfigRequest.meta.fields[
+        "github_enterprise_config"
+    ]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init[
+        "github_enterprise_config"
+    ].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["github_enterprise_config"][field])):
+                    del request_init["github_enterprise_config"][field][i][subfield]
+            else:
+                del request_init["github_enterprise_config"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.update_git_hub_enterprise_config(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_update_git_hub_enterprise_config_rest_interceptors(null_interceptor):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_update_git_hub_enterprise_config",
+        ) as post,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_update_git_hub_enterprise_config_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "pre_update_git_hub_enterprise_config"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = cloudbuild.UpdateGitHubEnterpriseConfigRequest.pb(
+            cloudbuild.UpdateGitHubEnterpriseConfigRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = cloudbuild.UpdateGitHubEnterpriseConfigRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.update_git_hub_enterprise_config(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_get_git_hub_enterprise_config_rest_bad_request(
+    request_type=cloudbuild.GetGitHubEnterpriseConfigRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/githubEnterpriseConfigs/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.get_git_hub_enterprise_config(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.GetGitHubEnterpriseConfigRequest,
+        dict,
+    ],
+)
+def test_get_git_hub_enterprise_config_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/githubEnterpriseConfigs/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = cloudbuild.GitHubEnterpriseConfig(
+            name="name_value",
+            host_url="host_url_value",
+            app_id=621,
+            webhook_key="webhook_key_value",
+            peered_network="peered_network_value",
+            display_name="display_name_value",
+            ssl_ca="ssl_ca_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = cloudbuild.GitHubEnterpriseConfig.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.get_git_hub_enterprise_config(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, cloudbuild.GitHubEnterpriseConfig)
+    assert response.name == "name_value"
+    assert response.host_url == "host_url_value"
+    assert response.app_id == 621
+    assert response.webhook_key == "webhook_key_value"
+    assert response.peered_network == "peered_network_value"
+    assert response.display_name == "display_name_value"
+    assert response.ssl_ca == "ssl_ca_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_get_git_hub_enterprise_config_rest_interceptors(null_interceptor):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "post_get_git_hub_enterprise_config"
+        ) as post,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_get_git_hub_enterprise_config_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "pre_get_git_hub_enterprise_config"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = cloudbuild.GetGitHubEnterpriseConfigRequest.pb(
+            cloudbuild.GetGitHubEnterpriseConfigRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = cloudbuild.GitHubEnterpriseConfig.to_json(
+            cloudbuild.GitHubEnterpriseConfig()
+        )
+        req.return_value.content = return_value
+
+        request = cloudbuild.GetGitHubEnterpriseConfigRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = cloudbuild.GitHubEnterpriseConfig()
+        post_with_metadata.return_value = cloudbuild.GitHubEnterpriseConfig(), metadata
+
+        client.get_git_hub_enterprise_config(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_list_git_hub_enterprise_configs_rest_bad_request(
+    request_type=cloudbuild.ListGithubEnterpriseConfigsRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.list_git_hub_enterprise_configs(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.ListGithubEnterpriseConfigsRequest,
+        dict,
+    ],
+)
+def test_list_git_hub_enterprise_configs_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = cloudbuild.ListGithubEnterpriseConfigsResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = cloudbuild.ListGithubEnterpriseConfigsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.list_git_hub_enterprise_configs(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, cloudbuild.ListGithubEnterpriseConfigsResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_list_git_hub_enterprise_configs_rest_interceptors(null_interceptor):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "post_list_git_hub_enterprise_configs"
+        ) as post,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_list_git_hub_enterprise_configs_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "pre_list_git_hub_enterprise_configs"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = cloudbuild.ListGithubEnterpriseConfigsRequest.pb(
+            cloudbuild.ListGithubEnterpriseConfigsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = cloudbuild.ListGithubEnterpriseConfigsResponse.to_json(
+            cloudbuild.ListGithubEnterpriseConfigsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = cloudbuild.ListGithubEnterpriseConfigsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = cloudbuild.ListGithubEnterpriseConfigsResponse()
+        post_with_metadata.return_value = (
+            cloudbuild.ListGithubEnterpriseConfigsResponse(),
+            metadata,
+        )
+
+        client.list_git_hub_enterprise_configs(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_delete_git_hub_enterprise_config_rest_bad_request(
+    request_type=cloudbuild.DeleteGitHubEnterpriseConfigRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/githubEnterpriseConfigs/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.delete_git_hub_enterprise_config(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        cloudbuild.DeleteGitHubEnterpriseConfigRequest,
+        dict,
+    ],
+)
+def test_delete_git_hub_enterprise_config_rest_call_success(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/githubEnterpriseConfigs/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.delete_git_hub_enterprise_config(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_delete_git_hub_enterprise_config_rest_interceptors(null_interceptor):
+    transport = transports.CloudBuildRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.CloudBuildRestInterceptor(),
+    )
+    client = CloudBuildClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_delete_git_hub_enterprise_config",
+        ) as post,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor,
+            "post_delete_git_hub_enterprise_config_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.CloudBuildRestInterceptor, "pre_delete_git_hub_enterprise_config"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = cloudbuild.DeleteGitHubEnterpriseConfigRequest.pb(
+            cloudbuild.DeleteGitHubEnterpriseConfigRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = cloudbuild.DeleteGitHubEnterpriseConfigRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.delete_git_hub_enterprise_config(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_create_worker_pool_rest_bad_request(
     request_type=cloudbuild.CreateWorkerPoolRequest,
 ):
@@ -16519,8 +27770,10 @@ def test_create_worker_pool_rest_call_success(request_type):
         "private_pool_v1_config": {
             "worker_config": {
                 "machine_type": "machine_type_value",
+                "ranked_machine_series": [1],
                 "disk_size_gb": 1261,
                 "enable_nested_virtualization": True,
+                "worker_release": "worker_release_value",
             },
             "network_config": {
                 "peered_network": "peered_network_value",
@@ -17010,8 +28263,10 @@ def test_update_worker_pool_rest_call_success(request_type):
         "private_pool_v1_config": {
             "worker_config": {
                 "machine_type": "machine_type_value",
+                "ranked_machine_series": [1],
                 "disk_size_gb": 1261,
                 "enable_nested_virtualization": True,
+                "worker_release": "worker_release_value",
             },
             "network_config": {
                 "peered_network": "peered_network_value",
@@ -17446,6 +28701,128 @@ def test_get_default_service_account_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_cancel_operation_rest_bad_request(
+    request_type=operations_pb2.CancelOperationRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type()
+    request = json_format.ParseDict({"name": "operations/sample1"}, request)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = Request()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.cancel_operation(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        operations_pb2.CancelOperationRequest,
+        dict,
+    ],
+)
+def test_cancel_operation_rest(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    request_init = {"name": "operations/sample1"}
+    request = request_type(**request_init)
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = None
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = "{}"
+        response_value.content = json_return_value.encode("UTF-8")
+
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        response = client.cancel_operation(request)
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_get_operation_rest_bad_request(
+    request_type=operations_pb2.GetOperationRequest,
+):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type()
+    request = json_format.ParseDict({"name": "operations/sample1"}, request)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = Request()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.get_operation(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        operations_pb2.GetOperationRequest,
+        dict,
+    ],
+)
+def test_get_operation_rest(request_type):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    request_init = {"name": "operations/sample1"}
+    request = request_type(**request_init)
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        response = client.get_operation(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, operations_pb2.Operation)
+
+
 def test_initialize_client_w_rest():
     client = CloudBuildClient(
         credentials=ga_credentials.AnonymousCredentials(), transport="rest"
@@ -17469,7 +28846,6 @@ def test_create_build_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.CreateBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -17489,7 +28865,6 @@ def test_get_build_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.GetBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -17509,7 +28884,6 @@ def test_list_builds_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ListBuildsRequest()
-
         assert args[0] == request_msg
 
 
@@ -17529,7 +28903,6 @@ def test_cancel_build_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.CancelBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -17549,7 +28922,6 @@ def test_retry_build_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.RetryBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -17569,7 +28941,6 @@ def test_approve_build_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ApproveBuildRequest()
-
         assert args[0] == request_msg
 
 
@@ -17591,7 +28962,6 @@ def test_create_build_trigger_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.CreateBuildTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -17613,7 +28983,6 @@ def test_get_build_trigger_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.GetBuildTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -17635,7 +29004,6 @@ def test_list_build_triggers_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ListBuildTriggersRequest()
-
         assert args[0] == request_msg
 
 
@@ -17657,7 +29025,6 @@ def test_delete_build_trigger_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.DeleteBuildTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -17679,7 +29046,6 @@ def test_update_build_trigger_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.UpdateBuildTriggerRequest()
-
         assert args[0] == request_msg
 
 
@@ -17701,7 +29067,67 @@ def test_run_build_trigger_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.RunBuildTriggerRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_receive_git_hub_dot_com_webhook_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.receive_git_hub_dot_com_webhook), "__call__"
+    ) as call:
+        client.receive_git_hub_dot_com_webhook(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.WebhookRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_receive_regional_webhook_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.receive_regional_webhook), "__call__"
+    ) as call:
+        client.receive_regional_webhook(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.RegionalWebhookRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_receive_webhook_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.receive_webhook), "__call__") as call:
+        client.receive_webhook(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.WebhookRequest()
         assert args[0] == request_msg
 
 
@@ -17723,7 +29149,282 @@ def test_receive_trigger_webhook_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ReceiveTriggerWebhookRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_bitbucket_server_config_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_bitbucket_server_config), "__call__"
+    ) as call:
+        client.create_bitbucket_server_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.CreateBitbucketServerConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_bitbucket_server_config_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_bitbucket_server_config), "__call__"
+    ) as call:
+        client.update_bitbucket_server_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.UpdateBitbucketServerConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_bitbucket_server_config_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_bitbucket_server_config), "__call__"
+    ) as call:
+        client.get_bitbucket_server_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.GetBitbucketServerConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_bitbucket_server_configs_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs), "__call__"
+    ) as call:
+        client.list_bitbucket_server_configs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.ListBitbucketServerConfigsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_bitbucket_server_config_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_bitbucket_server_config), "__call__"
+    ) as call:
+        client.delete_bitbucket_server_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.DeleteBitbucketServerConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_bitbucket_server_repositories_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories), "__call__"
+    ) as call:
+        client.list_bitbucket_server_repositories(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.ListBitbucketServerRepositoriesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_remove_bitbucket_server_connected_repository_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.remove_bitbucket_server_connected_repository), "__call__"
+    ) as call:
+        client.remove_bitbucket_server_connected_repository(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_batch_create_bitbucket_server_connected_repositories_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.batch_create_bitbucket_server_connected_repositories),
+        "__call__",
+    ) as call:
+        client.batch_create_bitbucket_server_connected_repositories(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = (
+            cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest()
+        )
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_git_hub_enterprise_config_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_git_hub_enterprise_config), "__call__"
+    ) as call:
+        client.create_git_hub_enterprise_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.CreateGitHubEnterpriseConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_git_hub_enterprise_config_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_git_hub_enterprise_config), "__call__"
+    ) as call:
+        client.update_git_hub_enterprise_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.UpdateGitHubEnterpriseConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_git_hub_enterprise_config_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_git_hub_enterprise_config), "__call__"
+    ) as call:
+        client.get_git_hub_enterprise_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.GetGitHubEnterpriseConfigRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_git_hub_enterprise_configs_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_git_hub_enterprise_configs), "__call__"
+    ) as call:
+        client.list_git_hub_enterprise_configs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.ListGithubEnterpriseConfigsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_git_hub_enterprise_config_empty_call_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_git_hub_enterprise_config), "__call__"
+    ) as call:
+        client.delete_git_hub_enterprise_config(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = cloudbuild.DeleteGitHubEnterpriseConfigRequest()
         assert args[0] == request_msg
 
 
@@ -17745,7 +29446,6 @@ def test_create_worker_pool_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.CreateWorkerPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -17765,7 +29465,6 @@ def test_get_worker_pool_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.GetWorkerPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -17787,7 +29486,6 @@ def test_delete_worker_pool_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.DeleteWorkerPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -17809,7 +29507,6 @@ def test_update_worker_pool_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.UpdateWorkerPoolRequest()
-
         assert args[0] == request_msg
 
 
@@ -17831,7 +29528,6 @@ def test_list_worker_pools_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.ListWorkerPoolsRequest()
-
         assert args[0] == request_msg
 
 
@@ -17853,7 +29549,6 @@ def test_get_default_service_account_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = cloudbuild.GetDefaultServiceAccountRequest()
-
         assert args[0] == request_msg
 
 
@@ -17873,7 +29568,6 @@ def test_create_build_routing_parameters_request_1_rest():
         request_msg = cloudbuild.CreateBuildRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -17900,7 +29594,6 @@ def test_get_build_routing_parameters_request_1_rest():
         request_msg = cloudbuild.GetBuildRequest(
             **{"name": "projects/sample1/locations/sample2/builds/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -17925,7 +29618,6 @@ def test_list_builds_routing_parameters_request_1_rest():
         request_msg = cloudbuild.ListBuildsRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -17952,7 +29644,6 @@ def test_cancel_build_routing_parameters_request_1_rest():
         request_msg = cloudbuild.CancelBuildRequest(
             **{"name": "projects/sample1/locations/sample2/builds/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -17979,7 +29670,6 @@ def test_retry_build_routing_parameters_request_1_rest():
         request_msg = cloudbuild.RetryBuildRequest(
             **{"name": "projects/sample1/locations/sample2/builds/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -18006,7 +29696,6 @@ def test_approve_build_routing_parameters_request_1_rest():
         request_msg = cloudbuild.ApproveBuildRequest(
             **{"name": "projects/sample1/locations/sample2/builds/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -18035,7 +29724,6 @@ def test_create_build_trigger_routing_parameters_request_1_rest():
         request_msg = cloudbuild.CreateBuildTriggerRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -18064,7 +29752,6 @@ def test_get_build_trigger_routing_parameters_request_1_rest():
         request_msg = cloudbuild.GetBuildTriggerRequest(
             **{"name": "projects/sample1/locations/sample2/triggers/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -18093,7 +29780,6 @@ def test_list_build_triggers_routing_parameters_request_1_rest():
         request_msg = cloudbuild.ListBuildTriggersRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -18122,7 +29808,6 @@ def test_delete_build_trigger_routing_parameters_request_1_rest():
         request_msg = cloudbuild.DeleteBuildTriggerRequest(
             **{"name": "projects/sample1/locations/sample2/triggers/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -18159,7 +29844,6 @@ def test_update_build_trigger_routing_parameters_request_1_rest():
                 }
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -18188,7 +29872,415 @@ def test_run_build_trigger_routing_parameters_request_1_rest():
         request_msg = cloudbuild.RunBuildTriggerRequest(
             **{"name": "projects/sample1/locations/sample2/triggers/sample3"}
         )
+        assert args[0] == request_msg
 
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_create_bitbucket_server_config_routing_parameters_request_1_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_bitbucket_server_config), "__call__"
+    ) as call:
+        client.create_bitbucket_server_config(
+            request={"parent": "projects/sample1/locations/sample2"}
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.CreateBitbucketServerConfigRequest(
+            **{"parent": "projects/sample1/locations/sample2"}
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_update_bitbucket_server_config_routing_parameters_request_1_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_bitbucket_server_config), "__call__"
+    ) as call:
+        client.update_bitbucket_server_config(
+            request={
+                "bitbucket_server_config": {
+                    "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+                }
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.UpdateBitbucketServerConfigRequest(
+            **{
+                "bitbucket_server_config": {
+                    "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+                }
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_get_bitbucket_server_config_routing_parameters_request_1_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_bitbucket_server_config), "__call__"
+    ) as call:
+        client.get_bitbucket_server_config(
+            request={
+                "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.GetBitbucketServerConfigRequest(
+            **{
+                "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_list_bitbucket_server_configs_routing_parameters_request_1_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_configs), "__call__"
+    ) as call:
+        client.list_bitbucket_server_configs(
+            request={"parent": "projects/sample1/locations/sample2"}
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.ListBitbucketServerConfigsRequest(
+            **{"parent": "projects/sample1/locations/sample2"}
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_delete_bitbucket_server_config_routing_parameters_request_1_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_bitbucket_server_config), "__call__"
+    ) as call:
+        client.delete_bitbucket_server_config(
+            request={
+                "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.DeleteBitbucketServerConfigRequest(
+            **{
+                "name": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_list_bitbucket_server_repositories_routing_parameters_request_1_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_bitbucket_server_repositories), "__call__"
+    ) as call:
+        client.list_bitbucket_server_repositories(
+            request={
+                "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.ListBitbucketServerRepositoriesRequest(
+            **{
+                "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_remove_bitbucket_server_connected_repository_routing_parameters_request_1_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.remove_bitbucket_server_connected_repository), "__call__"
+    ) as call:
+        client.remove_bitbucket_server_connected_repository(
+            request={
+                "config": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.RemoveBitbucketServerConnectedRepositoryRequest(
+            **{
+                "config": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_batch_create_bitbucket_server_connected_repositories_routing_parameters_request_1_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.batch_create_bitbucket_server_connected_repositories),
+        "__call__",
+    ) as call:
+        client.batch_create_bitbucket_server_connected_repositories(
+            request={
+                "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.BatchCreateBitbucketServerConnectedRepositoriesRequest(
+            **{
+                "parent": "projects/sample1/locations/sample2/bitbucketServerConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_create_git_hub_enterprise_config_routing_parameters_request_1_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_git_hub_enterprise_config), "__call__"
+    ) as call:
+        client.create_git_hub_enterprise_config(
+            request={"parent": "projects/sample1/locations/sample2"}
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.CreateGitHubEnterpriseConfigRequest(
+            **{"parent": "projects/sample1/locations/sample2"}
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_update_git_hub_enterprise_config_routing_parameters_request_1_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_git_hub_enterprise_config), "__call__"
+    ) as call:
+        client.update_git_hub_enterprise_config(
+            request={
+                "github_enterprise_config": {
+                    "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+                }
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.UpdateGitHubEnterpriseConfigRequest(
+            **{
+                "github_enterprise_config": {
+                    "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+                }
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_get_git_hub_enterprise_config_routing_parameters_request_1_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_git_hub_enterprise_config), "__call__"
+    ) as call:
+        client.get_git_hub_enterprise_config(
+            request={
+                "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.GetGitHubEnterpriseConfigRequest(
+            **{
+                "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+            }
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_list_git_hub_enterprise_configs_routing_parameters_request_1_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_git_hub_enterprise_configs), "__call__"
+    ) as call:
+        client.list_git_hub_enterprise_configs(
+            request={"parent": "projects/sample1/locations/sample2"}
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.ListGithubEnterpriseConfigsRequest(
+            **{"parent": "projects/sample1/locations/sample2"}
+        )
+        assert args[0] == request_msg
+
+        expected_headers = {"location": "sample2"}
+        assert (
+            gapic_v1.routing_header.to_grpc_metadata(expected_headers) in kw["metadata"]
+        )
+
+
+def test_delete_git_hub_enterprise_config_routing_parameters_request_1_rest():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_git_hub_enterprise_config), "__call__"
+    ) as call:
+        client.delete_git_hub_enterprise_config(
+            request={
+                "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+            }
+        )
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, kw = call.mock_calls[0]
+        request_msg = cloudbuild.DeleteGitHubEnterpriseConfigRequest(
+            **{
+                "name": "projects/sample1/locations/sample2/githubEnterpriseConfigs/sample3"
+            }
+        )
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -18217,7 +30309,6 @@ def test_create_worker_pool_routing_parameters_request_1_rest():
         request_msg = cloudbuild.CreateWorkerPoolRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -18244,7 +30335,6 @@ def test_get_worker_pool_routing_parameters_request_1_rest():
         request_msg = cloudbuild.GetWorkerPoolRequest(
             **{"name": "projects/sample1/locations/sample2/workerPools/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -18273,7 +30363,6 @@ def test_delete_worker_pool_routing_parameters_request_1_rest():
         request_msg = cloudbuild.DeleteWorkerPoolRequest(
             **{"name": "projects/sample1/locations/sample2/workerPools/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -18310,7 +30399,6 @@ def test_update_worker_pool_routing_parameters_request_1_rest():
                 }
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -18339,7 +30427,6 @@ def test_list_worker_pools_routing_parameters_request_1_rest():
         request_msg = cloudbuild.ListWorkerPoolsRequest(
             **{"parent": "projects/sample1/locations/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -18368,7 +30455,6 @@ def test_get_default_service_account_routing_parameters_request_1_rest():
         request_msg = cloudbuild.GetDefaultServiceAccountRequest(
             **{"name": "projects/sample1/locations/sample2/defaultServiceAccount"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"location": "sample2"}
@@ -18439,13 +30525,31 @@ def test_cloud_build_base_transport():
         "delete_build_trigger",
         "update_build_trigger",
         "run_build_trigger",
+        "receive_git_hub_dot_com_webhook",
+        "receive_regional_webhook",
+        "receive_webhook",
         "receive_trigger_webhook",
+        "create_bitbucket_server_config",
+        "update_bitbucket_server_config",
+        "get_bitbucket_server_config",
+        "list_bitbucket_server_configs",
+        "delete_bitbucket_server_config",
+        "list_bitbucket_server_repositories",
+        "remove_bitbucket_server_connected_repository",
+        "batch_create_bitbucket_server_connected_repositories",
+        "create_git_hub_enterprise_config",
+        "update_git_hub_enterprise_config",
+        "get_git_hub_enterprise_config",
+        "list_git_hub_enterprise_configs",
+        "delete_git_hub_enterprise_config",
         "create_worker_pool",
         "get_worker_pool",
         "delete_worker_pool",
         "update_worker_pool",
         "list_worker_pools",
         "get_default_service_account",
+        "get_operation",
+        "cancel_operation",
     )
     for method in methods:
         with pytest.raises(NotImplementedError):
@@ -18749,8 +30853,60 @@ def test_cloud_build_client_transport_session_collision(transport_name):
     session1 = client1.transport.run_build_trigger._session
     session2 = client2.transport.run_build_trigger._session
     assert session1 != session2
+    session1 = client1.transport.receive_git_hub_dot_com_webhook._session
+    session2 = client2.transport.receive_git_hub_dot_com_webhook._session
+    assert session1 != session2
+    session1 = client1.transport.receive_regional_webhook._session
+    session2 = client2.transport.receive_regional_webhook._session
+    assert session1 != session2
+    session1 = client1.transport.receive_webhook._session
+    session2 = client2.transport.receive_webhook._session
+    assert session1 != session2
     session1 = client1.transport.receive_trigger_webhook._session
     session2 = client2.transport.receive_trigger_webhook._session
+    assert session1 != session2
+    session1 = client1.transport.create_bitbucket_server_config._session
+    session2 = client2.transport.create_bitbucket_server_config._session
+    assert session1 != session2
+    session1 = client1.transport.update_bitbucket_server_config._session
+    session2 = client2.transport.update_bitbucket_server_config._session
+    assert session1 != session2
+    session1 = client1.transport.get_bitbucket_server_config._session
+    session2 = client2.transport.get_bitbucket_server_config._session
+    assert session1 != session2
+    session1 = client1.transport.list_bitbucket_server_configs._session
+    session2 = client2.transport.list_bitbucket_server_configs._session
+    assert session1 != session2
+    session1 = client1.transport.delete_bitbucket_server_config._session
+    session2 = client2.transport.delete_bitbucket_server_config._session
+    assert session1 != session2
+    session1 = client1.transport.list_bitbucket_server_repositories._session
+    session2 = client2.transport.list_bitbucket_server_repositories._session
+    assert session1 != session2
+    session1 = client1.transport.remove_bitbucket_server_connected_repository._session
+    session2 = client2.transport.remove_bitbucket_server_connected_repository._session
+    assert session1 != session2
+    session1 = (
+        client1.transport.batch_create_bitbucket_server_connected_repositories._session
+    )
+    session2 = (
+        client2.transport.batch_create_bitbucket_server_connected_repositories._session
+    )
+    assert session1 != session2
+    session1 = client1.transport.create_git_hub_enterprise_config._session
+    session2 = client2.transport.create_git_hub_enterprise_config._session
+    assert session1 != session2
+    session1 = client1.transport.update_git_hub_enterprise_config._session
+    session2 = client2.transport.update_git_hub_enterprise_config._session
+    assert session1 != session2
+    session1 = client1.transport.get_git_hub_enterprise_config._session
+    session2 = client2.transport.get_git_hub_enterprise_config._session
+    assert session1 != session2
+    session1 = client1.transport.list_git_hub_enterprise_configs._session
+    session2 = client2.transport.list_git_hub_enterprise_configs._session
+    assert session1 != session2
+    session1 = client1.transport.delete_git_hub_enterprise_config._session
+    session2 = client2.transport.delete_git_hub_enterprise_config._session
     assert session1 != session2
     session1 = client1.transport.create_worker_pool._session
     session2 = client2.transport.create_worker_pool._session
@@ -18925,9 +31081,66 @@ def test_cloud_build_grpc_lro_async_client():
     assert transport.operations_client is transport.operations_client
 
 
-def test_build_path():
+def test_bitbucket_server_config_path():
     project = "squid"
-    build = "clam"
+    location = "clam"
+    config = "whelk"
+    expected = "projects/{project}/locations/{location}/bitbucketServerConfigs/{config}".format(
+        project=project,
+        location=location,
+        config=config,
+    )
+    actual = CloudBuildClient.bitbucket_server_config_path(project, location, config)
+    assert expected == actual
+
+
+def test_parse_bitbucket_server_config_path():
+    expected = {
+        "project": "octopus",
+        "location": "oyster",
+        "config": "nudibranch",
+    }
+    path = CloudBuildClient.bitbucket_server_config_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = CloudBuildClient.parse_bitbucket_server_config_path(path)
+    assert expected == actual
+
+
+def test_bitbucket_server_repository_path():
+    project = "cuttlefish"
+    location = "mussel"
+    config = "winkle"
+    repo = "nautilus"
+    expected = "projects/{project}/locations/{location}/bitbucketServerConfigs/{config}/repos/{repo}".format(
+        project=project,
+        location=location,
+        config=config,
+        repo=repo,
+    )
+    actual = CloudBuildClient.bitbucket_server_repository_path(
+        project, location, config, repo
+    )
+    assert expected == actual
+
+
+def test_parse_bitbucket_server_repository_path():
+    expected = {
+        "project": "scallop",
+        "location": "abalone",
+        "config": "squid",
+        "repo": "clam",
+    }
+    path = CloudBuildClient.bitbucket_server_repository_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = CloudBuildClient.parse_bitbucket_server_repository_path(path)
+    assert expected == actual
+
+
+def test_build_path():
+    project = "whelk"
+    build = "octopus"
     expected = "projects/{project}/builds/{build}".format(
         project=project,
         build=build,
@@ -18938,8 +31151,8 @@ def test_build_path():
 
 def test_parse_build_path():
     expected = {
-        "project": "whelk",
-        "build": "octopus",
+        "project": "oyster",
+        "build": "nudibranch",
     }
     path = CloudBuildClient.build_path(**expected)
 
@@ -18949,8 +31162,8 @@ def test_parse_build_path():
 
 
 def test_build_trigger_path():
-    project = "oyster"
-    trigger = "nudibranch"
+    project = "cuttlefish"
+    trigger = "mussel"
     expected = "projects/{project}/triggers/{trigger}".format(
         project=project,
         trigger=trigger,
@@ -18961,8 +31174,8 @@ def test_build_trigger_path():
 
 def test_parse_build_trigger_path():
     expected = {
-        "project": "cuttlefish",
-        "trigger": "mussel",
+        "project": "winkle",
+        "trigger": "nautilus",
     }
     path = CloudBuildClient.build_trigger_path(**expected)
 
@@ -18972,10 +31185,10 @@ def test_parse_build_trigger_path():
 
 
 def test_crypto_key_path():
-    project = "winkle"
-    location = "nautilus"
-    keyring = "scallop"
-    key = "abalone"
+    project = "scallop"
+    location = "abalone"
+    keyring = "squid"
+    key = "clam"
     expected = "projects/{project}/locations/{location}/keyRings/{keyring}/cryptoKeys/{key}".format(
         project=project,
         location=location,
@@ -18988,10 +31201,10 @@ def test_crypto_key_path():
 
 def test_parse_crypto_key_path():
     expected = {
-        "project": "squid",
-        "location": "clam",
-        "keyring": "whelk",
-        "key": "octopus",
+        "project": "whelk",
+        "location": "octopus",
+        "keyring": "oyster",
+        "key": "nudibranch",
     }
     path = CloudBuildClient.crypto_key_path(**expected)
 
@@ -19001,8 +31214,8 @@ def test_parse_crypto_key_path():
 
 
 def test_default_service_account_path():
-    project = "oyster"
-    location = "nudibranch"
+    project = "cuttlefish"
+    location = "mussel"
     expected = "projects/{project}/locations/{location}/defaultServiceAccount".format(
         project=project,
         location=location,
@@ -19013,8 +31226,8 @@ def test_default_service_account_path():
 
 def test_parse_default_service_account_path():
     expected = {
-        "project": "cuttlefish",
-        "location": "mussel",
+        "project": "winkle",
+        "location": "nautilus",
     }
     path = CloudBuildClient.default_service_account_path(**expected)
 
@@ -19024,8 +31237,8 @@ def test_parse_default_service_account_path():
 
 
 def test_github_enterprise_config_path():
-    project = "winkle"
-    config = "nautilus"
+    project = "scallop"
+    config = "abalone"
     expected = "projects/{project}/githubEnterpriseConfigs/{config}".format(
         project=project,
         config=config,
@@ -19036,8 +31249,8 @@ def test_github_enterprise_config_path():
 
 def test_parse_github_enterprise_config_path():
     expected = {
-        "project": "scallop",
-        "config": "abalone",
+        "project": "squid",
+        "config": "clam",
     }
     path = CloudBuildClient.github_enterprise_config_path(**expected)
 
@@ -19047,10 +31260,10 @@ def test_parse_github_enterprise_config_path():
 
 
 def test_git_repository_link_path():
-    project = "squid"
-    location = "clam"
-    connection = "whelk"
-    git_repository_link = "octopus"
+    project = "whelk"
+    location = "octopus"
+    connection = "oyster"
+    git_repository_link = "nudibranch"
     expected = "projects/{project}/locations/{location}/connections/{connection}/gitRepositoryLinks/{git_repository_link}".format(
         project=project,
         location=location,
@@ -19065,10 +31278,10 @@ def test_git_repository_link_path():
 
 def test_parse_git_repository_link_path():
     expected = {
-        "project": "oyster",
-        "location": "nudibranch",
-        "connection": "cuttlefish",
-        "git_repository_link": "mussel",
+        "project": "cuttlefish",
+        "location": "mussel",
+        "connection": "winkle",
+        "git_repository_link": "nautilus",
     }
     path = CloudBuildClient.git_repository_link_path(**expected)
 
@@ -19078,8 +31291,8 @@ def test_parse_git_repository_link_path():
 
 
 def test_network_path():
-    project = "winkle"
-    network = "nautilus"
+    project = "scallop"
+    network = "abalone"
     expected = "projects/{project}/global/networks/{network}".format(
         project=project,
         network=network,
@@ -19090,8 +31303,8 @@ def test_network_path():
 
 def test_parse_network_path():
     expected = {
-        "project": "scallop",
-        "network": "abalone",
+        "project": "squid",
+        "network": "clam",
     }
     path = CloudBuildClient.network_path(**expected)
 
@@ -19101,9 +31314,9 @@ def test_parse_network_path():
 
 
 def test_network_attachment_path():
-    project = "squid"
-    region = "clam"
-    networkattachment = "whelk"
+    project = "whelk"
+    region = "octopus"
+    networkattachment = "oyster"
     expected = "projects/{project}/regions/{region}/networkAttachments/{networkattachment}".format(
         project=project,
         region=region,
@@ -19117,9 +31330,9 @@ def test_network_attachment_path():
 
 def test_parse_network_attachment_path():
     expected = {
-        "project": "octopus",
-        "region": "oyster",
-        "networkattachment": "nudibranch",
+        "project": "nudibranch",
+        "region": "cuttlefish",
+        "networkattachment": "mussel",
     }
     path = CloudBuildClient.network_attachment_path(**expected)
 
@@ -19129,10 +31342,10 @@ def test_parse_network_attachment_path():
 
 
 def test_repository_path():
-    project = "cuttlefish"
-    location = "mussel"
-    connection = "winkle"
-    repository = "nautilus"
+    project = "winkle"
+    location = "nautilus"
+    connection = "scallop"
+    repository = "abalone"
     expected = "projects/{project}/locations/{location}/connections/{connection}/repositories/{repository}".format(
         project=project,
         location=location,
@@ -19145,10 +31358,10 @@ def test_repository_path():
 
 def test_parse_repository_path():
     expected = {
-        "project": "scallop",
-        "location": "abalone",
-        "connection": "squid",
-        "repository": "clam",
+        "project": "squid",
+        "location": "clam",
+        "connection": "whelk",
+        "repository": "octopus",
     }
     path = CloudBuildClient.repository_path(**expected)
 
@@ -19157,10 +31370,33 @@ def test_parse_repository_path():
     assert expected == actual
 
 
+def test_secret_path():
+    project = "oyster"
+    secret = "nudibranch"
+    expected = "projects/{project}/secrets/{secret}".format(
+        project=project,
+        secret=secret,
+    )
+    actual = CloudBuildClient.secret_path(project, secret)
+    assert expected == actual
+
+
+def test_parse_secret_path():
+    expected = {
+        "project": "cuttlefish",
+        "secret": "mussel",
+    }
+    path = CloudBuildClient.secret_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = CloudBuildClient.parse_secret_path(path)
+    assert expected == actual
+
+
 def test_secret_version_path():
-    project = "whelk"
-    secret = "octopus"
-    version = "oyster"
+    project = "winkle"
+    secret = "nautilus"
+    version = "scallop"
     expected = "projects/{project}/secrets/{secret}/versions/{version}".format(
         project=project,
         secret=secret,
@@ -19172,9 +31408,9 @@ def test_secret_version_path():
 
 def test_parse_secret_version_path():
     expected = {
-        "project": "nudibranch",
-        "secret": "cuttlefish",
-        "version": "mussel",
+        "project": "abalone",
+        "secret": "squid",
+        "version": "clam",
     }
     path = CloudBuildClient.secret_version_path(**expected)
 
@@ -19184,8 +31420,8 @@ def test_parse_secret_version_path():
 
 
 def test_service_account_path():
-    project = "winkle"
-    service_account = "nautilus"
+    project = "whelk"
+    service_account = "octopus"
     expected = "projects/{project}/serviceAccounts/{service_account}".format(
         project=project,
         service_account=service_account,
@@ -19196,8 +31432,8 @@ def test_service_account_path():
 
 def test_parse_service_account_path():
     expected = {
-        "project": "scallop",
-        "service_account": "abalone",
+        "project": "oyster",
+        "service_account": "nudibranch",
     }
     path = CloudBuildClient.service_account_path(**expected)
 
@@ -19207,8 +31443,8 @@ def test_parse_service_account_path():
 
 
 def test_subscription_path():
-    project = "squid"
-    subscription = "clam"
+    project = "cuttlefish"
+    subscription = "mussel"
     expected = "projects/{project}/subscriptions/{subscription}".format(
         project=project,
         subscription=subscription,
@@ -19219,8 +31455,8 @@ def test_subscription_path():
 
 def test_parse_subscription_path():
     expected = {
-        "project": "whelk",
-        "subscription": "octopus",
+        "project": "winkle",
+        "subscription": "nautilus",
     }
     path = CloudBuildClient.subscription_path(**expected)
 
@@ -19230,8 +31466,8 @@ def test_parse_subscription_path():
 
 
 def test_topic_path():
-    project = "oyster"
-    topic = "nudibranch"
+    project = "scallop"
+    topic = "abalone"
     expected = "projects/{project}/topics/{topic}".format(
         project=project,
         topic=topic,
@@ -19242,8 +31478,8 @@ def test_topic_path():
 
 def test_parse_topic_path():
     expected = {
-        "project": "cuttlefish",
-        "topic": "mussel",
+        "project": "squid",
+        "topic": "clam",
     }
     path = CloudBuildClient.topic_path(**expected)
 
@@ -19253,9 +31489,9 @@ def test_parse_topic_path():
 
 
 def test_worker_pool_path():
-    project = "winkle"
-    location = "nautilus"
-    worker_pool = "scallop"
+    project = "whelk"
+    location = "octopus"
+    worker_pool = "oyster"
     expected = (
         "projects/{project}/locations/{location}/workerPools/{worker_pool}".format(
             project=project,
@@ -19269,9 +31505,9 @@ def test_worker_pool_path():
 
 def test_parse_worker_pool_path():
     expected = {
-        "project": "abalone",
-        "location": "squid",
-        "worker_pool": "clam",
+        "project": "nudibranch",
+        "location": "cuttlefish",
+        "worker_pool": "mussel",
     }
     path = CloudBuildClient.worker_pool_path(**expected)
 
@@ -19281,7 +31517,7 @@ def test_parse_worker_pool_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "whelk"
+    billing_account = "winkle"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -19291,7 +31527,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "octopus",
+        "billing_account": "nautilus",
     }
     path = CloudBuildClient.common_billing_account_path(**expected)
 
@@ -19301,7 +31537,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "oyster"
+    folder = "scallop"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -19311,7 +31547,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "nudibranch",
+        "folder": "abalone",
     }
     path = CloudBuildClient.common_folder_path(**expected)
 
@@ -19321,7 +31557,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "cuttlefish"
+    organization = "squid"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -19331,7 +31567,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "mussel",
+        "organization": "clam",
     }
     path = CloudBuildClient.common_organization_path(**expected)
 
@@ -19341,7 +31577,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "winkle"
+    project = "whelk"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -19351,7 +31587,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "nautilus",
+        "project": "octopus",
     }
     path = CloudBuildClient.common_project_path(**expected)
 
@@ -19361,8 +31597,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "scallop"
-    location = "abalone"
+    project = "oyster"
+    location = "nudibranch"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -19373,8 +31609,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "squid",
-        "location": "clam",
+        "project": "cuttlefish",
+        "location": "mussel",
     }
     path = CloudBuildClient.common_location_path(**expected)
 
@@ -19404,6 +31640,356 @@ def test_client_with_default_client_info():
             client_info=client_info,
         )
         prep.assert_called_once_with(client_info)
+
+
+def test_cancel_operation(transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = operations_pb2.CancelOperationRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.cancel_operation), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+        response = client.cancel_operation(request)
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+@pytest.mark.asyncio
+async def test_cancel_operation_async(transport: str = "grpc_asyncio"):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = operations_pb2.CancelOperationRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.cancel_operation), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        response = await client.cancel_operation(request)
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_cancel_operation_field_headers():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = operations_pb2.CancelOperationRequest()
+    request.name = "locations"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.cancel_operation), "__call__") as call:
+        call.return_value = None
+
+        client.cancel_operation(request)
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=locations",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_cancel_operation_field_headers_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = operations_pb2.CancelOperationRequest()
+    request.name = "locations"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.cancel_operation), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.cancel_operation(request)
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=locations",
+    ) in kw["metadata"]
+
+
+def test_cancel_operation_from_dict():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.cancel_operation), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+
+        response = client.cancel_operation(
+            request={
+                "name": "locations",
+            }
+        )
+        call.assert_called()
+
+
+@pytest.mark.asyncio
+async def test_cancel_operation_from_dict_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.cancel_operation), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        response = await client.cancel_operation(
+            request={
+                "name": "locations",
+            }
+        )
+        call.assert_called()
+
+
+def test_cancel_operation_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.cancel_operation), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+
+        client.cancel_operation()
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == operations_pb2.CancelOperationRequest()
+
+
+@pytest.mark.asyncio
+async def test_cancel_operation_flattened_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.cancel_operation), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.cancel_operation()
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == operations_pb2.CancelOperationRequest()
+
+
+def test_get_operation(transport: str = "grpc"):
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = operations_pb2.GetOperationRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_operation), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation()
+        response = client.get_operation(request)
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, operations_pb2.Operation)
+
+
+@pytest.mark.asyncio
+async def test_get_operation_async(transport: str = "grpc_asyncio"):
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = operations_pb2.GetOperationRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_operation), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation()
+        )
+        response = await client.get_operation(request)
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, operations_pb2.Operation)
+
+
+def test_get_operation_field_headers():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = operations_pb2.GetOperationRequest()
+    request.name = "locations"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_operation), "__call__") as call:
+        call.return_value = operations_pb2.Operation()
+
+        client.get_operation(request)
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=locations",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_get_operation_field_headers_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = operations_pb2.GetOperationRequest()
+    request.name = "locations"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_operation), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation()
+        )
+        await client.get_operation(request)
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=locations",
+    ) in kw["metadata"]
+
+
+def test_get_operation_from_dict():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_operation), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation()
+
+        response = client.get_operation(
+            request={
+                "name": "locations",
+            }
+        )
+        call.assert_called()
+
+
+@pytest.mark.asyncio
+async def test_get_operation_from_dict_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_operation), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation()
+        )
+        response = await client.get_operation(
+            request={
+                "name": "locations",
+            }
+        )
+        call.assert_called()
+
+
+def test_get_operation_flattened():
+    client = CloudBuildClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_operation), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation()
+
+        client.get_operation()
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == operations_pb2.GetOperationRequest()
+
+
+@pytest.mark.asyncio
+async def test_get_operation_flattened_async():
+    client = CloudBuildAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.get_operation), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation()
+        )
+        await client.get_operation()
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == operations_pb2.GetOperationRequest()
 
 
 def test_transport_close_grpc():

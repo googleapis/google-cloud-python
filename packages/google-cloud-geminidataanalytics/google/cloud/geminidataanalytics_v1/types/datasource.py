@@ -27,6 +27,8 @@ __protobuf__ = proto.module(
         "DatasourceReferences",
         "BigQueryTableReferences",
         "BigQueryTableReference",
+        "BigQueryDatasetReference",
+        "SearchScope",
         "StudioDatasourceReferences",
         "StudioDatasourceReference",
         "LookerExploreReferences",
@@ -112,6 +114,27 @@ class BigQueryTableReferences(proto.Message):
     Attributes:
         table_references (MutableSequence[google.cloud.geminidataanalytics_v1.types.BigQueryTableReference]):
             Optional. References to BigQuery tables.
+        property_graph_references (MutableSequence[google.cloud.geminidataanalytics_v1.types.BigQueryPropertyGraphReference]):
+            Optional. References to BigQuery graphs.
+
+            Note: "property graph" is the former name for
+            BigQuery Graph. The field and message names
+            retain the original term for backward
+            compatibility; both refer to the same resource.
+        search_scope (google.cloud.geminidataanalytics_v1.types.SearchScope):
+            Optional. Search over BigQuery resources to discover most
+            relevant tables to the query.
+
+            When set, at least one of ``include_project_ids`` or
+            ``include_dataset_references`` must be populated with
+            non-blank identifiers. Matches from the two fields are
+            unioned (OR-ed).
+
+            Note: ``search_scope`` is only supported for standalone
+            conversations (``ChatRequest.inline_context`` or
+            ``ClientManagedResourceContext.inline_context``) and is not
+            supported in
+            [DataAgent][google.cloud.geminidataanalytics.v1.DataAgent].
     """
 
     table_references: MutableSequence["BigQueryTableReference"] = proto.RepeatedField(
@@ -119,12 +142,22 @@ class BigQueryTableReferences(proto.Message):
         number=1,
         message="BigQueryTableReference",
     )
+    property_graph_references: MutableSequence["BigQueryPropertyGraphReference"] = (
+        proto.RepeatedField(
+            proto.MESSAGE,
+            number=2,
+            message="BigQueryPropertyGraphReference",
+        )
+    )
+    search_scope: "SearchScope" = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message="SearchScope",
+    )
 
 
 class BigQueryTableReference(proto.Message):
     r"""Message representing a reference to a single BigQuery table.
-
-    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
 
     Attributes:
         project_id (str):
@@ -137,15 +170,6 @@ class BigQueryTableReference(proto.Message):
             Required. The table id.
         schema (google.cloud.geminidataanalytics_v1.types.Schema):
             Optional. The schema of the datasource.
-        location_boundary (str):
-            Optional. The location to restrict BigQuery
-            operations to.
-            If unspecified, this value defaults to the
-            location of the endpoint.
-
-            Examples: "us-central1", "europe-west1".
-
-            This field is a member of `oneof`_ ``_location_boundary``.
     """
 
     project_id: str = proto.Field(
@@ -165,10 +189,64 @@ class BigQueryTableReference(proto.Message):
         number=6,
         message="Schema",
     )
-    location_boundary: str = proto.Field(
+
+
+class BigQueryDatasetReference(proto.Message):
+    r"""Message representing a reference to a single BigQuery
+    dataset.
+
+    Attributes:
+        project_id (str):
+            Required. The project ID that the dataset
+            belongs to.
+        dataset_id (str):
+            Required. The dataset ID.
+    """
+
+    project_id: str = proto.Field(
         proto.STRING,
-        number=7,
-        optional=True,
+        number=1,
+    )
+    dataset_id: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
+class SearchScope(proto.Message):
+    r"""Message representing filters to apply to search over BigQuery
+    tables.
+
+    At least one of ``include_project_ids`` or
+    ``include_dataset_references`` must be populated with non-blank
+    identifiers. Tables matching either field are included, so the two
+    fields are unioned (OR-ed) rather than intersected.
+
+    Note: ``SearchScope`` is only supported for standalone conversations
+    (``ChatRequest.inline_context`` or
+    ``ClientManagedResourceContext.inline_context``) and is not
+    supported in
+    [DataAgent][google.cloud.geminidataanalytics.v1.DataAgent].
+
+    Attributes:
+        include_project_ids (MutableSequence[str]):
+            Optional. The BigQuery project ids to search
+            over.
+        include_dataset_references (MutableSequence[google.cloud.geminidataanalytics_v1.types.BigQueryDatasetReference]):
+            Optional. The BigQuery dataset references to
+            search over.
+    """
+
+    include_project_ids: MutableSequence[str] = proto.RepeatedField(
+        proto.STRING,
+        number=1,
+    )
+    include_dataset_references: MutableSequence["BigQueryDatasetReference"] = (
+        proto.RepeatedField(
+            proto.MESSAGE,
+            number=2,
+            message="BigQueryDatasetReference",
+        )
     )
 
 
@@ -282,9 +360,6 @@ class BigQueryPropertyGraphReference(proto.Message):
     r"""Message representing a reference to a single BigQuery
     property graph.
 
-
-    .. _oneof: https://proto-plus-python.readthedocs.io/en/stable/fields.html#oneofs-mutually-exclusive-fields
-
     Attributes:
         project_id (str):
             Required. The project that the property graph
@@ -294,10 +369,6 @@ class BigQueryPropertyGraphReference(proto.Message):
             belongs to.
         property_graph_id (str):
             Required. The property graph id.
-        location_boundary (str):
-            Optional. The location boundary of the graph.
-
-            This field is a member of `oneof`_ ``_location_boundary``.
     """
 
     project_id: str = proto.Field(
@@ -311,11 +382,6 @@ class BigQueryPropertyGraphReference(proto.Message):
     property_graph_id: str = proto.Field(
         proto.STRING,
         number=3,
-    )
-    location_boundary: str = proto.Field(
-        proto.STRING,
-        number=4,
-        optional=True,
     )
 
 

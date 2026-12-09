@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -71,6 +72,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -111,255 +124,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert IAMConnectorCredentialsServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        IAMConnectorCredentialsServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        IAMConnectorCredentialsServiceClient._get_default_mtls_endpoint(
-            api_mtls_endpoint
-        )
-        == api_mtls_endpoint
-    )
-    assert (
-        IAMConnectorCredentialsServiceClient._get_default_mtls_endpoint(
-            sandbox_endpoint
-        )
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        IAMConnectorCredentialsServiceClient._get_default_mtls_endpoint(
-            sandbox_mtls_endpoint
-        )
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        IAMConnectorCredentialsServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        IAMConnectorCredentialsServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert IAMConnectorCredentialsServiceClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert IAMConnectorCredentialsServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert IAMConnectorCredentialsServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                IAMConnectorCredentialsServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert (
-                IAMConnectorCredentialsServiceClient._read_environment_variables()
-                == (
-                    False,
-                    "auto",
-                    None,
-                )
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert IAMConnectorCredentialsServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert IAMConnectorCredentialsServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert IAMConnectorCredentialsServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            IAMConnectorCredentialsServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert IAMConnectorCredentialsServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert (
-                IAMConnectorCredentialsServiceClient._use_client_cert_effective()
-                is True
-            )
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert (
-                IAMConnectorCredentialsServiceClient._use_client_cert_effective()
-                is False
-            )
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert (
-                IAMConnectorCredentialsServiceClient._use_client_cert_effective()
-                is True
-            )
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert (
-                IAMConnectorCredentialsServiceClient._use_client_cert_effective()
-                is False
-            )
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert (
-                IAMConnectorCredentialsServiceClient._use_client_cert_effective()
-                is True
-            )
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert (
-                IAMConnectorCredentialsServiceClient._use_client_cert_effective()
-                is False
-            )
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert (
-                IAMConnectorCredentialsServiceClient._use_client_cert_effective()
-                is True
-            )
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert (
-                IAMConnectorCredentialsServiceClient._use_client_cert_effective()
-                is False
-            )
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert (
-                IAMConnectorCredentialsServiceClient._use_client_cert_effective()
-                is False
-            )
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                IAMConnectorCredentialsServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert (
-                IAMConnectorCredentialsServiceClient._use_client_cert_effective()
-                is False
-            )
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert (
-                    IAMConnectorCredentialsServiceClient._use_client_cert_effective()
-                    is False
-                )
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -400,111 +177,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    IAMConnectorCredentialsServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(IAMConnectorCredentialsServiceClient),
-)
-@mock.patch.object(
-    IAMConnectorCredentialsServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(IAMConnectorCredentialsServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = IAMConnectorCredentialsServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = (
-        IAMConnectorCredentialsServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-            UNIVERSE_DOMAIN=default_universe
-        )
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = (
-        IAMConnectorCredentialsServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-            UNIVERSE_DOMAIN=mock_universe
-        )
-    )
-
-    assert (
-        IAMConnectorCredentialsServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        IAMConnectorCredentialsServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == IAMConnectorCredentialsServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        IAMConnectorCredentialsServiceClient._get_api_endpoint(
-            None, None, default_universe, "auto"
-        )
-        == default_endpoint
-    )
-    assert (
-        IAMConnectorCredentialsServiceClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == IAMConnectorCredentialsServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        IAMConnectorCredentialsServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == IAMConnectorCredentialsServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        IAMConnectorCredentialsServiceClient._get_api_endpoint(
-            None, None, mock_universe, "never"
-        )
-        == mock_endpoint
-    )
-    assert (
-        IAMConnectorCredentialsServiceClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        IAMConnectorCredentialsServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        IAMConnectorCredentialsServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        IAMConnectorCredentialsServiceClient._get_universe_domain(
-            None, universe_domain_env
-        )
-        == universe_domain_env
-    )
-    assert (
-        IAMConnectorCredentialsServiceClient._get_universe_domain(None, None)
-        == IAMConnectorCredentialsServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        IAMConnectorCredentialsServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -1047,11 +719,19 @@ def test_iam_connector_credentials_service_client_get_mtls_endpoint_and_cert_sou
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1094,11 +774,19 @@ def test_iam_connector_credentials_service_client_get_mtls_endpoint_and_cert_sou
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1439,8 +1127,8 @@ def test_iam_connector_credentials_service_client_create_channel_credentials_fil
 @pytest.mark.parametrize(
     "request_type",
     [
-        connector_credentials.RetrieveCredentialsRequest,
-        dict,
+        connector_credentials.RetrieveCredentialsRequest(),
+        {},
     ],
 )
 def test_retrieve_credentials(request_type, transport: str = "grpc"):
@@ -1451,7 +1139,7 @@ def test_retrieve_credentials(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1498,11 +1186,12 @@ def test_retrieve_credentials_non_empty_request_with_auto_populated_field():
         client.retrieve_credentials(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == connector_credentials.RetrieveCredentialsRequest(
+        request_msg = connector_credentials.RetrieveCredentialsRequest(
             connector="connector_value",
             user_id="user_id_value",
             continue_uri="continue_uri_value",
         )
+        assert args[0] == request_msg
 
 
 def test_retrieve_credentials_use_cached_wrapped_rpc():
@@ -1597,9 +1286,15 @@ async def test_retrieve_credentials_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        connector_credentials.RetrieveCredentialsRequest(),
+        {},
+    ],
+)
 async def test_retrieve_credentials_async(
-    transport: str = "grpc_asyncio",
-    request_type=connector_credentials.RetrieveCredentialsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = IAMConnectorCredentialsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1608,7 +1303,7 @@ async def test_retrieve_credentials_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1628,11 +1323,6 @@ async def test_retrieve_credentials_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_retrieve_credentials_async_from_dict():
-    await test_retrieve_credentials_async(request_type=dict)
 
 
 def test_retrieve_credentials_field_headers():
@@ -1829,8 +1519,8 @@ async def test_retrieve_credentials_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        connector_credentials.FinalizeCredentialsRequest,
-        dict,
+        connector_credentials.FinalizeCredentialsRequest(),
+        {},
     ],
 )
 def test_finalize_credentials(request_type, transport: str = "grpc"):
@@ -1841,7 +1531,7 @@ def test_finalize_credentials(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1888,11 +1578,12 @@ def test_finalize_credentials_non_empty_request_with_auto_populated_field():
         client.finalize_credentials(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == connector_credentials.FinalizeCredentialsRequest(
+        request_msg = connector_credentials.FinalizeCredentialsRequest(
             connector="connector_value",
             user_id="user_id_value",
             consent_nonce="consent_nonce_value",
         )
+        assert args[0] == request_msg
 
 
 def test_finalize_credentials_use_cached_wrapped_rpc():
@@ -1977,9 +1668,15 @@ async def test_finalize_credentials_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        connector_credentials.FinalizeCredentialsRequest(),
+        {},
+    ],
+)
 async def test_finalize_credentials_async(
-    transport: str = "grpc_asyncio",
-    request_type=connector_credentials.FinalizeCredentialsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = IAMConnectorCredentialsServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1988,7 +1685,7 @@ async def test_finalize_credentials_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2008,11 +1705,6 @@ async def test_finalize_credentials_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, connector_credentials.FinalizeCredentialsResponse)
-
-
-@pytest.mark.asyncio
-async def test_finalize_credentials_async_from_dict():
-    await test_finalize_credentials_async(request_type=dict)
 
 
 def test_finalize_credentials_field_headers():
@@ -2140,20 +1832,20 @@ def test_retrieve_credentials_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).retrieve_credentials._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRetrieveCredentials,
+        "_BaseRetrieveCredentials__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["connector"] = "connector_value"
     jsonified_request["userId"] = "user_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).retrieve_credentials._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "connector" in jsonified_request
@@ -2199,23 +1891,6 @@ def test_retrieve_credentials_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_retrieve_credentials_rest_unset_required_fields():
-    transport = transports.IAMConnectorCredentialsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.retrieve_credentials._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "connector",
-                "userId",
-            )
-        )
-    )
 
 
 def test_retrieve_credentials_rest_flattened():
@@ -2342,9 +2017,14 @@ def test_finalize_credentials_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).finalize_credentials._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFinalizeCredentials,
+        "_BaseFinalizeCredentials__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -2353,11 +2033,6 @@ def test_finalize_credentials_rest_required_fields(
     jsonified_request["userId"] = "user_id_value"
     jsonified_request["userIdValidationState"] = b"user_id_validation_state_blob"
     jsonified_request["consentNonce"] = "consent_nonce_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).finalize_credentials._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "connector" in jsonified_request
@@ -2414,25 +2089,6 @@ def test_finalize_credentials_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_finalize_credentials_rest_unset_required_fields():
-    transport = transports.IAMConnectorCredentialsServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.finalize_credentials._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "connector",
-                "userId",
-                "userIdValidationState",
-                "consentNonce",
-            )
-        )
-    )
 
 
 def test_credentials_transport_error():
@@ -2560,7 +2216,6 @@ def test_retrieve_credentials_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = connector_credentials.RetrieveCredentialsRequest()
-
         assert args[0] == request_msg
 
 
@@ -2583,7 +2238,6 @@ def test_finalize_credentials_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = connector_credentials.FinalizeCredentialsRequest()
-
         assert args[0] == request_msg
 
 
@@ -2624,7 +2278,6 @@ async def test_retrieve_credentials_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = connector_credentials.RetrieveCredentialsRequest()
-
         assert args[0] == request_msg
 
 
@@ -2651,7 +2304,6 @@ async def test_finalize_credentials_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = connector_credentials.FinalizeCredentialsRequest()
-
         assert args[0] == request_msg
 
 
@@ -2960,7 +2612,6 @@ def test_retrieve_credentials_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = connector_credentials.RetrieveCredentialsRequest()
-
         assert args[0] == request_msg
 
 
@@ -2982,7 +2633,6 @@ def test_finalize_credentials_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = connector_credentials.FinalizeCredentialsRequest()
-
         assert args[0] == request_msg
 
 

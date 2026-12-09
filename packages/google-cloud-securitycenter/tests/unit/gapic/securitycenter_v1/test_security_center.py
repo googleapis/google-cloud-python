@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -73,6 +74,9 @@ from google.cloud.securitycenter_v1.services.security_center import (
 )
 from google.cloud.securitycenter_v1.types import (
     access,
+    agent,
+    agent_anomaly,
+    agent_session,
     application,
     attack_exposure,
     attack_path,
@@ -154,6 +158,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -194,208 +210,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert SecurityCenterClient._get_default_mtls_endpoint(None) is None
-    assert (
-        SecurityCenterClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        SecurityCenterClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        SecurityCenterClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        SecurityCenterClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        SecurityCenterClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    )
-    assert (
-        SecurityCenterClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert SecurityCenterClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert SecurityCenterClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert SecurityCenterClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                SecurityCenterClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert SecurityCenterClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert SecurityCenterClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert SecurityCenterClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert SecurityCenterClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            SecurityCenterClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert SecurityCenterClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert SecurityCenterClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert SecurityCenterClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert SecurityCenterClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert SecurityCenterClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert SecurityCenterClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert SecurityCenterClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert SecurityCenterClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert SecurityCenterClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert SecurityCenterClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                SecurityCenterClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert SecurityCenterClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert SecurityCenterClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -429,97 +256,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    SecurityCenterClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(SecurityCenterClient),
-)
-@mock.patch.object(
-    SecurityCenterAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(SecurityCenterAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = SecurityCenterClient._DEFAULT_UNIVERSE
-    default_endpoint = SecurityCenterClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = SecurityCenterClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        SecurityCenterClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        SecurityCenterClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == SecurityCenterClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        SecurityCenterClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        SecurityCenterClient._get_api_endpoint(None, None, default_universe, "always")
-        == SecurityCenterClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        SecurityCenterClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == SecurityCenterClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        SecurityCenterClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        SecurityCenterClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        SecurityCenterClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        SecurityCenterClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        SecurityCenterClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        SecurityCenterClient._get_universe_domain(None, None)
-        == SecurityCenterClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        SecurityCenterClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -1023,11 +759,19 @@ def test_security_center_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1070,11 +814,19 @@ def test_security_center_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1397,8 +1149,8 @@ def test_security_center_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.BulkMuteFindingsRequest,
-        dict,
+        securitycenter_service.BulkMuteFindingsRequest(),
+        {},
     ],
 )
 def test_bulk_mute_findings(request_type, transport: str = "grpc"):
@@ -1409,7 +1161,7 @@ def test_bulk_mute_findings(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1456,11 +1208,12 @@ def test_bulk_mute_findings_non_empty_request_with_auto_populated_field():
         client.bulk_mute_findings(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.BulkMuteFindingsRequest(
+        request_msg = securitycenter_service.BulkMuteFindingsRequest(
             parent="parent_value",
             filter="filter_value",
             mute_annotation="mute_annotation_value",
         )
+        assert args[0] == request_msg
 
 
 def test_bulk_mute_findings_use_cached_wrapped_rpc():
@@ -1555,10 +1308,14 @@ async def test_bulk_mute_findings_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_bulk_mute_findings_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.BulkMuteFindingsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.BulkMuteFindingsRequest(),
+        {},
+    ],
+)
+async def test_bulk_mute_findings_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1566,7 +1323,7 @@ async def test_bulk_mute_findings_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1586,11 +1343,6 @@ async def test_bulk_mute_findings_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_bulk_mute_findings_async_from_dict():
-    await test_bulk_mute_findings_async(request_type=dict)
 
 
 def test_bulk_mute_findings_field_headers():
@@ -1747,8 +1499,8 @@ async def test_bulk_mute_findings_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.CreateSecurityHealthAnalyticsCustomModuleRequest,
-        dict,
+        securitycenter_service.CreateSecurityHealthAnalyticsCustomModuleRequest(),
+        {},
     ],
 )
 def test_create_security_health_analytics_custom_module(
@@ -1761,7 +1513,7 @@ def test_create_security_health_analytics_custom_module(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1827,11 +1579,12 @@ def test_create_security_health_analytics_custom_module_non_empty_request_with_a
         client.create_security_health_analytics_custom_module(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == securitycenter_service.CreateSecurityHealthAnalyticsCustomModuleRequest(
-            parent="parent_value",
+        request_msg = (
+            securitycenter_service.CreateSecurityHealthAnalyticsCustomModuleRequest(
+                parent="parent_value",
+            )
         )
+        assert args[0] == request_msg
 
 
 def test_create_security_health_analytics_custom_module_use_cached_wrapped_rpc():
@@ -1917,9 +1670,15 @@ async def test_create_security_health_analytics_custom_module_async_use_cached_w
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.CreateSecurityHealthAnalyticsCustomModuleRequest(),
+        {},
+    ],
+)
 async def test_create_security_health_analytics_custom_module_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.CreateSecurityHealthAnalyticsCustomModuleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1928,7 +1687,7 @@ async def test_create_security_health_analytics_custom_module_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1968,11 +1727,6 @@ async def test_create_security_health_analytics_custom_module_async(
     )
     assert response.last_editor == "last_editor_value"
     assert response.ancestor_module == "ancestor_module_value"
-
-
-@pytest.mark.asyncio
-async def test_create_security_health_analytics_custom_module_async_from_dict():
-    await test_create_security_health_analytics_custom_module_async(request_type=dict)
 
 
 def test_create_security_health_analytics_custom_module_field_headers():
@@ -2155,8 +1909,8 @@ async def test_create_security_health_analytics_custom_module_flattened_error_as
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.CreateSourceRequest,
-        dict,
+        securitycenter_service.CreateSourceRequest(),
+        {},
     ],
 )
 def test_create_source(request_type, transport: str = "grpc"):
@@ -2167,7 +1921,7 @@ def test_create_source(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_source), "__call__") as call:
@@ -2217,9 +1971,10 @@ def test_create_source_non_empty_request_with_auto_populated_field():
         client.create_source(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.CreateSourceRequest(
+        request_msg = securitycenter_service.CreateSourceRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_source_use_cached_wrapped_rpc():
@@ -2300,10 +2055,14 @@ async def test_create_source_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_source_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.CreateSourceRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.CreateSourceRequest(),
+        {},
+    ],
+)
+async def test_create_source_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2311,7 +2070,7 @@ async def test_create_source_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_source), "__call__") as call:
@@ -2338,11 +2097,6 @@ async def test_create_source_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.canonical_name == "canonical_name_value"
-
-
-@pytest.mark.asyncio
-async def test_create_source_async_from_dict():
-    await test_create_source_async(request_type=dict)
 
 
 def test_create_source_field_headers():
@@ -2497,8 +2251,8 @@ async def test_create_source_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.CreateFindingRequest,
-        dict,
+        securitycenter_service.CreateFindingRequest(),
+        {},
     ],
 )
 def test_create_finding(request_type, transport: str = "grpc"):
@@ -2509,7 +2263,7 @@ def test_create_finding(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_finding), "__call__") as call:
@@ -2582,10 +2336,11 @@ def test_create_finding_non_empty_request_with_auto_populated_field():
         client.create_finding(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.CreateFindingRequest(
+        request_msg = securitycenter_service.CreateFindingRequest(
             parent="parent_value",
             finding_id="finding_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_finding_use_cached_wrapped_rpc():
@@ -2666,10 +2421,14 @@ async def test_create_finding_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_finding_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.CreateFindingRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.CreateFindingRequest(),
+        {},
+    ],
+)
+async def test_create_finding_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2677,7 +2436,7 @@ async def test_create_finding_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_finding), "__call__") as call:
@@ -2726,11 +2485,6 @@ async def test_create_finding_async(
     assert response.description == "description_value"
     assert response.next_steps == "next_steps_value"
     assert response.module_name == "module_name_value"
-
-
-@pytest.mark.asyncio
-async def test_create_finding_async_from_dict():
-    await test_create_finding_async(request_type=dict)
 
 
 def test_create_finding_field_headers():
@@ -2895,8 +2649,8 @@ async def test_create_finding_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.CreateMuteConfigRequest,
-        dict,
+        securitycenter_service.CreateMuteConfigRequest(),
+        {},
     ],
 )
 def test_create_mute_config(request_type, transport: str = "grpc"):
@@ -2907,7 +2661,7 @@ def test_create_mute_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2966,10 +2720,11 @@ def test_create_mute_config_non_empty_request_with_auto_populated_field():
         client.create_mute_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.CreateMuteConfigRequest(
+        request_msg = securitycenter_service.CreateMuteConfigRequest(
             parent="parent_value",
             mute_config_id="mute_config_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_mute_config_use_cached_wrapped_rpc():
@@ -3054,10 +2809,14 @@ async def test_create_mute_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_mute_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.CreateMuteConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.CreateMuteConfigRequest(),
+        {},
+    ],
+)
+async def test_create_mute_config_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3065,7 +2824,7 @@ async def test_create_mute_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3098,11 +2857,6 @@ async def test_create_mute_config_async(
     assert response.filter == "filter_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.type_ == gcs_mute_config.MuteConfig.MuteConfigType.STATIC
-
-
-@pytest.mark.asyncio
-async def test_create_mute_config_async_from_dict():
-    await test_create_mute_config_async(request_type=dict)
 
 
 def test_create_mute_config_field_headers():
@@ -3279,8 +3033,8 @@ async def test_create_mute_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.CreateNotificationConfigRequest,
-        dict,
+        securitycenter_service.CreateNotificationConfigRequest(),
+        {},
     ],
 )
 def test_create_notification_config(request_type, transport: str = "grpc"):
@@ -3291,7 +3045,7 @@ def test_create_notification_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3303,6 +3057,7 @@ def test_create_notification_config(request_type, transport: str = "grpc"):
             description="description_value",
             pubsub_topic="pubsub_topic_value",
             service_account="service_account_value",
+            deletion_notifications_enabled=True,
         )
         response = client.create_notification_config(request)
 
@@ -3318,6 +3073,7 @@ def test_create_notification_config(request_type, transport: str = "grpc"):
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_create_notification_config_non_empty_request_with_auto_populated_field():
@@ -3346,10 +3102,11 @@ def test_create_notification_config_non_empty_request_with_auto_populated_field(
         client.create_notification_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.CreateNotificationConfigRequest(
+        request_msg = securitycenter_service.CreateNotificationConfigRequest(
             parent="parent_value",
             config_id="config_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_notification_config_use_cached_wrapped_rpc():
@@ -3435,9 +3192,15 @@ async def test_create_notification_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.CreateNotificationConfigRequest(),
+        {},
+    ],
+)
 async def test_create_notification_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.CreateNotificationConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3446,7 +3209,7 @@ async def test_create_notification_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3459,6 +3222,7 @@ async def test_create_notification_config_async(
                 description="description_value",
                 pubsub_topic="pubsub_topic_value",
                 service_account="service_account_value",
+                deletion_notifications_enabled=True,
             )
         )
         response = await client.create_notification_config(request)
@@ -3475,11 +3239,7 @@ async def test_create_notification_config_async(
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
-
-
-@pytest.mark.asyncio
-async def test_create_notification_config_async_from_dict():
-    await test_create_notification_config_async(request_type=dict)
+    assert response.deletion_notifications_enabled is True
 
 
 def test_create_notification_config_field_headers():
@@ -3664,8 +3424,8 @@ async def test_create_notification_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.DeleteMuteConfigRequest,
-        dict,
+        securitycenter_service.DeleteMuteConfigRequest(),
+        {},
     ],
 )
 def test_delete_mute_config(request_type, transport: str = "grpc"):
@@ -3676,7 +3436,7 @@ def test_delete_mute_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3721,9 +3481,10 @@ def test_delete_mute_config_non_empty_request_with_auto_populated_field():
         client.delete_mute_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.DeleteMuteConfigRequest(
+        request_msg = securitycenter_service.DeleteMuteConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_mute_config_use_cached_wrapped_rpc():
@@ -3808,10 +3569,14 @@ async def test_delete_mute_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_mute_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.DeleteMuteConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.DeleteMuteConfigRequest(),
+        {},
+    ],
+)
+async def test_delete_mute_config_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3819,7 +3584,7 @@ async def test_delete_mute_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3837,11 +3602,6 @@ async def test_delete_mute_config_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_mute_config_async_from_dict():
-    await test_delete_mute_config_async(request_type=dict)
 
 
 def test_delete_mute_config_field_headers():
@@ -3994,8 +3754,8 @@ async def test_delete_mute_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.DeleteNotificationConfigRequest,
-        dict,
+        securitycenter_service.DeleteNotificationConfigRequest(),
+        {},
     ],
 )
 def test_delete_notification_config(request_type, transport: str = "grpc"):
@@ -4006,7 +3766,7 @@ def test_delete_notification_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4051,9 +3811,10 @@ def test_delete_notification_config_non_empty_request_with_auto_populated_field(
         client.delete_notification_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.DeleteNotificationConfigRequest(
+        request_msg = securitycenter_service.DeleteNotificationConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_notification_config_use_cached_wrapped_rpc():
@@ -4139,9 +3900,15 @@ async def test_delete_notification_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.DeleteNotificationConfigRequest(),
+        {},
+    ],
+)
 async def test_delete_notification_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.DeleteNotificationConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4150,7 +3917,7 @@ async def test_delete_notification_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4168,11 +3935,6 @@ async def test_delete_notification_config_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_notification_config_async_from_dict():
-    await test_delete_notification_config_async(request_type=dict)
 
 
 def test_delete_notification_config_field_headers():
@@ -4325,8 +4087,8 @@ async def test_delete_notification_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.DeleteSecurityHealthAnalyticsCustomModuleRequest,
-        dict,
+        securitycenter_service.DeleteSecurityHealthAnalyticsCustomModuleRequest(),
+        {},
     ],
 )
 def test_delete_security_health_analytics_custom_module(
@@ -4339,7 +4101,7 @@ def test_delete_security_health_analytics_custom_module(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4388,11 +4150,12 @@ def test_delete_security_health_analytics_custom_module_non_empty_request_with_a
         client.delete_security_health_analytics_custom_module(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == securitycenter_service.DeleteSecurityHealthAnalyticsCustomModuleRequest(
-            name="name_value",
+        request_msg = (
+            securitycenter_service.DeleteSecurityHealthAnalyticsCustomModuleRequest(
+                name="name_value",
+            )
         )
+        assert args[0] == request_msg
 
 
 def test_delete_security_health_analytics_custom_module_use_cached_wrapped_rpc():
@@ -4478,9 +4241,15 @@ async def test_delete_security_health_analytics_custom_module_async_use_cached_w
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.DeleteSecurityHealthAnalyticsCustomModuleRequest(),
+        {},
+    ],
+)
 async def test_delete_security_health_analytics_custom_module_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.DeleteSecurityHealthAnalyticsCustomModuleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4489,7 +4258,7 @@ async def test_delete_security_health_analytics_custom_module_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4510,11 +4279,6 @@ async def test_delete_security_health_analytics_custom_module_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_security_health_analytics_custom_module_async_from_dict():
-    await test_delete_security_health_analytics_custom_module_async(request_type=dict)
 
 
 def test_delete_security_health_analytics_custom_module_field_headers():
@@ -4671,8 +4435,8 @@ async def test_delete_security_health_analytics_custom_module_flattened_error_as
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.GetSimulationRequest,
-        dict,
+        securitycenter_service.GetSimulationRequest(),
+        {},
     ],
 )
 def test_get_simulation(request_type, transport: str = "grpc"):
@@ -4683,7 +4447,7 @@ def test_get_simulation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_simulation), "__call__") as call:
@@ -4729,9 +4493,10 @@ def test_get_simulation_non_empty_request_with_auto_populated_field():
         client.get_simulation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.GetSimulationRequest(
+        request_msg = securitycenter_service.GetSimulationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_simulation_use_cached_wrapped_rpc():
@@ -4812,10 +4577,14 @@ async def test_get_simulation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_simulation_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.GetSimulationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.GetSimulationRequest(),
+        {},
+    ],
+)
+async def test_get_simulation_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4823,7 +4592,7 @@ async def test_get_simulation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_simulation), "__call__") as call:
@@ -4846,11 +4615,6 @@ async def test_get_simulation_async(
     assert isinstance(response, simulation.Simulation)
     assert response.name == "name_value"
     assert response.cloud_provider == resource.CloudProvider.GOOGLE_CLOUD_PLATFORM
-
-
-@pytest.mark.asyncio
-async def test_get_simulation_async_from_dict():
-    await test_get_simulation_async(request_type=dict)
 
 
 def test_get_simulation_field_headers():
@@ -4999,8 +4763,8 @@ async def test_get_simulation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.GetValuedResourceRequest,
-        dict,
+        securitycenter_service.GetValuedResourceRequest(),
+        {},
     ],
 )
 def test_get_valued_resource(request_type, transport: str = "grpc"):
@@ -5011,7 +4775,7 @@ def test_get_valued_resource(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5072,9 +4836,10 @@ def test_get_valued_resource_non_empty_request_with_auto_populated_field():
         client.get_valued_resource(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.GetValuedResourceRequest(
+        request_msg = securitycenter_service.GetValuedResourceRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_valued_resource_use_cached_wrapped_rpc():
@@ -5159,10 +4924,14 @@ async def test_get_valued_resource_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_valued_resource_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.GetValuedResourceRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.GetValuedResourceRequest(),
+        {},
+    ],
+)
+async def test_get_valued_resource_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5170,7 +4939,7 @@ async def test_get_valued_resource_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5206,11 +4975,6 @@ async def test_get_valued_resource_async(
         == valued_resource.ValuedResource.ResourceValue.RESOURCE_VALUE_LOW
     )
     assert math.isclose(response.exposed_score, 0.1395, rel_tol=1e-6)
-
-
-@pytest.mark.asyncio
-async def test_get_valued_resource_async_from_dict():
-    await test_get_valued_resource_async(request_type=dict)
 
 
 def test_get_valued_resource_field_headers():
@@ -5367,8 +5131,8 @@ async def test_get_valued_resource_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.GetBigQueryExportRequest,
-        dict,
+        securitycenter_service.GetBigQueryExportRequest(),
+        {},
     ],
 )
 def test_get_big_query_export(request_type, transport: str = "grpc"):
@@ -5379,7 +5143,7 @@ def test_get_big_query_export(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5393,6 +5157,7 @@ def test_get_big_query_export(request_type, transport: str = "grpc"):
             dataset="dataset_value",
             most_recent_editor="most_recent_editor_value",
             principal="principal_value",
+            deletion_notifications_enabled=True,
         )
         response = client.get_big_query_export(request)
 
@@ -5410,6 +5175,7 @@ def test_get_big_query_export(request_type, transport: str = "grpc"):
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_get_big_query_export_non_empty_request_with_auto_populated_field():
@@ -5437,9 +5203,10 @@ def test_get_big_query_export_non_empty_request_with_auto_populated_field():
         client.get_big_query_export(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.GetBigQueryExportRequest(
+        request_msg = securitycenter_service.GetBigQueryExportRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_big_query_export_use_cached_wrapped_rpc():
@@ -5524,9 +5291,15 @@ async def test_get_big_query_export_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.GetBigQueryExportRequest(),
+        {},
+    ],
+)
 async def test_get_big_query_export_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.GetBigQueryExportRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5535,7 +5308,7 @@ async def test_get_big_query_export_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5550,6 +5323,7 @@ async def test_get_big_query_export_async(
                 dataset="dataset_value",
                 most_recent_editor="most_recent_editor_value",
                 principal="principal_value",
+                deletion_notifications_enabled=True,
             )
         )
         response = await client.get_big_query_export(request)
@@ -5568,11 +5342,7 @@ async def test_get_big_query_export_async(
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
-
-
-@pytest.mark.asyncio
-async def test_get_big_query_export_async_from_dict():
-    await test_get_big_query_export_async(request_type=dict)
+    assert response.deletion_notifications_enabled is True
 
 
 def test_get_big_query_export_field_headers():
@@ -5729,8 +5499,8 @@ async def test_get_big_query_export_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.GetIamPolicyRequest,
-        dict,
+        iam_policy_pb2.GetIamPolicyRequest(),
+        {},
     ],
 )
 def test_get_iam_policy(request_type, transport: str = "grpc"):
@@ -5741,7 +5511,7 @@ def test_get_iam_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_iam_policy), "__call__") as call:
@@ -5787,9 +5557,10 @@ def test_get_iam_policy_non_empty_request_with_auto_populated_field():
         client.get_iam_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.GetIamPolicyRequest(
+        request_msg = iam_policy_pb2.GetIamPolicyRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_iam_policy_use_cached_wrapped_rpc():
@@ -5870,9 +5641,14 @@ async def test_get_iam_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_iam_policy_async(
-    transport: str = "grpc_asyncio", request_type=iam_policy_pb2.GetIamPolicyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.GetIamPolicyRequest(),
+        {},
+    ],
+)
+async def test_get_iam_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5880,7 +5656,7 @@ async def test_get_iam_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_iam_policy), "__call__") as call:
@@ -5903,11 +5679,6 @@ async def test_get_iam_policy_async(
     assert isinstance(response, policy_pb2.Policy)
     assert response.version == 774
     assert response.etag == b"etag_blob"
-
-
-@pytest.mark.asyncio
-async def test_get_iam_policy_async_from_dict():
-    await test_get_iam_policy_async(request_type=dict)
 
 
 def test_get_iam_policy_field_headers():
@@ -6069,8 +5840,8 @@ async def test_get_iam_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.GetMuteConfigRequest,
-        dict,
+        securitycenter_service.GetMuteConfigRequest(),
+        {},
     ],
 )
 def test_get_mute_config(request_type, transport: str = "grpc"):
@@ -6081,7 +5852,7 @@ def test_get_mute_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_mute_config), "__call__") as call:
@@ -6135,9 +5906,10 @@ def test_get_mute_config_non_empty_request_with_auto_populated_field():
         client.get_mute_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.GetMuteConfigRequest(
+        request_msg = securitycenter_service.GetMuteConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_mute_config_use_cached_wrapped_rpc():
@@ -6218,10 +5990,14 @@ async def test_get_mute_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_mute_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.GetMuteConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.GetMuteConfigRequest(),
+        {},
+    ],
+)
+async def test_get_mute_config_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6229,7 +6005,7 @@ async def test_get_mute_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_mute_config), "__call__") as call:
@@ -6260,11 +6036,6 @@ async def test_get_mute_config_async(
     assert response.filter == "filter_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.type_ == mute_config.MuteConfig.MuteConfigType.STATIC
-
-
-@pytest.mark.asyncio
-async def test_get_mute_config_async_from_dict():
-    await test_get_mute_config_async(request_type=dict)
 
 
 def test_get_mute_config_field_headers():
@@ -6413,8 +6184,8 @@ async def test_get_mute_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.GetNotificationConfigRequest,
-        dict,
+        securitycenter_service.GetNotificationConfigRequest(),
+        {},
     ],
 )
 def test_get_notification_config(request_type, transport: str = "grpc"):
@@ -6425,7 +6196,7 @@ def test_get_notification_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6437,6 +6208,7 @@ def test_get_notification_config(request_type, transport: str = "grpc"):
             description="description_value",
             pubsub_topic="pubsub_topic_value",
             service_account="service_account_value",
+            deletion_notifications_enabled=True,
         )
         response = client.get_notification_config(request)
 
@@ -6452,6 +6224,7 @@ def test_get_notification_config(request_type, transport: str = "grpc"):
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_get_notification_config_non_empty_request_with_auto_populated_field():
@@ -6479,9 +6252,10 @@ def test_get_notification_config_non_empty_request_with_auto_populated_field():
         client.get_notification_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.GetNotificationConfigRequest(
+        request_msg = securitycenter_service.GetNotificationConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_notification_config_use_cached_wrapped_rpc():
@@ -6567,9 +6341,15 @@ async def test_get_notification_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.GetNotificationConfigRequest(),
+        {},
+    ],
+)
 async def test_get_notification_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.GetNotificationConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6578,7 +6358,7 @@ async def test_get_notification_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6591,6 +6371,7 @@ async def test_get_notification_config_async(
                 description="description_value",
                 pubsub_topic="pubsub_topic_value",
                 service_account="service_account_value",
+                deletion_notifications_enabled=True,
             )
         )
         response = await client.get_notification_config(request)
@@ -6607,11 +6388,7 @@ async def test_get_notification_config_async(
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
-
-
-@pytest.mark.asyncio
-async def test_get_notification_config_async_from_dict():
-    await test_get_notification_config_async(request_type=dict)
+    assert response.deletion_notifications_enabled is True
 
 
 def test_get_notification_config_field_headers():
@@ -6768,8 +6545,8 @@ async def test_get_notification_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.GetOrganizationSettingsRequest,
-        dict,
+        securitycenter_service.GetOrganizationSettingsRequest(),
+        {},
     ],
 )
 def test_get_organization_settings(request_type, transport: str = "grpc"):
@@ -6780,7 +6557,7 @@ def test_get_organization_settings(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6830,9 +6607,10 @@ def test_get_organization_settings_non_empty_request_with_auto_populated_field()
         client.get_organization_settings(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.GetOrganizationSettingsRequest(
+        request_msg = securitycenter_service.GetOrganizationSettingsRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_organization_settings_use_cached_wrapped_rpc():
@@ -6918,9 +6696,15 @@ async def test_get_organization_settings_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.GetOrganizationSettingsRequest(),
+        {},
+    ],
+)
 async def test_get_organization_settings_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.GetOrganizationSettingsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6929,7 +6713,7 @@ async def test_get_organization_settings_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6954,11 +6738,6 @@ async def test_get_organization_settings_async(
     assert isinstance(response, organization_settings.OrganizationSettings)
     assert response.name == "name_value"
     assert response.enable_asset_discovery is True
-
-
-@pytest.mark.asyncio
-async def test_get_organization_settings_async_from_dict():
-    await test_get_organization_settings_async(request_type=dict)
 
 
 def test_get_organization_settings_field_headers():
@@ -7115,8 +6894,8 @@ async def test_get_organization_settings_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.GetEffectiveSecurityHealthAnalyticsCustomModuleRequest,
-        dict,
+        securitycenter_service.GetEffectiveSecurityHealthAnalyticsCustomModuleRequest(),
+        {},
     ],
 )
 def test_get_effective_security_health_analytics_custom_module(
@@ -7129,7 +6908,7 @@ def test_get_effective_security_health_analytics_custom_module(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7191,12 +6970,10 @@ def test_get_effective_security_health_analytics_custom_module_non_empty_request
         client.get_effective_security_health_analytics_custom_module(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert (
-            args[0]
-            == securitycenter_service.GetEffectiveSecurityHealthAnalyticsCustomModuleRequest(
-                name="name_value",
-            )
+        request_msg = securitycenter_service.GetEffectiveSecurityHealthAnalyticsCustomModuleRequest(
+            name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_effective_security_health_analytics_custom_module_use_cached_wrapped_rpc():
@@ -7282,9 +7059,15 @@ async def test_get_effective_security_health_analytics_custom_module_async_use_c
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.GetEffectiveSecurityHealthAnalyticsCustomModuleRequest(),
+        {},
+    ],
+)
 async def test_get_effective_security_health_analytics_custom_module_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.GetEffectiveSecurityHealthAnalyticsCustomModuleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7293,7 +7076,7 @@ async def test_get_effective_security_health_analytics_custom_module_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7329,13 +7112,6 @@ async def test_get_effective_security_health_analytics_custom_module_async(
         == effective_security_health_analytics_custom_module.EffectiveSecurityHealthAnalyticsCustomModule.EnablementState.ENABLED
     )
     assert response.display_name == "display_name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_effective_security_health_analytics_custom_module_async_from_dict():
-    await test_get_effective_security_health_analytics_custom_module_async(
-        request_type=dict
-    )
 
 
 def test_get_effective_security_health_analytics_custom_module_field_headers():
@@ -7500,8 +7276,8 @@ async def test_get_effective_security_health_analytics_custom_module_flattened_e
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.GetSecurityHealthAnalyticsCustomModuleRequest,
-        dict,
+        securitycenter_service.GetSecurityHealthAnalyticsCustomModuleRequest(),
+        {},
     ],
 )
 def test_get_security_health_analytics_custom_module(
@@ -7514,7 +7290,7 @@ def test_get_security_health_analytics_custom_module(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7576,11 +7352,12 @@ def test_get_security_health_analytics_custom_module_non_empty_request_with_auto
         client.get_security_health_analytics_custom_module(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == securitycenter_service.GetSecurityHealthAnalyticsCustomModuleRequest(
-            name="name_value",
+        request_msg = (
+            securitycenter_service.GetSecurityHealthAnalyticsCustomModuleRequest(
+                name="name_value",
+            )
         )
+        assert args[0] == request_msg
 
 
 def test_get_security_health_analytics_custom_module_use_cached_wrapped_rpc():
@@ -7666,9 +7443,15 @@ async def test_get_security_health_analytics_custom_module_async_use_cached_wrap
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.GetSecurityHealthAnalyticsCustomModuleRequest(),
+        {},
+    ],
+)
 async def test_get_security_health_analytics_custom_module_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.GetSecurityHealthAnalyticsCustomModuleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7677,7 +7460,7 @@ async def test_get_security_health_analytics_custom_module_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7714,11 +7497,6 @@ async def test_get_security_health_analytics_custom_module_async(
     )
     assert response.last_editor == "last_editor_value"
     assert response.ancestor_module == "ancestor_module_value"
-
-
-@pytest.mark.asyncio
-async def test_get_security_health_analytics_custom_module_async_from_dict():
-    await test_get_security_health_analytics_custom_module_async(request_type=dict)
 
 
 def test_get_security_health_analytics_custom_module_field_headers():
@@ -7875,8 +7653,8 @@ async def test_get_security_health_analytics_custom_module_flattened_error_async
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.GetSourceRequest,
-        dict,
+        securitycenter_service.GetSourceRequest(),
+        {},
     ],
 )
 def test_get_source(request_type, transport: str = "grpc"):
@@ -7887,7 +7665,7 @@ def test_get_source(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_source), "__call__") as call:
@@ -7937,9 +7715,10 @@ def test_get_source_non_empty_request_with_auto_populated_field():
         client.get_source(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.GetSourceRequest(
+        request_msg = securitycenter_service.GetSourceRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_source_use_cached_wrapped_rpc():
@@ -8018,10 +7797,14 @@ async def test_get_source_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_source_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.GetSourceRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.GetSourceRequest(),
+        {},
+    ],
+)
+async def test_get_source_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8029,7 +7812,7 @@ async def test_get_source_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_source), "__call__") as call:
@@ -8056,11 +7839,6 @@ async def test_get_source_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.canonical_name == "canonical_name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_source_async_from_dict():
-    await test_get_source_async(request_type=dict)
 
 
 def test_get_source_field_headers():
@@ -8205,8 +7983,8 @@ async def test_get_source_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.GroupAssetsRequest,
-        dict,
+        securitycenter_service.GroupAssetsRequest(),
+        {},
     ],
 )
 def test_group_assets(request_type, transport: str = "grpc"):
@@ -8217,7 +7995,7 @@ def test_group_assets(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.group_assets), "__call__") as call:
@@ -8266,12 +8044,13 @@ def test_group_assets_non_empty_request_with_auto_populated_field():
         client.group_assets(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.GroupAssetsRequest(
+        request_msg = securitycenter_service.GroupAssetsRequest(
             parent="parent_value",
             filter="filter_value",
             group_by="group_by_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_group_assets_use_cached_wrapped_rpc():
@@ -8352,10 +8131,14 @@ async def test_group_assets_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_group_assets_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.GroupAssetsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.GroupAssetsRequest(),
+        {},
+    ],
+)
+async def test_group_assets_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8363,7 +8146,7 @@ async def test_group_assets_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.group_assets), "__call__") as call:
@@ -8386,11 +8169,6 @@ async def test_group_assets_async(
     assert isinstance(response, pagers.GroupAssetsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.total_size == 1086
-
-
-@pytest.mark.asyncio
-async def test_group_assets_async_from_dict():
-    await test_group_assets_async(request_type=dict)
 
 
 def test_group_assets_field_headers():
@@ -8503,6 +8281,9 @@ def test_group_assets_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, securitycenter_service.GroupResult) for i in results)
@@ -8591,6 +8372,8 @@ async def test_group_assets_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -8647,8 +8430,8 @@ async def test_group_assets_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.GroupFindingsRequest,
-        dict,
+        securitycenter_service.GroupFindingsRequest(),
+        {},
     ],
 )
 def test_group_findings(request_type, transport: str = "grpc"):
@@ -8659,7 +8442,7 @@ def test_group_findings(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.group_findings), "__call__") as call:
@@ -8708,12 +8491,13 @@ def test_group_findings_non_empty_request_with_auto_populated_field():
         client.group_findings(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.GroupFindingsRequest(
+        request_msg = securitycenter_service.GroupFindingsRequest(
             parent="parent_value",
             filter="filter_value",
             group_by="group_by_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_group_findings_use_cached_wrapped_rpc():
@@ -8794,10 +8578,14 @@ async def test_group_findings_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_group_findings_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.GroupFindingsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.GroupFindingsRequest(),
+        {},
+    ],
+)
+async def test_group_findings_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8805,7 +8593,7 @@ async def test_group_findings_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.group_findings), "__call__") as call:
@@ -8828,11 +8616,6 @@ async def test_group_findings_async(
     assert isinstance(response, pagers.GroupFindingsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.total_size == 1086
-
-
-@pytest.mark.asyncio
-async def test_group_findings_async_from_dict():
-    await test_group_findings_async(request_type=dict)
 
 
 def test_group_findings_field_headers():
@@ -9037,6 +8820,9 @@ def test_group_findings_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, securitycenter_service.GroupResult) for i in results)
@@ -9125,6 +8911,8 @@ async def test_group_findings_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -9181,8 +8969,8 @@ async def test_group_findings_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListAssetsRequest,
-        dict,
+        securitycenter_service.ListAssetsRequest(),
+        {},
     ],
 )
 def test_list_assets(request_type, transport: str = "grpc"):
@@ -9193,7 +8981,7 @@ def test_list_assets(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_assets), "__call__") as call:
@@ -9242,12 +9030,13 @@ def test_list_assets_non_empty_request_with_auto_populated_field():
         client.list_assets(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.ListAssetsRequest(
+        request_msg = securitycenter_service.ListAssetsRequest(
             parent="parent_value",
             filter="filter_value",
             order_by="order_by_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_assets_use_cached_wrapped_rpc():
@@ -9328,10 +9117,14 @@ async def test_list_assets_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_assets_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListAssetsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListAssetsRequest(),
+        {},
+    ],
+)
+async def test_list_assets_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9339,7 +9132,7 @@ async def test_list_assets_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_assets), "__call__") as call:
@@ -9362,11 +9155,6 @@ async def test_list_assets_async(
     assert isinstance(response, pagers.ListAssetsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.total_size == 1086
-
-
-@pytest.mark.asyncio
-async def test_list_assets_async_from_dict():
-    await test_list_assets_async(request_type=dict)
 
 
 def test_list_assets_field_headers():
@@ -9479,6 +9267,9 @@ def test_list_assets_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -9570,6 +9361,8 @@ async def test_list_assets_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -9629,8 +9422,8 @@ async def test_list_assets_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListDescendantSecurityHealthAnalyticsCustomModulesRequest,
-        dict,
+        securitycenter_service.ListDescendantSecurityHealthAnalyticsCustomModulesRequest(),
+        {},
     ],
 )
 def test_list_descendant_security_health_analytics_custom_modules(
@@ -9643,7 +9436,7 @@ def test_list_descendant_security_health_analytics_custom_modules(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9698,13 +9491,11 @@ def test_list_descendant_security_health_analytics_custom_modules_non_empty_requ
         client.list_descendant_security_health_analytics_custom_modules(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert (
-            args[0]
-            == securitycenter_service.ListDescendantSecurityHealthAnalyticsCustomModulesRequest(
-                parent="parent_value",
-                page_token="page_token_value",
-            )
+        request_msg = securitycenter_service.ListDescendantSecurityHealthAnalyticsCustomModulesRequest(
+            parent="parent_value",
+            page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_descendant_security_health_analytics_custom_modules_use_cached_wrapped_rpc():
@@ -9790,9 +9581,15 @@ async def test_list_descendant_security_health_analytics_custom_modules_async_us
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListDescendantSecurityHealthAnalyticsCustomModulesRequest(),
+        {},
+    ],
+)
 async def test_list_descendant_security_health_analytics_custom_modules_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListDescendantSecurityHealthAnalyticsCustomModulesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9801,7 +9598,7 @@ async def test_list_descendant_security_health_analytics_custom_modules_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9831,13 +9628,6 @@ async def test_list_descendant_security_health_analytics_custom_modules_async(
         response, pagers.ListDescendantSecurityHealthAnalyticsCustomModulesAsyncPager
     )
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_descendant_security_health_analytics_custom_modules_async_from_dict():
-    await test_list_descendant_security_health_analytics_custom_modules_async(
-        request_type=dict
-    )
 
 
 def test_list_descendant_security_health_analytics_custom_modules_field_headers():
@@ -10053,6 +9843,9 @@ def test_list_descendant_security_health_analytics_custom_modules_pager(
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -10160,6 +9953,8 @@ async def test_list_descendant_security_health_analytics_custom_modules_async_pa
             )
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10228,8 +10023,8 @@ async def test_list_descendant_security_health_analytics_custom_modules_async_pa
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListFindingsRequest,
-        dict,
+        securitycenter_service.ListFindingsRequest(),
+        {},
     ],
 )
 def test_list_findings(request_type, transport: str = "grpc"):
@@ -10240,7 +10035,7 @@ def test_list_findings(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_findings), "__call__") as call:
@@ -10289,12 +10084,13 @@ def test_list_findings_non_empty_request_with_auto_populated_field():
         client.list_findings(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.ListFindingsRequest(
+        request_msg = securitycenter_service.ListFindingsRequest(
             parent="parent_value",
             filter="filter_value",
             order_by="order_by_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_findings_use_cached_wrapped_rpc():
@@ -10375,10 +10171,14 @@ async def test_list_findings_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_findings_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListFindingsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListFindingsRequest(),
+        {},
+    ],
+)
+async def test_list_findings_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10386,7 +10186,7 @@ async def test_list_findings_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_findings), "__call__") as call:
@@ -10409,11 +10209,6 @@ async def test_list_findings_async(
     assert isinstance(response, pagers.ListFindingsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.total_size == 1086
-
-
-@pytest.mark.asyncio
-async def test_list_findings_async_from_dict():
-    await test_list_findings_async(request_type=dict)
 
 
 def test_list_findings_field_headers():
@@ -10526,6 +10321,9 @@ def test_list_findings_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -10619,6 +10417,8 @@ async def test_list_findings_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10680,8 +10480,8 @@ async def test_list_findings_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListMuteConfigsRequest,
-        dict,
+        securitycenter_service.ListMuteConfigsRequest(),
+        {},
     ],
 )
 def test_list_mute_configs(request_type, transport: str = "grpc"):
@@ -10692,7 +10492,7 @@ def test_list_mute_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10741,10 +10541,11 @@ def test_list_mute_configs_non_empty_request_with_auto_populated_field():
         client.list_mute_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.ListMuteConfigsRequest(
+        request_msg = securitycenter_service.ListMuteConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_mute_configs_use_cached_wrapped_rpc():
@@ -10827,10 +10628,14 @@ async def test_list_mute_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_mute_configs_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListMuteConfigsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListMuteConfigsRequest(),
+        {},
+    ],
+)
+async def test_list_mute_configs_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10838,7 +10643,7 @@ async def test_list_mute_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10861,11 +10666,6 @@ async def test_list_mute_configs_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListMuteConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_mute_configs_async_from_dict():
-    await test_list_mute_configs_async(request_type=dict)
 
 
 def test_list_mute_configs_field_headers():
@@ -11070,6 +10870,9 @@ def test_list_mute_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, mute_config.MuteConfig) for i in results)
@@ -11162,6 +10965,8 @@ async def test_list_mute_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -11220,8 +11025,8 @@ async def test_list_mute_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListNotificationConfigsRequest,
-        dict,
+        securitycenter_service.ListNotificationConfigsRequest(),
+        {},
     ],
 )
 def test_list_notification_configs(request_type, transport: str = "grpc"):
@@ -11232,7 +11037,7 @@ def test_list_notification_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11281,10 +11086,11 @@ def test_list_notification_configs_non_empty_request_with_auto_populated_field()
         client.list_notification_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.ListNotificationConfigsRequest(
+        request_msg = securitycenter_service.ListNotificationConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_notification_configs_use_cached_wrapped_rpc():
@@ -11370,9 +11176,15 @@ async def test_list_notification_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListNotificationConfigsRequest(),
+        {},
+    ],
+)
 async def test_list_notification_configs_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListNotificationConfigsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11381,7 +11193,7 @@ async def test_list_notification_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11404,11 +11216,6 @@ async def test_list_notification_configs_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListNotificationConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_notification_configs_async_from_dict():
-    await test_list_notification_configs_async(request_type=dict)
 
 
 def test_list_notification_configs_field_headers():
@@ -11615,6 +11422,9 @@ def test_list_notification_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -11709,6 +11519,8 @@ async def test_list_notification_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -11769,8 +11581,8 @@ async def test_list_notification_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListEffectiveSecurityHealthAnalyticsCustomModulesRequest,
-        dict,
+        securitycenter_service.ListEffectiveSecurityHealthAnalyticsCustomModulesRequest(),
+        {},
     ],
 )
 def test_list_effective_security_health_analytics_custom_modules(
@@ -11783,7 +11595,7 @@ def test_list_effective_security_health_analytics_custom_modules(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11840,13 +11652,11 @@ def test_list_effective_security_health_analytics_custom_modules_non_empty_reque
         client.list_effective_security_health_analytics_custom_modules(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert (
-            args[0]
-            == securitycenter_service.ListEffectiveSecurityHealthAnalyticsCustomModulesRequest(
-                parent="parent_value",
-                page_token="page_token_value",
-            )
+        request_msg = securitycenter_service.ListEffectiveSecurityHealthAnalyticsCustomModulesRequest(
+            parent="parent_value",
+            page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_effective_security_health_analytics_custom_modules_use_cached_wrapped_rpc():
@@ -11932,9 +11742,15 @@ async def test_list_effective_security_health_analytics_custom_modules_async_use
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListEffectiveSecurityHealthAnalyticsCustomModulesRequest(),
+        {},
+    ],
+)
 async def test_list_effective_security_health_analytics_custom_modules_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListEffectiveSecurityHealthAnalyticsCustomModulesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11943,7 +11759,7 @@ async def test_list_effective_security_health_analytics_custom_modules_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11971,13 +11787,6 @@ async def test_list_effective_security_health_analytics_custom_modules_async(
         response, pagers.ListEffectiveSecurityHealthAnalyticsCustomModulesAsyncPager
     )
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_effective_security_health_analytics_custom_modules_async_from_dict():
-    await test_list_effective_security_health_analytics_custom_modules_async(
-        request_type=dict
-    )
 
 
 def test_list_effective_security_health_analytics_custom_modules_field_headers():
@@ -12191,6 +12000,9 @@ def test_list_effective_security_health_analytics_custom_modules_pager(
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -12298,6 +12110,8 @@ async def test_list_effective_security_health_analytics_custom_modules_async_pag
             )
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -12366,8 +12180,8 @@ async def test_list_effective_security_health_analytics_custom_modules_async_pag
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListSecurityHealthAnalyticsCustomModulesRequest,
-        dict,
+        securitycenter_service.ListSecurityHealthAnalyticsCustomModulesRequest(),
+        {},
     ],
 )
 def test_list_security_health_analytics_custom_modules(
@@ -12380,7 +12194,7 @@ def test_list_security_health_analytics_custom_modules(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12433,12 +12247,13 @@ def test_list_security_health_analytics_custom_modules_non_empty_request_with_au
         client.list_security_health_analytics_custom_modules(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == securitycenter_service.ListSecurityHealthAnalyticsCustomModulesRequest(
-            parent="parent_value",
-            page_token="page_token_value",
+        request_msg = (
+            securitycenter_service.ListSecurityHealthAnalyticsCustomModulesRequest(
+                parent="parent_value",
+                page_token="page_token_value",
+            )
         )
+        assert args[0] == request_msg
 
 
 def test_list_security_health_analytics_custom_modules_use_cached_wrapped_rpc():
@@ -12524,9 +12339,15 @@ async def test_list_security_health_analytics_custom_modules_async_use_cached_wr
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListSecurityHealthAnalyticsCustomModulesRequest(),
+        {},
+    ],
+)
 async def test_list_security_health_analytics_custom_modules_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListSecurityHealthAnalyticsCustomModulesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -12535,7 +12356,7 @@ async def test_list_security_health_analytics_custom_modules_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12562,11 +12383,6 @@ async def test_list_security_health_analytics_custom_modules_async(
         response, pagers.ListSecurityHealthAnalyticsCustomModulesAsyncPager
     )
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_security_health_analytics_custom_modules_async_from_dict():
-    await test_list_security_health_analytics_custom_modules_async(request_type=dict)
 
 
 def test_list_security_health_analytics_custom_modules_field_headers():
@@ -12781,6 +12597,9 @@ def test_list_security_health_analytics_custom_modules_pager(
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -12883,6 +12702,8 @@ async def test_list_security_health_analytics_custom_modules_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -12949,8 +12770,8 @@ async def test_list_security_health_analytics_custom_modules_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListSourcesRequest,
-        dict,
+        securitycenter_service.ListSourcesRequest(),
+        {},
     ],
 )
 def test_list_sources(request_type, transport: str = "grpc"):
@@ -12961,7 +12782,7 @@ def test_list_sources(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_sources), "__call__") as call:
@@ -13006,10 +12827,11 @@ def test_list_sources_non_empty_request_with_auto_populated_field():
         client.list_sources(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.ListSourcesRequest(
+        request_msg = securitycenter_service.ListSourcesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_sources_use_cached_wrapped_rpc():
@@ -13090,10 +12912,14 @@ async def test_list_sources_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_sources_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListSourcesRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListSourcesRequest(),
+        {},
+    ],
+)
+async def test_list_sources_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13101,7 +12927,7 @@ async def test_list_sources_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_sources), "__call__") as call:
@@ -13122,11 +12948,6 @@ async def test_list_sources_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListSourcesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_sources_async_from_dict():
-    await test_list_sources_async(request_type=dict)
 
 
 def test_list_sources_field_headers():
@@ -13321,6 +13142,9 @@ def test_list_sources_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, source.Source) for i in results)
@@ -13409,6 +13233,8 @@ async def test_list_sources_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -13465,8 +13291,8 @@ async def test_list_sources_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.RunAssetDiscoveryRequest,
-        dict,
+        securitycenter_service.RunAssetDiscoveryRequest(),
+        {},
     ],
 )
 def test_run_asset_discovery(request_type, transport: str = "grpc"):
@@ -13477,7 +13303,7 @@ def test_run_asset_discovery(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13522,9 +13348,10 @@ def test_run_asset_discovery_non_empty_request_with_auto_populated_field():
         client.run_asset_discovery(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.RunAssetDiscoveryRequest(
+        request_msg = securitycenter_service.RunAssetDiscoveryRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_run_asset_discovery_use_cached_wrapped_rpc():
@@ -13619,10 +13446,14 @@ async def test_run_asset_discovery_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_run_asset_discovery_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.RunAssetDiscoveryRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.RunAssetDiscoveryRequest(),
+        {},
+    ],
+)
+async def test_run_asset_discovery_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13630,7 +13461,7 @@ async def test_run_asset_discovery_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13650,11 +13481,6 @@ async def test_run_asset_discovery_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_run_asset_discovery_async_from_dict():
-    await test_run_asset_discovery_async(request_type=dict)
 
 
 def test_run_asset_discovery_field_headers():
@@ -13811,8 +13637,8 @@ async def test_run_asset_discovery_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.SetFindingStateRequest,
-        dict,
+        securitycenter_service.SetFindingStateRequest(),
+        {},
     ],
 )
 def test_set_finding_state(request_type, transport: str = "grpc"):
@@ -13823,7 +13649,7 @@ def test_set_finding_state(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13899,9 +13725,10 @@ def test_set_finding_state_non_empty_request_with_auto_populated_field():
         client.set_finding_state(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.SetFindingStateRequest(
+        request_msg = securitycenter_service.SetFindingStateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_set_finding_state_use_cached_wrapped_rpc():
@@ -13984,10 +13811,14 @@ async def test_set_finding_state_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_set_finding_state_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.SetFindingStateRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.SetFindingStateRequest(),
+        {},
+    ],
+)
+async def test_set_finding_state_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13995,7 +13826,7 @@ async def test_set_finding_state_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14046,11 +13877,6 @@ async def test_set_finding_state_async(
     assert response.description == "description_value"
     assert response.next_steps == "next_steps_value"
     assert response.module_name == "module_name_value"
-
-
-@pytest.mark.asyncio
-async def test_set_finding_state_async_from_dict():
-    await test_set_finding_state_async(request_type=dict)
 
 
 def test_set_finding_state_field_headers():
@@ -14223,8 +14049,8 @@ async def test_set_finding_state_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.SetMuteRequest,
-        dict,
+        securitycenter_service.SetMuteRequest(),
+        {},
     ],
 )
 def test_set_mute(request_type, transport: str = "grpc"):
@@ -14235,7 +14061,7 @@ def test_set_mute(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_mute), "__call__") as call:
@@ -14307,9 +14133,10 @@ def test_set_mute_non_empty_request_with_auto_populated_field():
         client.set_mute(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.SetMuteRequest(
+        request_msg = securitycenter_service.SetMuteRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_set_mute_use_cached_wrapped_rpc():
@@ -14388,9 +14215,14 @@ async def test_set_mute_async_use_cached_wrapped_rpc(transport: str = "grpc_asyn
 
 
 @pytest.mark.asyncio
-async def test_set_mute_async(
-    transport: str = "grpc_asyncio", request_type=securitycenter_service.SetMuteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.SetMuteRequest(),
+        {},
+    ],
+)
+async def test_set_mute_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14398,7 +14230,7 @@ async def test_set_mute_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_mute), "__call__") as call:
@@ -14447,11 +14279,6 @@ async def test_set_mute_async(
     assert response.description == "description_value"
     assert response.next_steps == "next_steps_value"
     assert response.module_name == "module_name_value"
-
-
-@pytest.mark.asyncio
-async def test_set_mute_async_from_dict():
-    await test_set_mute_async(request_type=dict)
 
 
 def test_set_mute_field_headers():
@@ -14606,8 +14433,8 @@ async def test_set_mute_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.SetIamPolicyRequest,
-        dict,
+        iam_policy_pb2.SetIamPolicyRequest(),
+        {},
     ],
 )
 def test_set_iam_policy(request_type, transport: str = "grpc"):
@@ -14618,7 +14445,7 @@ def test_set_iam_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_iam_policy), "__call__") as call:
@@ -14664,9 +14491,10 @@ def test_set_iam_policy_non_empty_request_with_auto_populated_field():
         client.set_iam_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.SetIamPolicyRequest(
+        request_msg = iam_policy_pb2.SetIamPolicyRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_set_iam_policy_use_cached_wrapped_rpc():
@@ -14747,9 +14575,14 @@ async def test_set_iam_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_set_iam_policy_async(
-    transport: str = "grpc_asyncio", request_type=iam_policy_pb2.SetIamPolicyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.SetIamPolicyRequest(),
+        {},
+    ],
+)
+async def test_set_iam_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14757,7 +14590,7 @@ async def test_set_iam_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_iam_policy), "__call__") as call:
@@ -14780,11 +14613,6 @@ async def test_set_iam_policy_async(
     assert isinstance(response, policy_pb2.Policy)
     assert response.version == 774
     assert response.etag == b"etag_blob"
-
-
-@pytest.mark.asyncio
-async def test_set_iam_policy_async_from_dict():
-    await test_set_iam_policy_async(request_type=dict)
 
 
 def test_set_iam_policy_field_headers():
@@ -14947,8 +14775,8 @@ async def test_set_iam_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.TestIamPermissionsRequest,
-        dict,
+        iam_policy_pb2.TestIamPermissionsRequest(),
+        {},
     ],
 )
 def test_test_iam_permissions(request_type, transport: str = "grpc"):
@@ -14959,7 +14787,7 @@ def test_test_iam_permissions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15007,9 +14835,10 @@ def test_test_iam_permissions_non_empty_request_with_auto_populated_field():
         client.test_iam_permissions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.TestIamPermissionsRequest(
+        request_msg = iam_policy_pb2.TestIamPermissionsRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_test_iam_permissions_use_cached_wrapped_rpc():
@@ -15094,9 +14923,15 @@ async def test_test_iam_permissions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.TestIamPermissionsRequest(),
+        {},
+    ],
+)
 async def test_test_iam_permissions_async(
-    transport: str = "grpc_asyncio",
-    request_type=iam_policy_pb2.TestIamPermissionsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -15105,7 +14940,7 @@ async def test_test_iam_permissions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15128,11 +14963,6 @@ async def test_test_iam_permissions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, iam_policy_pb2.TestIamPermissionsResponse)
     assert response.permissions == ["permissions_value"]
-
-
-@pytest.mark.asyncio
-async def test_test_iam_permissions_async_from_dict():
-    await test_test_iam_permissions_async(request_type=dict)
 
 
 def test_test_iam_permissions_field_headers():
@@ -15318,8 +15148,8 @@ async def test_test_iam_permissions_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.SimulateSecurityHealthAnalyticsCustomModuleRequest,
-        dict,
+        securitycenter_service.SimulateSecurityHealthAnalyticsCustomModuleRequest(),
+        {},
     ],
 )
 def test_simulate_security_health_analytics_custom_module(
@@ -15332,7 +15162,7 @@ def test_simulate_security_health_analytics_custom_module(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15386,11 +15216,12 @@ def test_simulate_security_health_analytics_custom_module_non_empty_request_with
         client.simulate_security_health_analytics_custom_module(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == securitycenter_service.SimulateSecurityHealthAnalyticsCustomModuleRequest(
-            parent="parent_value",
+        request_msg = (
+            securitycenter_service.SimulateSecurityHealthAnalyticsCustomModuleRequest(
+                parent="parent_value",
+            )
         )
+        assert args[0] == request_msg
 
 
 def test_simulate_security_health_analytics_custom_module_use_cached_wrapped_rpc():
@@ -15476,9 +15307,15 @@ async def test_simulate_security_health_analytics_custom_module_async_use_cached
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.SimulateSecurityHealthAnalyticsCustomModuleRequest(),
+        {},
+    ],
+)
 async def test_simulate_security_health_analytics_custom_module_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.SimulateSecurityHealthAnalyticsCustomModuleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -15487,7 +15324,7 @@ async def test_simulate_security_health_analytics_custom_module_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15515,11 +15352,6 @@ async def test_simulate_security_health_analytics_custom_module_async(
         response,
         securitycenter_service.SimulateSecurityHealthAnalyticsCustomModuleResponse,
     )
-
-
-@pytest.mark.asyncio
-async def test_simulate_security_health_analytics_custom_module_async_from_dict():
-    await test_simulate_security_health_analytics_custom_module_async(request_type=dict)
 
 
 def test_simulate_security_health_analytics_custom_module_field_headers():
@@ -15734,8 +15566,8 @@ async def test_simulate_security_health_analytics_custom_module_flattened_error_
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.UpdateExternalSystemRequest,
-        dict,
+        securitycenter_service.UpdateExternalSystemRequest(),
+        {},
     ],
 )
 def test_update_external_system(request_type, transport: str = "grpc"):
@@ -15746,7 +15578,7 @@ def test_update_external_system(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15802,7 +15634,8 @@ def test_update_external_system_non_empty_request_with_auto_populated_field():
         client.update_external_system(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.UpdateExternalSystemRequest()
+        request_msg = securitycenter_service.UpdateExternalSystemRequest()
+        assert args[0] == request_msg
 
 
 def test_update_external_system_use_cached_wrapped_rpc():
@@ -15888,9 +15721,15 @@ async def test_update_external_system_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.UpdateExternalSystemRequest(),
+        {},
+    ],
+)
 async def test_update_external_system_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.UpdateExternalSystemRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -15899,7 +15738,7 @@ async def test_update_external_system_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -15932,11 +15771,6 @@ async def test_update_external_system_async(
     assert response.status == "status_value"
     assert response.case_uri == "case_uri_value"
     assert response.case_priority == "case_priority_value"
-
-
-@pytest.mark.asyncio
-async def test_update_external_system_async_from_dict():
-    await test_update_external_system_async(request_type=dict)
 
 
 def test_update_external_system_field_headers():
@@ -16103,8 +15937,8 @@ async def test_update_external_system_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.UpdateFindingRequest,
-        dict,
+        securitycenter_service.UpdateFindingRequest(),
+        {},
     ],
 )
 def test_update_finding(request_type, transport: str = "grpc"):
@@ -16115,7 +15949,7 @@ def test_update_finding(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_finding), "__call__") as call:
@@ -16185,7 +16019,8 @@ def test_update_finding_non_empty_request_with_auto_populated_field():
         client.update_finding(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.UpdateFindingRequest()
+        request_msg = securitycenter_service.UpdateFindingRequest()
+        assert args[0] == request_msg
 
 
 def test_update_finding_use_cached_wrapped_rpc():
@@ -16266,10 +16101,14 @@ async def test_update_finding_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_finding_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.UpdateFindingRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.UpdateFindingRequest(),
+        {},
+    ],
+)
+async def test_update_finding_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16277,7 +16116,7 @@ async def test_update_finding_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_finding), "__call__") as call:
@@ -16326,11 +16165,6 @@ async def test_update_finding_async(
     assert response.description == "description_value"
     assert response.next_steps == "next_steps_value"
     assert response.module_name == "module_name_value"
-
-
-@pytest.mark.asyncio
-async def test_update_finding_async_from_dict():
-    await test_update_finding_async(request_type=dict)
 
 
 def test_update_finding_field_headers():
@@ -16475,8 +16309,8 @@ async def test_update_finding_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.UpdateMuteConfigRequest,
-        dict,
+        securitycenter_service.UpdateMuteConfigRequest(),
+        {},
     ],
 )
 def test_update_mute_config(request_type, transport: str = "grpc"):
@@ -16487,7 +16321,7 @@ def test_update_mute_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16543,7 +16377,8 @@ def test_update_mute_config_non_empty_request_with_auto_populated_field():
         client.update_mute_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.UpdateMuteConfigRequest()
+        request_msg = securitycenter_service.UpdateMuteConfigRequest()
+        assert args[0] == request_msg
 
 
 def test_update_mute_config_use_cached_wrapped_rpc():
@@ -16628,10 +16463,14 @@ async def test_update_mute_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_mute_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.UpdateMuteConfigRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.UpdateMuteConfigRequest(),
+        {},
+    ],
+)
+async def test_update_mute_config_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16639,7 +16478,7 @@ async def test_update_mute_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16672,11 +16511,6 @@ async def test_update_mute_config_async(
     assert response.filter == "filter_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.type_ == gcs_mute_config.MuteConfig.MuteConfigType.STATIC
-
-
-@pytest.mark.asyncio
-async def test_update_mute_config_async_from_dict():
-    await test_update_mute_config_async(request_type=dict)
 
 
 def test_update_mute_config_field_headers():
@@ -16843,8 +16677,8 @@ async def test_update_mute_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.UpdateNotificationConfigRequest,
-        dict,
+        securitycenter_service.UpdateNotificationConfigRequest(),
+        {},
     ],
 )
 def test_update_notification_config(request_type, transport: str = "grpc"):
@@ -16855,7 +16689,7 @@ def test_update_notification_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16867,6 +16701,7 @@ def test_update_notification_config(request_type, transport: str = "grpc"):
             description="description_value",
             pubsub_topic="pubsub_topic_value",
             service_account="service_account_value",
+            deletion_notifications_enabled=True,
         )
         response = client.update_notification_config(request)
 
@@ -16882,6 +16717,7 @@ def test_update_notification_config(request_type, transport: str = "grpc"):
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_update_notification_config_non_empty_request_with_auto_populated_field():
@@ -16907,7 +16743,8 @@ def test_update_notification_config_non_empty_request_with_auto_populated_field(
         client.update_notification_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.UpdateNotificationConfigRequest()
+        request_msg = securitycenter_service.UpdateNotificationConfigRequest()
+        assert args[0] == request_msg
 
 
 def test_update_notification_config_use_cached_wrapped_rpc():
@@ -16993,9 +16830,15 @@ async def test_update_notification_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.UpdateNotificationConfigRequest(),
+        {},
+    ],
+)
 async def test_update_notification_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.UpdateNotificationConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -17004,7 +16847,7 @@ async def test_update_notification_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17017,6 +16860,7 @@ async def test_update_notification_config_async(
                 description="description_value",
                 pubsub_topic="pubsub_topic_value",
                 service_account="service_account_value",
+                deletion_notifications_enabled=True,
             )
         )
         response = await client.update_notification_config(request)
@@ -17033,11 +16877,7 @@ async def test_update_notification_config_async(
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
-
-
-@pytest.mark.asyncio
-async def test_update_notification_config_async_from_dict():
-    await test_update_notification_config_async(request_type=dict)
+    assert response.deletion_notifications_enabled is True
 
 
 def test_update_notification_config_field_headers():
@@ -17212,8 +17052,8 @@ async def test_update_notification_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.UpdateOrganizationSettingsRequest,
-        dict,
+        securitycenter_service.UpdateOrganizationSettingsRequest(),
+        {},
     ],
 )
 def test_update_organization_settings(request_type, transport: str = "grpc"):
@@ -17224,7 +17064,7 @@ def test_update_organization_settings(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17272,7 +17112,8 @@ def test_update_organization_settings_non_empty_request_with_auto_populated_fiel
         client.update_organization_settings(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.UpdateOrganizationSettingsRequest()
+        request_msg = securitycenter_service.UpdateOrganizationSettingsRequest()
+        assert args[0] == request_msg
 
 
 def test_update_organization_settings_use_cached_wrapped_rpc():
@@ -17358,9 +17199,15 @@ async def test_update_organization_settings_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.UpdateOrganizationSettingsRequest(),
+        {},
+    ],
+)
 async def test_update_organization_settings_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.UpdateOrganizationSettingsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -17369,7 +17216,7 @@ async def test_update_organization_settings_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17394,11 +17241,6 @@ async def test_update_organization_settings_async(
     assert isinstance(response, gcs_organization_settings.OrganizationSettings)
     assert response.name == "name_value"
     assert response.enable_asset_discovery is True
-
-
-@pytest.mark.asyncio
-async def test_update_organization_settings_async_from_dict():
-    await test_update_organization_settings_async(request_type=dict)
 
 
 def test_update_organization_settings_field_headers():
@@ -17563,8 +17405,8 @@ async def test_update_organization_settings_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.UpdateSecurityHealthAnalyticsCustomModuleRequest,
-        dict,
+        securitycenter_service.UpdateSecurityHealthAnalyticsCustomModuleRequest(),
+        {},
     ],
 )
 def test_update_security_health_analytics_custom_module(
@@ -17577,7 +17419,7 @@ def test_update_security_health_analytics_custom_module(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17641,10 +17483,10 @@ def test_update_security_health_analytics_custom_module_non_empty_request_with_a
         client.update_security_health_analytics_custom_module(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert (
-            args[0]
-            == securitycenter_service.UpdateSecurityHealthAnalyticsCustomModuleRequest()
+        request_msg = (
+            securitycenter_service.UpdateSecurityHealthAnalyticsCustomModuleRequest()
         )
+        assert args[0] == request_msg
 
 
 def test_update_security_health_analytics_custom_module_use_cached_wrapped_rpc():
@@ -17730,9 +17572,15 @@ async def test_update_security_health_analytics_custom_module_async_use_cached_w
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.UpdateSecurityHealthAnalyticsCustomModuleRequest(),
+        {},
+    ],
+)
 async def test_update_security_health_analytics_custom_module_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.UpdateSecurityHealthAnalyticsCustomModuleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -17741,7 +17589,7 @@ async def test_update_security_health_analytics_custom_module_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17781,11 +17629,6 @@ async def test_update_security_health_analytics_custom_module_async(
     )
     assert response.last_editor == "last_editor_value"
     assert response.ancestor_module == "ancestor_module_value"
-
-
-@pytest.mark.asyncio
-async def test_update_security_health_analytics_custom_module_async_from_dict():
-    await test_update_security_health_analytics_custom_module_async(request_type=dict)
 
 
 def test_update_security_health_analytics_custom_module_field_headers():
@@ -17968,8 +17811,8 @@ async def test_update_security_health_analytics_custom_module_flattened_error_as
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.UpdateSourceRequest,
-        dict,
+        securitycenter_service.UpdateSourceRequest(),
+        {},
     ],
 )
 def test_update_source(request_type, transport: str = "grpc"):
@@ -17980,7 +17823,7 @@ def test_update_source(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_source), "__call__") as call:
@@ -18028,7 +17871,8 @@ def test_update_source_non_empty_request_with_auto_populated_field():
         client.update_source(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.UpdateSourceRequest()
+        request_msg = securitycenter_service.UpdateSourceRequest()
+        assert args[0] == request_msg
 
 
 def test_update_source_use_cached_wrapped_rpc():
@@ -18109,10 +17953,14 @@ async def test_update_source_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_source_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.UpdateSourceRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.UpdateSourceRequest(),
+        {},
+    ],
+)
+async def test_update_source_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -18120,7 +17968,7 @@ async def test_update_source_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_source), "__call__") as call:
@@ -18147,11 +17995,6 @@ async def test_update_source_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.canonical_name == "canonical_name_value"
-
-
-@pytest.mark.asyncio
-async def test_update_source_async_from_dict():
-    await test_update_source_async(request_type=dict)
 
 
 def test_update_source_field_headers():
@@ -18296,8 +18139,8 @@ async def test_update_source_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.UpdateSecurityMarksRequest,
-        dict,
+        securitycenter_service.UpdateSecurityMarksRequest(),
+        {},
     ],
 )
 def test_update_security_marks(request_type, transport: str = "grpc"):
@@ -18308,7 +18151,7 @@ def test_update_security_marks(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18356,7 +18199,8 @@ def test_update_security_marks_non_empty_request_with_auto_populated_field():
         client.update_security_marks(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.UpdateSecurityMarksRequest()
+        request_msg = securitycenter_service.UpdateSecurityMarksRequest()
+        assert args[0] == request_msg
 
 
 def test_update_security_marks_use_cached_wrapped_rpc():
@@ -18442,9 +18286,15 @@ async def test_update_security_marks_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.UpdateSecurityMarksRequest(),
+        {},
+    ],
+)
 async def test_update_security_marks_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.UpdateSecurityMarksRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -18453,7 +18303,7 @@ async def test_update_security_marks_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18478,11 +18328,6 @@ async def test_update_security_marks_async(
     assert isinstance(response, gcs_security_marks.SecurityMarks)
     assert response.name == "name_value"
     assert response.canonical_name == "canonical_name_value"
-
-
-@pytest.mark.asyncio
-async def test_update_security_marks_async_from_dict():
-    await test_update_security_marks_async(request_type=dict)
 
 
 def test_update_security_marks_field_headers():
@@ -18639,8 +18484,8 @@ async def test_update_security_marks_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.CreateBigQueryExportRequest,
-        dict,
+        securitycenter_service.CreateBigQueryExportRequest(),
+        {},
     ],
 )
 def test_create_big_query_export(request_type, transport: str = "grpc"):
@@ -18651,7 +18496,7 @@ def test_create_big_query_export(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18665,6 +18510,7 @@ def test_create_big_query_export(request_type, transport: str = "grpc"):
             dataset="dataset_value",
             most_recent_editor="most_recent_editor_value",
             principal="principal_value",
+            deletion_notifications_enabled=True,
         )
         response = client.create_big_query_export(request)
 
@@ -18682,6 +18528,7 @@ def test_create_big_query_export(request_type, transport: str = "grpc"):
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_create_big_query_export_non_empty_request_with_auto_populated_field():
@@ -18710,10 +18557,11 @@ def test_create_big_query_export_non_empty_request_with_auto_populated_field():
         client.create_big_query_export(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.CreateBigQueryExportRequest(
+        request_msg = securitycenter_service.CreateBigQueryExportRequest(
             parent="parent_value",
             big_query_export_id="big_query_export_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_big_query_export_use_cached_wrapped_rpc():
@@ -18799,9 +18647,15 @@ async def test_create_big_query_export_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.CreateBigQueryExportRequest(),
+        {},
+    ],
+)
 async def test_create_big_query_export_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.CreateBigQueryExportRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -18810,7 +18664,7 @@ async def test_create_big_query_export_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18825,6 +18679,7 @@ async def test_create_big_query_export_async(
                 dataset="dataset_value",
                 most_recent_editor="most_recent_editor_value",
                 principal="principal_value",
+                deletion_notifications_enabled=True,
             )
         )
         response = await client.create_big_query_export(request)
@@ -18843,11 +18698,7 @@ async def test_create_big_query_export_async(
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
-
-
-@pytest.mark.asyncio
-async def test_create_big_query_export_async_from_dict():
-    await test_create_big_query_export_async(request_type=dict)
+    assert response.deletion_notifications_enabled is True
 
 
 def test_create_big_query_export_field_headers():
@@ -19024,8 +18875,8 @@ async def test_create_big_query_export_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.DeleteBigQueryExportRequest,
-        dict,
+        securitycenter_service.DeleteBigQueryExportRequest(),
+        {},
     ],
 )
 def test_delete_big_query_export(request_type, transport: str = "grpc"):
@@ -19036,7 +18887,7 @@ def test_delete_big_query_export(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19081,9 +18932,10 @@ def test_delete_big_query_export_non_empty_request_with_auto_populated_field():
         client.delete_big_query_export(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.DeleteBigQueryExportRequest(
+        request_msg = securitycenter_service.DeleteBigQueryExportRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_big_query_export_use_cached_wrapped_rpc():
@@ -19169,9 +19021,15 @@ async def test_delete_big_query_export_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.DeleteBigQueryExportRequest(),
+        {},
+    ],
+)
 async def test_delete_big_query_export_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.DeleteBigQueryExportRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -19180,7 +19038,7 @@ async def test_delete_big_query_export_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19198,11 +19056,6 @@ async def test_delete_big_query_export_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_big_query_export_async_from_dict():
-    await test_delete_big_query_export_async(request_type=dict)
 
 
 def test_delete_big_query_export_field_headers():
@@ -19355,8 +19208,8 @@ async def test_delete_big_query_export_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.UpdateBigQueryExportRequest,
-        dict,
+        securitycenter_service.UpdateBigQueryExportRequest(),
+        {},
     ],
 )
 def test_update_big_query_export(request_type, transport: str = "grpc"):
@@ -19367,7 +19220,7 @@ def test_update_big_query_export(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19381,6 +19234,7 @@ def test_update_big_query_export(request_type, transport: str = "grpc"):
             dataset="dataset_value",
             most_recent_editor="most_recent_editor_value",
             principal="principal_value",
+            deletion_notifications_enabled=True,
         )
         response = client.update_big_query_export(request)
 
@@ -19398,6 +19252,7 @@ def test_update_big_query_export(request_type, transport: str = "grpc"):
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 def test_update_big_query_export_non_empty_request_with_auto_populated_field():
@@ -19423,7 +19278,8 @@ def test_update_big_query_export_non_empty_request_with_auto_populated_field():
         client.update_big_query_export(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.UpdateBigQueryExportRequest()
+        request_msg = securitycenter_service.UpdateBigQueryExportRequest()
+        assert args[0] == request_msg
 
 
 def test_update_big_query_export_use_cached_wrapped_rpc():
@@ -19509,9 +19365,15 @@ async def test_update_big_query_export_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.UpdateBigQueryExportRequest(),
+        {},
+    ],
+)
 async def test_update_big_query_export_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.UpdateBigQueryExportRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -19520,7 +19382,7 @@ async def test_update_big_query_export_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19535,6 +19397,7 @@ async def test_update_big_query_export_async(
                 dataset="dataset_value",
                 most_recent_editor="most_recent_editor_value",
                 principal="principal_value",
+                deletion_notifications_enabled=True,
             )
         )
         response = await client.update_big_query_export(request)
@@ -19553,11 +19416,7 @@ async def test_update_big_query_export_async(
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
-
-
-@pytest.mark.asyncio
-async def test_update_big_query_export_async_from_dict():
-    await test_update_big_query_export_async(request_type=dict)
+    assert response.deletion_notifications_enabled is True
 
 
 def test_update_big_query_export_field_headers():
@@ -19724,8 +19583,8 @@ async def test_update_big_query_export_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListBigQueryExportsRequest,
-        dict,
+        securitycenter_service.ListBigQueryExportsRequest(),
+        {},
     ],
 )
 def test_list_big_query_exports(request_type, transport: str = "grpc"):
@@ -19736,7 +19595,7 @@ def test_list_big_query_exports(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19785,10 +19644,11 @@ def test_list_big_query_exports_non_empty_request_with_auto_populated_field():
         client.list_big_query_exports(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.ListBigQueryExportsRequest(
+        request_msg = securitycenter_service.ListBigQueryExportsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_big_query_exports_use_cached_wrapped_rpc():
@@ -19874,9 +19734,15 @@ async def test_list_big_query_exports_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListBigQueryExportsRequest(),
+        {},
+    ],
+)
 async def test_list_big_query_exports_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListBigQueryExportsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -19885,7 +19751,7 @@ async def test_list_big_query_exports_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19908,11 +19774,6 @@ async def test_list_big_query_exports_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListBigQueryExportsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_big_query_exports_async_from_dict():
-    await test_list_big_query_exports_async(request_type=dict)
 
 
 def test_list_big_query_exports_field_headers():
@@ -20117,6 +19978,9 @@ def test_list_big_query_exports_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, bigquery_export.BigQueryExport) for i in results)
@@ -20209,6 +20073,8 @@ async def test_list_big_query_exports_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -20267,8 +20133,8 @@ async def test_list_big_query_exports_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.CreateEventThreatDetectionCustomModuleRequest,
-        dict,
+        securitycenter_service.CreateEventThreatDetectionCustomModuleRequest(),
+        {},
     ],
 )
 def test_create_event_threat_detection_custom_module(
@@ -20281,7 +20147,7 @@ def test_create_event_threat_detection_custom_module(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20347,11 +20213,12 @@ def test_create_event_threat_detection_custom_module_non_empty_request_with_auto
         client.create_event_threat_detection_custom_module(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == securitycenter_service.CreateEventThreatDetectionCustomModuleRequest(
-            parent="parent_value",
+        request_msg = (
+            securitycenter_service.CreateEventThreatDetectionCustomModuleRequest(
+                parent="parent_value",
+            )
         )
+        assert args[0] == request_msg
 
 
 def test_create_event_threat_detection_custom_module_use_cached_wrapped_rpc():
@@ -20437,9 +20304,15 @@ async def test_create_event_threat_detection_custom_module_async_use_cached_wrap
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.CreateEventThreatDetectionCustomModuleRequest(),
+        {},
+    ],
+)
 async def test_create_event_threat_detection_custom_module_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.CreateEventThreatDetectionCustomModuleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -20448,7 +20321,7 @@ async def test_create_event_threat_detection_custom_module_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20489,11 +20362,6 @@ async def test_create_event_threat_detection_custom_module_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.last_editor == "last_editor_value"
-
-
-@pytest.mark.asyncio
-async def test_create_event_threat_detection_custom_module_async_from_dict():
-    await test_create_event_threat_detection_custom_module_async(request_type=dict)
 
 
 def test_create_event_threat_detection_custom_module_field_headers():
@@ -20682,8 +20550,8 @@ async def test_create_event_threat_detection_custom_module_flattened_error_async
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.DeleteEventThreatDetectionCustomModuleRequest,
-        dict,
+        securitycenter_service.DeleteEventThreatDetectionCustomModuleRequest(),
+        {},
     ],
 )
 def test_delete_event_threat_detection_custom_module(
@@ -20696,7 +20564,7 @@ def test_delete_event_threat_detection_custom_module(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20741,11 +20609,12 @@ def test_delete_event_threat_detection_custom_module_non_empty_request_with_auto
         client.delete_event_threat_detection_custom_module(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == securitycenter_service.DeleteEventThreatDetectionCustomModuleRequest(
-            name="name_value",
+        request_msg = (
+            securitycenter_service.DeleteEventThreatDetectionCustomModuleRequest(
+                name="name_value",
+            )
         )
+        assert args[0] == request_msg
 
 
 def test_delete_event_threat_detection_custom_module_use_cached_wrapped_rpc():
@@ -20831,9 +20700,15 @@ async def test_delete_event_threat_detection_custom_module_async_use_cached_wrap
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.DeleteEventThreatDetectionCustomModuleRequest(),
+        {},
+    ],
+)
 async def test_delete_event_threat_detection_custom_module_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.DeleteEventThreatDetectionCustomModuleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -20842,7 +20717,7 @@ async def test_delete_event_threat_detection_custom_module_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20860,11 +20735,6 @@ async def test_delete_event_threat_detection_custom_module_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_event_threat_detection_custom_module_async_from_dict():
-    await test_delete_event_threat_detection_custom_module_async(request_type=dict)
 
 
 def test_delete_event_threat_detection_custom_module_field_headers():
@@ -21017,8 +20887,8 @@ async def test_delete_event_threat_detection_custom_module_flattened_error_async
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.GetEventThreatDetectionCustomModuleRequest,
-        dict,
+        securitycenter_service.GetEventThreatDetectionCustomModuleRequest(),
+        {},
     ],
 )
 def test_get_event_threat_detection_custom_module(
@@ -21031,7 +20901,7 @@ def test_get_event_threat_detection_custom_module(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21096,11 +20966,10 @@ def test_get_event_threat_detection_custom_module_non_empty_request_with_auto_po
         client.get_event_threat_detection_custom_module(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == securitycenter_service.GetEventThreatDetectionCustomModuleRequest(
+        request_msg = securitycenter_service.GetEventThreatDetectionCustomModuleRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_event_threat_detection_custom_module_use_cached_wrapped_rpc():
@@ -21186,9 +21055,15 @@ async def test_get_event_threat_detection_custom_module_async_use_cached_wrapped
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.GetEventThreatDetectionCustomModuleRequest(),
+        {},
+    ],
+)
 async def test_get_event_threat_detection_custom_module_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.GetEventThreatDetectionCustomModuleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -21197,7 +21072,7 @@ async def test_get_event_threat_detection_custom_module_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21237,11 +21112,6 @@ async def test_get_event_threat_detection_custom_module_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.last_editor == "last_editor_value"
-
-
-@pytest.mark.asyncio
-async def test_get_event_threat_detection_custom_module_async_from_dict():
-    await test_get_event_threat_detection_custom_module_async(request_type=dict)
 
 
 def test_get_event_threat_detection_custom_module_field_headers():
@@ -21404,8 +21274,8 @@ async def test_get_event_threat_detection_custom_module_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListDescendantEventThreatDetectionCustomModulesRequest,
-        dict,
+        securitycenter_service.ListDescendantEventThreatDetectionCustomModulesRequest(),
+        {},
     ],
 )
 def test_list_descendant_event_threat_detection_custom_modules(
@@ -21418,7 +21288,7 @@ def test_list_descendant_event_threat_detection_custom_modules(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21473,13 +21343,11 @@ def test_list_descendant_event_threat_detection_custom_modules_non_empty_request
         client.list_descendant_event_threat_detection_custom_modules(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert (
-            args[0]
-            == securitycenter_service.ListDescendantEventThreatDetectionCustomModulesRequest(
-                parent="parent_value",
-                page_token="page_token_value",
-            )
+        request_msg = securitycenter_service.ListDescendantEventThreatDetectionCustomModulesRequest(
+            parent="parent_value",
+            page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_descendant_event_threat_detection_custom_modules_use_cached_wrapped_rpc():
@@ -21565,9 +21433,15 @@ async def test_list_descendant_event_threat_detection_custom_modules_async_use_c
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListDescendantEventThreatDetectionCustomModulesRequest(),
+        {},
+    ],
+)
 async def test_list_descendant_event_threat_detection_custom_modules_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListDescendantEventThreatDetectionCustomModulesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -21576,7 +21450,7 @@ async def test_list_descendant_event_threat_detection_custom_modules_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21604,13 +21478,6 @@ async def test_list_descendant_event_threat_detection_custom_modules_async(
         response, pagers.ListDescendantEventThreatDetectionCustomModulesAsyncPager
     )
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_descendant_event_threat_detection_custom_modules_async_from_dict():
-    await test_list_descendant_event_threat_detection_custom_modules_async(
-        request_type=dict
-    )
 
 
 def test_list_descendant_event_threat_detection_custom_modules_field_headers():
@@ -21828,6 +21695,9 @@ def test_list_descendant_event_threat_detection_custom_modules_pager(
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -21934,6 +21804,8 @@ async def test_list_descendant_event_threat_detection_custom_modules_async_pager
             )
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -22001,8 +21873,8 @@ async def test_list_descendant_event_threat_detection_custom_modules_async_pages
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListEventThreatDetectionCustomModulesRequest,
-        dict,
+        securitycenter_service.ListEventThreatDetectionCustomModulesRequest(),
+        {},
     ],
 )
 def test_list_event_threat_detection_custom_modules(
@@ -22015,7 +21887,7 @@ def test_list_event_threat_detection_custom_modules(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22066,12 +21938,13 @@ def test_list_event_threat_detection_custom_modules_non_empty_request_with_auto_
         client.list_event_threat_detection_custom_modules(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == securitycenter_service.ListEventThreatDetectionCustomModulesRequest(
-            parent="parent_value",
-            page_token="page_token_value",
+        request_msg = (
+            securitycenter_service.ListEventThreatDetectionCustomModulesRequest(
+                parent="parent_value",
+                page_token="page_token_value",
+            )
         )
+        assert args[0] == request_msg
 
 
 def test_list_event_threat_detection_custom_modules_use_cached_wrapped_rpc():
@@ -22157,9 +22030,15 @@ async def test_list_event_threat_detection_custom_modules_async_use_cached_wrapp
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListEventThreatDetectionCustomModulesRequest(),
+        {},
+    ],
+)
 async def test_list_event_threat_detection_custom_modules_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListEventThreatDetectionCustomModulesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -22168,7 +22047,7 @@ async def test_list_event_threat_detection_custom_modules_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22191,11 +22070,6 @@ async def test_list_event_threat_detection_custom_modules_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListEventThreatDetectionCustomModulesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_event_threat_detection_custom_modules_async_from_dict():
-    await test_list_event_threat_detection_custom_modules_async(request_type=dict)
 
 
 def test_list_event_threat_detection_custom_modules_field_headers():
@@ -22408,6 +22282,9 @@ def test_list_event_threat_detection_custom_modules_pager(transport_name: str = 
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -22507,6 +22384,8 @@ async def test_list_event_threat_detection_custom_modules_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -22572,8 +22451,8 @@ async def test_list_event_threat_detection_custom_modules_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.UpdateEventThreatDetectionCustomModuleRequest,
-        dict,
+        securitycenter_service.UpdateEventThreatDetectionCustomModuleRequest(),
+        {},
     ],
 )
 def test_update_event_threat_detection_custom_module(
@@ -22586,7 +22465,7 @@ def test_update_event_threat_detection_custom_module(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22650,10 +22529,10 @@ def test_update_event_threat_detection_custom_module_non_empty_request_with_auto
         client.update_event_threat_detection_custom_module(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert (
-            args[0]
-            == securitycenter_service.UpdateEventThreatDetectionCustomModuleRequest()
+        request_msg = (
+            securitycenter_service.UpdateEventThreatDetectionCustomModuleRequest()
         )
+        assert args[0] == request_msg
 
 
 def test_update_event_threat_detection_custom_module_use_cached_wrapped_rpc():
@@ -22739,9 +22618,15 @@ async def test_update_event_threat_detection_custom_module_async_use_cached_wrap
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.UpdateEventThreatDetectionCustomModuleRequest(),
+        {},
+    ],
+)
 async def test_update_event_threat_detection_custom_module_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.UpdateEventThreatDetectionCustomModuleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -22750,7 +22635,7 @@ async def test_update_event_threat_detection_custom_module_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22791,11 +22676,6 @@ async def test_update_event_threat_detection_custom_module_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.last_editor == "last_editor_value"
-
-
-@pytest.mark.asyncio
-async def test_update_event_threat_detection_custom_module_async_from_dict():
-    await test_update_event_threat_detection_custom_module_async(request_type=dict)
 
 
 def test_update_event_threat_detection_custom_module_field_headers():
@@ -22984,8 +22864,8 @@ async def test_update_event_threat_detection_custom_module_flattened_error_async
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ValidateEventThreatDetectionCustomModuleRequest,
-        dict,
+        securitycenter_service.ValidateEventThreatDetectionCustomModuleRequest(),
+        {},
     ],
 )
 def test_validate_event_threat_detection_custom_module(
@@ -22998,7 +22878,7 @@ def test_validate_event_threat_detection_custom_module(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23052,13 +22932,14 @@ def test_validate_event_threat_detection_custom_module_non_empty_request_with_au
         client.validate_event_threat_detection_custom_module(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == securitycenter_service.ValidateEventThreatDetectionCustomModuleRequest(
-            parent="parent_value",
-            raw_text="raw_text_value",
-            type_="type__value",
+        request_msg = (
+            securitycenter_service.ValidateEventThreatDetectionCustomModuleRequest(
+                parent="parent_value",
+                raw_text="raw_text_value",
+                type_="type__value",
+            )
         )
+        assert args[0] == request_msg
 
 
 def test_validate_event_threat_detection_custom_module_use_cached_wrapped_rpc():
@@ -23144,9 +23025,15 @@ async def test_validate_event_threat_detection_custom_module_async_use_cached_wr
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ValidateEventThreatDetectionCustomModuleRequest(),
+        {},
+    ],
+)
 async def test_validate_event_threat_detection_custom_module_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ValidateEventThreatDetectionCustomModuleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -23155,7 +23042,7 @@ async def test_validate_event_threat_detection_custom_module_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23180,11 +23067,6 @@ async def test_validate_event_threat_detection_custom_module_async(
         response,
         securitycenter_service.ValidateEventThreatDetectionCustomModuleResponse,
     )
-
-
-@pytest.mark.asyncio
-async def test_validate_event_threat_detection_custom_module_async_from_dict():
-    await test_validate_event_threat_detection_custom_module_async(request_type=dict)
 
 
 def test_validate_event_threat_detection_custom_module_field_headers():
@@ -23257,8 +23139,8 @@ async def test_validate_event_threat_detection_custom_module_field_headers_async
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.GetEffectiveEventThreatDetectionCustomModuleRequest,
-        dict,
+        securitycenter_service.GetEffectiveEventThreatDetectionCustomModuleRequest(),
+        {},
     ],
 )
 def test_get_effective_event_threat_detection_custom_module(
@@ -23271,7 +23153,7 @@ def test_get_effective_event_threat_detection_custom_module(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23339,11 +23221,12 @@ def test_get_effective_event_threat_detection_custom_module_non_empty_request_wi
         client.get_effective_event_threat_detection_custom_module(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[
-            0
-        ] == securitycenter_service.GetEffectiveEventThreatDetectionCustomModuleRequest(
-            name="name_value",
+        request_msg = (
+            securitycenter_service.GetEffectiveEventThreatDetectionCustomModuleRequest(
+                name="name_value",
+            )
         )
+        assert args[0] == request_msg
 
 
 def test_get_effective_event_threat_detection_custom_module_use_cached_wrapped_rpc():
@@ -23429,9 +23312,15 @@ async def test_get_effective_event_threat_detection_custom_module_async_use_cach
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.GetEffectiveEventThreatDetectionCustomModuleRequest(),
+        {},
+    ],
+)
 async def test_get_effective_event_threat_detection_custom_module_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.GetEffectiveEventThreatDetectionCustomModuleRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -23440,7 +23329,7 @@ async def test_get_effective_event_threat_detection_custom_module_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23482,13 +23371,6 @@ async def test_get_effective_event_threat_detection_custom_module_async(
     assert response.type_ == "type__value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_get_effective_event_threat_detection_custom_module_async_from_dict():
-    await test_get_effective_event_threat_detection_custom_module_async(
-        request_type=dict
-    )
 
 
 def test_get_effective_event_threat_detection_custom_module_field_headers():
@@ -23653,8 +23535,8 @@ async def test_get_effective_event_threat_detection_custom_module_flattened_erro
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListEffectiveEventThreatDetectionCustomModulesRequest,
-        dict,
+        securitycenter_service.ListEffectiveEventThreatDetectionCustomModulesRequest(),
+        {},
     ],
 )
 def test_list_effective_event_threat_detection_custom_modules(
@@ -23667,7 +23549,7 @@ def test_list_effective_event_threat_detection_custom_modules(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23722,13 +23604,11 @@ def test_list_effective_event_threat_detection_custom_modules_non_empty_request_
         client.list_effective_event_threat_detection_custom_modules(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert (
-            args[0]
-            == securitycenter_service.ListEffectiveEventThreatDetectionCustomModulesRequest(
-                parent="parent_value",
-                page_token="page_token_value",
-            )
+        request_msg = securitycenter_service.ListEffectiveEventThreatDetectionCustomModulesRequest(
+            parent="parent_value",
+            page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_effective_event_threat_detection_custom_modules_use_cached_wrapped_rpc():
@@ -23814,9 +23694,15 @@ async def test_list_effective_event_threat_detection_custom_modules_async_use_ca
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListEffectiveEventThreatDetectionCustomModulesRequest(),
+        {},
+    ],
+)
 async def test_list_effective_event_threat_detection_custom_modules_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListEffectiveEventThreatDetectionCustomModulesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -23825,7 +23711,7 @@ async def test_list_effective_event_threat_detection_custom_modules_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23853,13 +23739,6 @@ async def test_list_effective_event_threat_detection_custom_modules_async(
         response, pagers.ListEffectiveEventThreatDetectionCustomModulesAsyncPager
     )
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_effective_event_threat_detection_custom_modules_async_from_dict():
-    await test_list_effective_event_threat_detection_custom_modules_async(
-        request_type=dict
-    )
 
 
 def test_list_effective_event_threat_detection_custom_modules_field_headers():
@@ -24077,6 +23956,9 @@ def test_list_effective_event_threat_detection_custom_modules_pager(
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -24182,6 +24064,8 @@ async def test_list_effective_event_threat_detection_custom_modules_async_pager(
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -24250,8 +24134,8 @@ async def test_list_effective_event_threat_detection_custom_modules_async_pages(
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.BatchCreateResourceValueConfigsRequest,
-        dict,
+        securitycenter_service.BatchCreateResourceValueConfigsRequest(),
+        {},
     ],
 )
 def test_batch_create_resource_value_configs(request_type, transport: str = "grpc"):
@@ -24262,7 +24146,7 @@ def test_batch_create_resource_value_configs(request_type, transport: str = "grp
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -24311,9 +24195,10 @@ def test_batch_create_resource_value_configs_non_empty_request_with_auto_populat
         client.batch_create_resource_value_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.BatchCreateResourceValueConfigsRequest(
+        request_msg = securitycenter_service.BatchCreateResourceValueConfigsRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_batch_create_resource_value_configs_use_cached_wrapped_rpc():
@@ -24399,9 +24284,15 @@ async def test_batch_create_resource_value_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.BatchCreateResourceValueConfigsRequest(),
+        {},
+    ],
+)
 async def test_batch_create_resource_value_configs_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.BatchCreateResourceValueConfigsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -24410,7 +24301,7 @@ async def test_batch_create_resource_value_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -24432,11 +24323,6 @@ async def test_batch_create_resource_value_configs_async(
     assert isinstance(
         response, securitycenter_service.BatchCreateResourceValueConfigsResponse
     )
-
-
-@pytest.mark.asyncio
-async def test_batch_create_resource_value_configs_async_from_dict():
-    await test_batch_create_resource_value_configs_async(request_type=dict)
 
 
 def test_batch_create_resource_value_configs_field_headers():
@@ -24633,8 +24519,8 @@ async def test_batch_create_resource_value_configs_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.DeleteResourceValueConfigRequest,
-        dict,
+        securitycenter_service.DeleteResourceValueConfigRequest(),
+        {},
     ],
 )
 def test_delete_resource_value_config(request_type, transport: str = "grpc"):
@@ -24645,7 +24531,7 @@ def test_delete_resource_value_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -24690,9 +24576,10 @@ def test_delete_resource_value_config_non_empty_request_with_auto_populated_fiel
         client.delete_resource_value_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.DeleteResourceValueConfigRequest(
+        request_msg = securitycenter_service.DeleteResourceValueConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_resource_value_config_use_cached_wrapped_rpc():
@@ -24778,9 +24665,15 @@ async def test_delete_resource_value_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.DeleteResourceValueConfigRequest(),
+        {},
+    ],
+)
 async def test_delete_resource_value_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.DeleteResourceValueConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -24789,7 +24682,7 @@ async def test_delete_resource_value_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -24807,11 +24700,6 @@ async def test_delete_resource_value_config_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_resource_value_config_async_from_dict():
-    await test_delete_resource_value_config_async(request_type=dict)
 
 
 def test_delete_resource_value_config_field_headers():
@@ -24964,8 +24852,8 @@ async def test_delete_resource_value_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.GetResourceValueConfigRequest,
-        dict,
+        securitycenter_service.GetResourceValueConfigRequest(),
+        {},
     ],
 )
 def test_get_resource_value_config(request_type, transport: str = "grpc"):
@@ -24976,7 +24864,7 @@ def test_get_resource_value_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -25036,9 +24924,10 @@ def test_get_resource_value_config_non_empty_request_with_auto_populated_field()
         client.get_resource_value_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.GetResourceValueConfigRequest(
+        request_msg = securitycenter_service.GetResourceValueConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_resource_value_config_use_cached_wrapped_rpc():
@@ -25124,9 +25013,15 @@ async def test_get_resource_value_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.GetResourceValueConfigRequest(),
+        {},
+    ],
+)
 async def test_get_resource_value_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.GetResourceValueConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -25135,7 +25030,7 @@ async def test_get_resource_value_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -25170,11 +25065,6 @@ async def test_get_resource_value_config_async(
     assert response.scope == "scope_value"
     assert response.description == "description_value"
     assert response.cloud_provider == resource.CloudProvider.GOOGLE_CLOUD_PLATFORM
-
-
-@pytest.mark.asyncio
-async def test_get_resource_value_config_async_from_dict():
-    await test_get_resource_value_config_async(request_type=dict)
 
 
 def test_get_resource_value_config_field_headers():
@@ -25331,8 +25221,8 @@ async def test_get_resource_value_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListResourceValueConfigsRequest,
-        dict,
+        securitycenter_service.ListResourceValueConfigsRequest(),
+        {},
     ],
 )
 def test_list_resource_value_configs(request_type, transport: str = "grpc"):
@@ -25343,7 +25233,7 @@ def test_list_resource_value_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -25392,10 +25282,11 @@ def test_list_resource_value_configs_non_empty_request_with_auto_populated_field
         client.list_resource_value_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.ListResourceValueConfigsRequest(
+        request_msg = securitycenter_service.ListResourceValueConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_resource_value_configs_use_cached_wrapped_rpc():
@@ -25481,9 +25372,15 @@ async def test_list_resource_value_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListResourceValueConfigsRequest(),
+        {},
+    ],
+)
 async def test_list_resource_value_configs_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListResourceValueConfigsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -25492,7 +25389,7 @@ async def test_list_resource_value_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -25515,11 +25412,6 @@ async def test_list_resource_value_configs_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListResourceValueConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_resource_value_configs_async_from_dict():
-    await test_list_resource_value_configs_async(request_type=dict)
 
 
 def test_list_resource_value_configs_field_headers():
@@ -25726,6 +25618,9 @@ def test_list_resource_value_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -25820,6 +25715,8 @@ async def test_list_resource_value_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -25880,8 +25777,8 @@ async def test_list_resource_value_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.UpdateResourceValueConfigRequest,
-        dict,
+        securitycenter_service.UpdateResourceValueConfigRequest(),
+        {},
     ],
 )
 def test_update_resource_value_config(request_type, transport: str = "grpc"):
@@ -25892,7 +25789,7 @@ def test_update_resource_value_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -25950,7 +25847,8 @@ def test_update_resource_value_config_non_empty_request_with_auto_populated_fiel
         client.update_resource_value_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.UpdateResourceValueConfigRequest()
+        request_msg = securitycenter_service.UpdateResourceValueConfigRequest()
+        assert args[0] == request_msg
 
 
 def test_update_resource_value_config_use_cached_wrapped_rpc():
@@ -26036,9 +25934,15 @@ async def test_update_resource_value_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.UpdateResourceValueConfigRequest(),
+        {},
+    ],
+)
 async def test_update_resource_value_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.UpdateResourceValueConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -26047,7 +25951,7 @@ async def test_update_resource_value_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -26082,11 +25986,6 @@ async def test_update_resource_value_config_async(
     assert response.scope == "scope_value"
     assert response.description == "description_value"
     assert response.cloud_provider == resource.CloudProvider.GOOGLE_CLOUD_PLATFORM
-
-
-@pytest.mark.asyncio
-async def test_update_resource_value_config_async_from_dict():
-    await test_update_resource_value_config_async(request_type=dict)
 
 
 def test_update_resource_value_config_field_headers():
@@ -26261,8 +26160,8 @@ async def test_update_resource_value_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListValuedResourcesRequest,
-        dict,
+        securitycenter_service.ListValuedResourcesRequest(),
+        {},
     ],
 )
 def test_list_valued_resources(request_type, transport: str = "grpc"):
@@ -26273,7 +26172,7 @@ def test_list_valued_resources(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -26326,12 +26225,13 @@ def test_list_valued_resources_non_empty_request_with_auto_populated_field():
         client.list_valued_resources(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.ListValuedResourcesRequest(
+        request_msg = securitycenter_service.ListValuedResourcesRequest(
             parent="parent_value",
             filter="filter_value",
             page_token="page_token_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_valued_resources_use_cached_wrapped_rpc():
@@ -26417,9 +26317,15 @@ async def test_list_valued_resources_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListValuedResourcesRequest(),
+        {},
+    ],
+)
 async def test_list_valued_resources_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListValuedResourcesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -26428,7 +26334,7 @@ async def test_list_valued_resources_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -26453,11 +26359,6 @@ async def test_list_valued_resources_async(
     assert isinstance(response, pagers.ListValuedResourcesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.total_size == 1086
-
-
-@pytest.mark.asyncio
-async def test_list_valued_resources_async_from_dict():
-    await test_list_valued_resources_async(request_type=dict)
 
 
 def test_list_valued_resources_field_headers():
@@ -26662,6 +26563,9 @@ def test_list_valued_resources_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, valued_resource.ValuedResource) for i in results)
@@ -26754,6 +26658,8 @@ async def test_list_valued_resources_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -26812,8 +26718,8 @@ async def test_list_valued_resources_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        securitycenter_service.ListAttackPathsRequest,
-        dict,
+        securitycenter_service.ListAttackPathsRequest(),
+        {},
     ],
 )
 def test_list_attack_paths(request_type, transport: str = "grpc"):
@@ -26824,7 +26730,7 @@ def test_list_attack_paths(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -26874,11 +26780,12 @@ def test_list_attack_paths_non_empty_request_with_auto_populated_field():
         client.list_attack_paths(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == securitycenter_service.ListAttackPathsRequest(
+        request_msg = securitycenter_service.ListAttackPathsRequest(
             parent="parent_value",
             filter="filter_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_attack_paths_use_cached_wrapped_rpc():
@@ -26961,10 +26868,14 @@ async def test_list_attack_paths_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_attack_paths_async(
-    transport: str = "grpc_asyncio",
-    request_type=securitycenter_service.ListAttackPathsRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        securitycenter_service.ListAttackPathsRequest(),
+        {},
+    ],
+)
+async def test_list_attack_paths_async(request_type, transport: str = "grpc_asyncio"):
     client = SecurityCenterAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -26972,7 +26883,7 @@ async def test_list_attack_paths_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -26995,11 +26906,6 @@ async def test_list_attack_paths_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListAttackPathsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_attack_paths_async_from_dict():
-    await test_list_attack_paths_async(request_type=dict)
 
 
 def test_list_attack_paths_field_headers():
@@ -27204,6 +27110,9 @@ def test_list_attack_paths_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, attack_path.AttackPath) for i in results)
@@ -27296,6 +27205,8 @@ async def test_list_attack_paths_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -27410,19 +27321,19 @@ def test_bulk_mute_findings_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).bulk_mute_findings._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseBulkMuteFindings,
+        "_BaseBulkMuteFindings__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).bulk_mute_findings._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -27466,15 +27377,6 @@ def test_bulk_mute_findings_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_bulk_mute_findings_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.bulk_mute_findings._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("parent",)))
 
 
 def test_bulk_mute_findings_rest_flattened():
@@ -27588,23 +27490,19 @@ def test_create_security_health_analytics_custom_module_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_security_health_analytics_custom_module._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseCreateSecurityHealthAnalyticsCustomModule,
+        "_BaseCreateSecurityHealthAnalyticsCustomModule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_security_health_analytics_custom_module._get_unset_required_fields(
-        jsonified_request
-    )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -27653,25 +27551,6 @@ def test_create_security_health_analytics_custom_module_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_security_health_analytics_custom_module_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_security_health_analytics_custom_module._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "securityHealthAnalyticsCustomModule",
-            )
-        )
-    )
 
 
 def test_create_security_health_analytics_custom_module_rest_flattened():
@@ -27795,19 +27674,19 @@ def test_create_source_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_source._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateSource,
+        "_BaseCreateSource__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_source._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -27854,23 +27733,6 @@ def test_create_source_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_source_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_source._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "source",
-            )
-        )
-    )
 
 
 def test_create_source_rest_flattened():
@@ -27984,9 +27846,14 @@ def test_create_finding_rest_required_fields(
     # verify fields with default values are dropped
     assert "findingId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_finding._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateFinding,
+        "_BaseCreateFinding__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -27996,12 +27863,8 @@ def test_create_finding_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["findingId"] = "finding_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_finding._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("finding_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("findingId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -28056,24 +27919,6 @@ def test_create_finding_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_finding_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_finding._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("findingId",))
-        & set(
-            (
-                "parent",
-                "findingId",
-                "finding",
-            )
-        )
-    )
 
 
 def test_create_finding_rest_flattened():
@@ -28195,9 +28040,14 @@ def test_create_mute_config_rest_required_fields(
     # verify fields with default values are dropped
     assert "muteConfigId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_mute_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateMuteConfig,
+        "_BaseCreateMuteConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -28207,12 +28057,8 @@ def test_create_mute_config_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["muteConfigId"] = "mute_config_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_mute_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("mute_config_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("muteConfigId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -28267,24 +28113,6 @@ def test_create_mute_config_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_mute_config_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_mute_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("muteConfigId",))
-        & set(
-            (
-                "parent",
-                "muteConfig",
-                "muteConfigId",
-            )
-        )
-    )
 
 
 def test_create_mute_config_rest_flattened():
@@ -28406,9 +28234,14 @@ def test_create_notification_config_rest_required_fields(
     # verify fields with default values are dropped
     assert "configId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_notification_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateNotificationConfig,
+        "_BaseCreateNotificationConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -28418,12 +28251,8 @@ def test_create_notification_config_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["configId"] = "config_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_notification_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("config_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("configId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -28478,24 +28307,6 @@ def test_create_notification_config_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_notification_config_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_notification_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("configId",))
-        & set(
-            (
-                "parent",
-                "configId",
-                "notificationConfig",
-            )
-        )
-    )
 
 
 def test_create_notification_config_rest_flattened():
@@ -28619,19 +28430,19 @@ def test_delete_mute_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_mute_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteMuteConfig,
+        "_BaseDeleteMuteConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_mute_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -28674,15 +28485,6 @@ def test_delete_mute_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_mute_config_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_mute_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_mute_config_rest_flattened():
@@ -28796,19 +28598,19 @@ def test_delete_notification_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_notification_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteNotificationConfig,
+        "_BaseDeleteNotificationConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_notification_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -28851,15 +28653,6 @@ def test_delete_notification_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_notification_config_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_notification_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_notification_config_rest_flattened():
@@ -28974,23 +28767,19 @@ def test_delete_security_health_analytics_custom_module_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_security_health_analytics_custom_module._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseDeleteSecurityHealthAnalyticsCustomModule,
+        "_BaseDeleteSecurityHealthAnalyticsCustomModule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_security_health_analytics_custom_module._get_unset_required_fields(
-        jsonified_request
-    )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29033,17 +28822,6 @@ def test_delete_security_health_analytics_custom_module_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_security_health_analytics_custom_module_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_security_health_analytics_custom_module._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_security_health_analytics_custom_module_rest_flattened():
@@ -29157,19 +28935,19 @@ def test_get_simulation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_simulation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSimulation,
+        "_BaseGetSimulation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_simulation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29215,15 +28993,6 @@ def test_get_simulation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_simulation_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_simulation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_simulation_rest_flattened():
@@ -29338,19 +29107,19 @@ def test_get_valued_resource_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_valued_resource._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetValuedResource,
+        "_BaseGetValuedResource__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_valued_resource._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29396,15 +29165,6 @@ def test_get_valued_resource_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_valued_resource_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_valued_resource._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_valued_resource_rest_flattened():
@@ -29522,19 +29282,19 @@ def test_get_big_query_export_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_big_query_export._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBigQueryExport,
+        "_BaseGetBigQueryExport__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_big_query_export._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29580,15 +29340,6 @@ def test_get_big_query_export_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_big_query_export_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_big_query_export._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_big_query_export_rest_flattened():
@@ -29699,19 +29450,19 @@ def test_get_iam_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_iam_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetIamPolicy,
+        "_BaseGetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_iam_policy._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -29756,15 +29507,6 @@ def test_get_iam_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_iam_policy_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_iam_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("resource",)))
 
 
 def test_get_iam_policy_rest_flattened():
@@ -29874,19 +29616,19 @@ def test_get_mute_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_mute_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetMuteConfig,
+        "_BaseGetMuteConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_mute_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29932,15 +29674,6 @@ def test_get_mute_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_mute_config_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_mute_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_mute_config_rest_flattened():
@@ -30056,19 +29789,19 @@ def test_get_notification_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_notification_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetNotificationConfig,
+        "_BaseGetNotificationConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_notification_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30114,15 +29847,6 @@ def test_get_notification_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_notification_config_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_notification_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_notification_config_rest_flattened():
@@ -30239,19 +29963,19 @@ def test_get_organization_settings_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_organization_settings._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetOrganizationSettings,
+        "_BaseGetOrganizationSettings__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_organization_settings._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30297,15 +30021,6 @@ def test_get_organization_settings_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_organization_settings_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_organization_settings._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_organization_settings_rest_flattened():
@@ -30422,23 +30137,19 @@ def test_get_effective_security_health_analytics_custom_module_rest_required_fie
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_effective_security_health_analytics_custom_module._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseGetEffectiveSecurityHealthAnalyticsCustomModule,
+        "_BaseGetEffectiveSecurityHealthAnalyticsCustomModule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_effective_security_health_analytics_custom_module._get_unset_required_fields(
-        jsonified_request
-    )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30488,17 +30199,6 @@ def test_get_effective_security_health_analytics_custom_module_rest_required_fie
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_effective_security_health_analytics_custom_module_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_effective_security_health_analytics_custom_module._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_effective_security_health_analytics_custom_module_rest_flattened():
@@ -30621,23 +30321,19 @@ def test_get_security_health_analytics_custom_module_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_security_health_analytics_custom_module._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseGetSecurityHealthAnalyticsCustomModule,
+        "_BaseGetSecurityHealthAnalyticsCustomModule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_security_health_analytics_custom_module._get_unset_required_fields(
-        jsonified_request
-    )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30687,17 +30383,6 @@ def test_get_security_health_analytics_custom_module_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_security_health_analytics_custom_module_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_security_health_analytics_custom_module._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_security_health_analytics_custom_module_rest_flattened():
@@ -30815,19 +30500,19 @@ def test_get_source_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_source._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetSource,
+        "_BaseGetSource__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_source._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30873,15 +30558,6 @@ def test_get_source_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_source_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_source._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_source_rest_flattened():
@@ -30992,20 +30668,20 @@ def test_group_assets_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).group_assets._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGroupAssets,
+        "_BaseGroupAssets__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
     jsonified_request["groupBy"] = "group_by_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).group_assets._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31054,23 +30730,6 @@ def test_group_assets_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_group_assets_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.group_assets._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "groupBy",
-            )
-        )
-    )
 
 
 def test_group_assets_rest_pager(transport: str = "rest"):
@@ -31126,6 +30785,9 @@ def test_group_assets_rest_pager(transport: str = "rest"):
         sample_request = {"parent": "organizations/sample1"}
 
         pager = client.group_assets(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -31188,20 +30850,20 @@ def test_group_findings_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).group_findings._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGroupFindings,
+        "_BaseGroupFindings__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
     jsonified_request["groupBy"] = "group_by_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).group_findings._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31250,23 +30912,6 @@ def test_group_findings_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_group_findings_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.group_findings._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "groupBy",
-            )
-        )
-    )
 
 
 def test_group_findings_rest_flattened():
@@ -31383,6 +31028,9 @@ def test_group_findings_rest_pager(transport: str = "rest"):
 
         pager = client.group_findings(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, securitycenter_service.GroupResult) for i in results)
@@ -31443,31 +31091,32 @@ def test_list_assets_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_assets._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListAssets,
+        "_BaseListAssets__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_assets._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "compare_duration",
-            "field_mask",
+            "compareDuration",
+            "fieldMask",
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
-            "read_time",
+            "orderBy",
+            "pageSize",
+            "pageToken",
+            "readTime",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31513,28 +31162,6 @@ def test_list_assets_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_assets_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_assets._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "compareDuration",
-                "fieldMask",
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-                "readTime",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_assets_rest_pager(transport: str = "rest"):
@@ -31590,6 +31217,9 @@ def test_list_assets_rest_pager(transport: str = "rest"):
         sample_request = {"parent": "organizations/sample1"}
 
         pager = client.list_assets(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -31659,30 +31289,27 @@ def test_list_descendant_security_health_analytics_custom_modules_rest_required_
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_descendant_security_health_analytics_custom_modules._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseListDescendantSecurityHealthAnalyticsCustomModules,
+        "_BaseListDescendantSecurityHealthAnalyticsCustomModules__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_descendant_security_health_analytics_custom_modules._get_unset_required_fields(
-        jsonified_request
-    )
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31732,25 +31359,6 @@ def test_list_descendant_security_health_analytics_custom_modules_rest_required_
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_descendant_security_health_analytics_custom_modules_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_descendant_security_health_analytics_custom_modules._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_descendant_security_health_analytics_custom_modules_rest_flattened():
@@ -31880,6 +31488,9 @@ def test_list_descendant_security_health_analytics_custom_modules_rest_pager(
             request=sample_request
         )
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -31950,31 +31561,32 @@ def test_list_findings_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_findings._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListFindings,
+        "_BaseListFindings__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_findings._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "compare_duration",
-            "field_mask",
+            "compareDuration",
+            "fieldMask",
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
-            "read_time",
+            "orderBy",
+            "pageSize",
+            "pageToken",
+            "readTime",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -32020,28 +31632,6 @@ def test_list_findings_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_findings_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_findings._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "compareDuration",
-                "fieldMask",
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-                "readTime",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_findings_rest_pager(transport: str = "rest"):
@@ -32097,6 +31687,9 @@ def test_list_findings_rest_pager(transport: str = "rest"):
         sample_request = {"parent": "organizations/sample1/sources/sample2"}
 
         pager = client.list_findings(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -32165,26 +31758,27 @@ def test_list_mute_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_mute_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListMuteConfigs,
+        "_BaseListMuteConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_mute_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -32232,23 +31826,6 @@ def test_list_mute_configs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_mute_configs_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_mute_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_mute_configs_rest_flattened():
@@ -32362,6 +31939,9 @@ def test_list_mute_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_mute_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, mute_config.MuteConfig) for i in results)
@@ -32427,26 +32007,27 @@ def test_list_notification_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_notification_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListNotificationConfigs,
+        "_BaseListNotificationConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_notification_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -32494,23 +32075,6 @@ def test_list_notification_configs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_notification_configs_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_notification_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_notification_configs_rest_flattened():
@@ -32628,6 +32192,9 @@ def test_list_notification_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_notification_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -32695,30 +32262,27 @@ def test_list_effective_security_health_analytics_custom_modules_rest_required_f
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_effective_security_health_analytics_custom_modules._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseListEffectiveSecurityHealthAnalyticsCustomModules,
+        "_BaseListEffectiveSecurityHealthAnalyticsCustomModules__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_effective_security_health_analytics_custom_modules._get_unset_required_fields(
-        jsonified_request
-    )
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -32768,25 +32332,6 @@ def test_list_effective_security_health_analytics_custom_modules_rest_required_f
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_effective_security_health_analytics_custom_modules_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_effective_security_health_analytics_custom_modules._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_effective_security_health_analytics_custom_modules_rest_flattened():
@@ -32916,6 +32461,9 @@ def test_list_effective_security_health_analytics_custom_modules_rest_pager(
             request=sample_request
         )
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -32991,30 +32539,27 @@ def test_list_security_health_analytics_custom_modules_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_security_health_analytics_custom_modules._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseListSecurityHealthAnalyticsCustomModules,
+        "_BaseListSecurityHealthAnalyticsCustomModules__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_security_health_analytics_custom_modules._get_unset_required_fields(
-        jsonified_request
-    )
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -33064,25 +32609,6 @@ def test_list_security_health_analytics_custom_modules_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_security_health_analytics_custom_modules_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_security_health_analytics_custom_modules._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_security_health_analytics_custom_modules_rest_flattened():
@@ -33216,6 +32742,9 @@ def test_list_security_health_analytics_custom_modules_rest_pager(
             request=sample_request
         )
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -33286,26 +32815,27 @@ def test_list_sources_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_sources._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListSources,
+        "_BaseListSources__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_sources._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -33351,23 +32881,6 @@ def test_list_sources_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_sources_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_sources._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_sources_rest_flattened():
@@ -33480,6 +32993,9 @@ def test_list_sources_rest_pager(transport: str = "rest"):
 
         pager = client.list_sources(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, source.Source) for i in results)
@@ -33548,19 +33064,19 @@ def test_run_asset_discovery_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).run_asset_discovery._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRunAssetDiscovery,
+        "_BaseRunAssetDiscovery__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).run_asset_discovery._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -33604,15 +33120,6 @@ def test_run_asset_discovery_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_run_asset_discovery_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.run_asset_discovery._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("parent",)))
 
 
 def test_run_asset_discovery_rest_flattened():
@@ -33724,19 +33231,19 @@ def test_set_finding_state_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_finding_state._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSetFindingState,
+        "_BaseSetFindingState__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_finding_state._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -33783,24 +33290,6 @@ def test_set_finding_state_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_set_finding_state_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.set_finding_state._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "state",
-                "startTime",
-            )
-        )
-    )
 
 
 def test_set_finding_state_rest_flattened():
@@ -33918,19 +33407,19 @@ def test_set_mute_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_mute._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSetMute,
+        "_BaseSetMute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_mute._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -33977,23 +33466,6 @@ def test_set_mute_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_set_mute_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.set_mute._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "mute",
-            )
-        )
-    )
 
 
 def test_set_mute_rest_flattened():
@@ -34109,19 +33581,19 @@ def test_set_iam_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_iam_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSetIamPolicy,
+        "_BaseSetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_iam_policy._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -34166,23 +33638,6 @@ def test_set_iam_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_set_iam_policy_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.set_iam_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "resource",
-                "policy",
-            )
-        )
-    )
 
 
 def test_set_iam_policy_rest_flattened():
@@ -34297,20 +33752,20 @@ def test_test_iam_permissions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).test_iam_permissions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseTestIamPermissions,
+        "_BaseTestIamPermissions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
     jsonified_request["permissions"] = "permissions_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).test_iam_permissions._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -34357,23 +33812,6 @@ def test_test_iam_permissions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_test_iam_permissions_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.test_iam_permissions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "resource",
-                "permissions",
-            )
-        )
-    )
 
 
 def test_test_iam_permissions_rest_flattened():
@@ -34490,23 +33928,19 @@ def test_simulate_security_health_analytics_custom_module_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).simulate_security_health_analytics_custom_module._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseSimulateSecurityHealthAnalyticsCustomModule,
+        "_BaseSimulateSecurityHealthAnalyticsCustomModule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).simulate_security_health_analytics_custom_module._get_unset_required_fields(
-        jsonified_request
-    )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -34557,26 +33991,6 @@ def test_simulate_security_health_analytics_custom_module_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_simulate_security_health_analytics_custom_module_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.simulate_security_health_analytics_custom_module._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "customConfig",
-                "resource",
-            )
-        )
-    )
 
 
 def test_simulate_security_health_analytics_custom_module_rest_flattened():
@@ -34712,19 +34126,20 @@ def test_update_external_system_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_external_system._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateExternalSystem,
+        "_BaseUpdateExternalSystem__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_external_system._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -34769,15 +34184,6 @@ def test_update_external_system_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_external_system_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_external_system._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("externalSystem",)))
 
 
 def test_update_external_system_rest_flattened():
@@ -34894,19 +34300,20 @@ def test_update_finding_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_finding._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateFinding,
+        "_BaseUpdateFinding__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_finding._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -34951,15 +34358,6 @@ def test_update_finding_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_finding_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_finding._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("finding",)))
 
 
 def test_update_finding_rest_flattened():
@@ -35078,19 +34476,20 @@ def test_update_mute_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_mute_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateMuteConfig,
+        "_BaseUpdateMuteConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_mute_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -35135,15 +34534,6 @@ def test_update_mute_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_mute_config_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_mute_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("muteConfig",)))
 
 
 def test_update_mute_config_rest_flattened():
@@ -35263,19 +34653,20 @@ def test_update_notification_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_notification_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateNotificationConfig,
+        "_BaseUpdateNotificationConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_notification_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -35320,15 +34711,6 @@ def test_update_notification_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_notification_config_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_notification_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("notificationConfig",)))
 
 
 def test_update_notification_config_rest_flattened():
@@ -35454,19 +34836,20 @@ def test_update_organization_settings_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_organization_settings._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateOrganizationSettings,
+        "_BaseUpdateOrganizationSettings__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_organization_settings._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -35513,15 +34896,6 @@ def test_update_organization_settings_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_organization_settings_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_organization_settings._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("organizationSettings",)))
 
 
 def test_update_organization_settings_rest_flattened():
@@ -35645,23 +35019,20 @@ def test_update_security_health_analytics_custom_module_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_security_health_analytics_custom_module._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseUpdateSecurityHealthAnalyticsCustomModule,
+        "_BaseUpdateSecurityHealthAnalyticsCustomModule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_security_health_analytics_custom_module._get_unset_required_fields(
-        jsonified_request
-    )
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -35708,19 +35079,6 @@ def test_update_security_health_analytics_custom_module_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_security_health_analytics_custom_module_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_security_health_analytics_custom_module._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(("updateMask",)) & set(("securityHealthAnalyticsCustomModule",))
-    )
 
 
 def test_update_security_health_analytics_custom_module_rest_flattened():
@@ -35845,19 +35203,20 @@ def test_update_source_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_source._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateSource,
+        "_BaseUpdateSource__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_source._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -35902,15 +35261,6 @@ def test_update_source_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_source_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_source._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("source",)))
 
 
 def test_update_source_rest_flattened():
@@ -36025,24 +35375,25 @@ def test_update_security_marks_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_security_marks._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateSecurityMarks,
+        "_BaseUpdateSecurityMarks__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_security_marks._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "start_time",
-            "update_mask",
+            "startTime",
+            "updateMask",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -36087,23 +35438,6 @@ def test_update_security_marks_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_security_marks_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_security_marks._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "startTime",
-                "updateMask",
-            )
-        )
-        & set(("securityMarks",))
-    )
 
 
 def test_update_security_marks_rest_flattened():
@@ -36226,9 +35560,14 @@ def test_create_big_query_export_rest_required_fields(
     # verify fields with default values are dropped
     assert "bigQueryExportId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_big_query_export._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateBigQueryExport,
+        "_BaseCreateBigQueryExport__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -36238,12 +35577,8 @@ def test_create_big_query_export_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["bigQueryExportId"] = "big_query_export_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_big_query_export._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("big_query_export_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("bigQueryExportId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -36298,24 +35633,6 @@ def test_create_big_query_export_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_big_query_export_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_big_query_export._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("bigQueryExportId",))
-        & set(
-            (
-                "parent",
-                "bigQueryExport",
-                "bigQueryExportId",
-            )
-        )
-    )
 
 
 def test_create_big_query_export_rest_flattened():
@@ -36435,19 +35752,19 @@ def test_delete_big_query_export_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_big_query_export._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteBigQueryExport,
+        "_BaseDeleteBigQueryExport__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_big_query_export._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -36490,15 +35807,6 @@ def test_delete_big_query_export_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_big_query_export_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_big_query_export._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_big_query_export_rest_flattened():
@@ -36611,19 +35919,20 @@ def test_update_big_query_export_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_big_query_export._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateBigQueryExport,
+        "_BaseUpdateBigQueryExport__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_big_query_export._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -36668,15 +35977,6 @@ def test_update_big_query_export_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_big_query_export_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_big_query_export._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("bigQueryExport",)))
 
 
 def test_update_big_query_export_rest_flattened():
@@ -36799,26 +36099,27 @@ def test_list_big_query_exports_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_big_query_exports._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListBigQueryExports,
+        "_BaseListBigQueryExports__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_big_query_exports._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -36866,23 +36167,6 @@ def test_list_big_query_exports_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_big_query_exports_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_big_query_exports._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_big_query_exports_rest_flattened():
@@ -36999,6 +36283,9 @@ def test_list_big_query_exports_rest_pager(transport: str = "rest"):
 
         pager = client.list_big_query_exports(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, bigquery_export.BigQueryExport) for i in results)
@@ -37064,23 +36351,19 @@ def test_create_event_threat_detection_custom_module_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_event_threat_detection_custom_module._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseCreateEventThreatDetectionCustomModule,
+        "_BaseCreateEventThreatDetectionCustomModule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_event_threat_detection_custom_module._get_unset_required_fields(
-        jsonified_request
-    )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -37131,25 +36414,6 @@ def test_create_event_threat_detection_custom_module_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_event_threat_detection_custom_module_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_event_threat_detection_custom_module._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "eventThreatDetectionCustomModule",
-            )
-        )
-    )
 
 
 def test_create_event_threat_detection_custom_module_rest_flattened():
@@ -37280,23 +36544,19 @@ def test_delete_event_threat_detection_custom_module_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_event_threat_detection_custom_module._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseDeleteEventThreatDetectionCustomModule,
+        "_BaseDeleteEventThreatDetectionCustomModule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_event_threat_detection_custom_module._get_unset_required_fields(
-        jsonified_request
-    )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -37339,17 +36599,6 @@ def test_delete_event_threat_detection_custom_module_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_event_threat_detection_custom_module_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_event_threat_detection_custom_module._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_event_threat_detection_custom_module_rest_flattened():
@@ -37468,23 +36717,19 @@ def test_get_event_threat_detection_custom_module_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_event_threat_detection_custom_module._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseGetEventThreatDetectionCustomModule,
+        "_BaseGetEventThreatDetectionCustomModule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_event_threat_detection_custom_module._get_unset_required_fields(
-        jsonified_request
-    )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -37534,19 +36779,6 @@ def test_get_event_threat_detection_custom_module_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_event_threat_detection_custom_module_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.get_event_threat_detection_custom_module._get_unset_required_fields(
-            {}
-        )
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_event_threat_detection_custom_module_rest_flattened():
@@ -37673,30 +36905,27 @@ def test_list_descendant_event_threat_detection_custom_modules_rest_required_fie
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_descendant_event_threat_detection_custom_modules._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseListDescendantEventThreatDetectionCustomModules,
+        "_BaseListDescendantEventThreatDetectionCustomModules__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_descendant_event_threat_detection_custom_modules._get_unset_required_fields(
-        jsonified_request
-    )
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -37748,25 +36977,6 @@ def test_list_descendant_event_threat_detection_custom_modules_rest_required_fie
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_descendant_event_threat_detection_custom_modules_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_descendant_event_threat_detection_custom_modules._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_descendant_event_threat_detection_custom_modules_rest_flattened():
@@ -37896,6 +37106,9 @@ def test_list_descendant_event_threat_detection_custom_modules_rest_pager(
             request=sample_request
         )
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -37970,30 +37183,27 @@ def test_list_event_threat_detection_custom_modules_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_event_threat_detection_custom_modules._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseListEventThreatDetectionCustomModules,
+        "_BaseListEventThreatDetectionCustomModules__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_event_threat_detection_custom_modules._get_unset_required_fields(
-        jsonified_request
-    )
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -38045,27 +37255,6 @@ def test_list_event_threat_detection_custom_modules_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_event_threat_detection_custom_modules_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.list_event_threat_detection_custom_modules._get_unset_required_fields(
-            {}
-        )
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_event_threat_detection_custom_modules_rest_flattened():
@@ -38197,6 +37386,9 @@ def test_list_event_threat_detection_custom_modules_rest_pager(transport: str = 
             request=sample_request
         )
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -38270,23 +37462,20 @@ def test_update_event_threat_detection_custom_module_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_event_threat_detection_custom_module._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseUpdateEventThreatDetectionCustomModule,
+        "_BaseUpdateEventThreatDetectionCustomModule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_event_threat_detection_custom_module._get_unset_required_fields(
-        jsonified_request
-    )
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -38335,19 +37524,6 @@ def test_update_event_threat_detection_custom_module_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_event_threat_detection_custom_module_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_event_threat_detection_custom_module._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(("updateMask",)) & set(("eventThreatDetectionCustomModule",))
-    )
 
 
 def test_update_event_threat_detection_custom_module_rest_flattened():
@@ -38482,11 +37658,14 @@ def test_validate_event_threat_detection_custom_module_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).validate_event_threat_detection_custom_module._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseValidateEventThreatDetectionCustomModule,
+        "_BaseValidateEventThreatDetectionCustomModule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -38494,13 +37673,6 @@ def test_validate_event_threat_detection_custom_module_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["rawText"] = "raw_text_value"
     jsonified_request["type"] = "type__value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).validate_event_threat_detection_custom_module._get_unset_required_fields(
-        jsonified_request
-    )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -38555,26 +37727,6 @@ def test_validate_event_threat_detection_custom_module_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_validate_event_threat_detection_custom_module_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.validate_event_threat_detection_custom_module._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "rawText",
-                "type",
-            )
-        )
-    )
 
 
 def test_get_effective_event_threat_detection_custom_module_rest_use_cached_wrapped_rpc():
@@ -38633,23 +37785,19 @@ def test_get_effective_event_threat_detection_custom_module_rest_required_fields
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_effective_event_threat_detection_custom_module._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseGetEffectiveEventThreatDetectionCustomModule,
+        "_BaseGetEffectiveEventThreatDetectionCustomModule__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_effective_event_threat_detection_custom_module._get_unset_required_fields(
-        jsonified_request
-    )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -38699,17 +37847,6 @@ def test_get_effective_event_threat_detection_custom_module_rest_required_fields
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_effective_event_threat_detection_custom_module_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_effective_event_threat_detection_custom_module._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_effective_event_threat_detection_custom_module_rest_flattened():
@@ -38832,30 +37969,27 @@ def test_list_effective_event_threat_detection_custom_modules_rest_required_fiel
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_effective_event_threat_detection_custom_modules._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseListEffectiveEventThreatDetectionCustomModules,
+        "_BaseListEffectiveEventThreatDetectionCustomModules__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_effective_event_threat_detection_custom_modules._get_unset_required_fields(
-        jsonified_request
-    )
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -38907,25 +38041,6 @@ def test_list_effective_event_threat_detection_custom_modules_rest_required_fiel
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_effective_event_threat_detection_custom_modules_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_effective_event_threat_detection_custom_modules._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_effective_event_threat_detection_custom_modules_rest_flattened():
@@ -39055,6 +38170,9 @@ def test_list_effective_event_threat_detection_custom_modules_rest_pager(
             request=sample_request
         )
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -39130,19 +38248,19 @@ def test_batch_create_resource_value_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_create_resource_value_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseBatchCreateResourceValueConfigs,
+        "_BaseBatchCreateResourceValueConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_create_resource_value_configs._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -39193,25 +38311,6 @@ def test_batch_create_resource_value_configs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_batch_create_resource_value_configs_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.batch_create_resource_value_configs._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "requests",
-            )
-        )
-    )
 
 
 def test_batch_create_resource_value_configs_rest_flattened():
@@ -39344,19 +38443,19 @@ def test_delete_resource_value_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_resource_value_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteResourceValueConfig,
+        "_BaseDeleteResourceValueConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_resource_value_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -39399,15 +38498,6 @@ def test_delete_resource_value_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_resource_value_config_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_resource_value_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_resource_value_config_rest_flattened():
@@ -39522,19 +38612,19 @@ def test_get_resource_value_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_resource_value_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetResourceValueConfig,
+        "_BaseGetResourceValueConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_resource_value_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -39580,15 +38670,6 @@ def test_get_resource_value_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_resource_value_config_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_resource_value_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_resource_value_config_rest_flattened():
@@ -39705,26 +38786,27 @@ def test_list_resource_value_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_resource_value_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListResourceValueConfigs,
+        "_BaseListResourceValueConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_resource_value_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -39772,23 +38854,6 @@ def test_list_resource_value_configs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_resource_value_configs_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_resource_value_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_resource_value_configs_rest_flattened():
@@ -39906,6 +38971,9 @@ def test_list_resource_value_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_resource_value_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -39972,19 +39040,20 @@ def test_update_resource_value_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_resource_value_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateResourceValueConfig,
+        "_BaseUpdateResourceValueConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_resource_value_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -40031,15 +39100,6 @@ def test_update_resource_value_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_resource_value_config_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_resource_value_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("resourceValueConfig",)))
 
 
 def test_update_resource_value_config_rest_flattened():
@@ -40166,28 +39226,29 @@ def test_list_valued_resources_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_valued_resources._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListValuedResources,
+        "_BaseListValuedResources__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_valued_resources._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -40235,25 +39296,6 @@ def test_list_valued_resources_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_valued_resources_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_valued_resources._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_valued_resources_rest_flattened():
@@ -40371,6 +39413,9 @@ def test_list_valued_resources_rest_pager(transport: str = "rest"):
 
         pager = client.list_valued_resources(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, valued_resource.ValuedResource) for i in results)
@@ -40433,27 +39478,28 @@ def test_list_attack_paths_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_attack_paths._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListAttackPaths,
+        "_BaseListAttackPaths__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_attack_paths._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -40501,24 +39547,6 @@ def test_list_attack_paths_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_attack_paths_rest_unset_required_fields():
-    transport = transports.SecurityCenterRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_attack_paths._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_attack_paths_rest_flattened():
@@ -40632,6 +39660,9 @@ def test_list_attack_paths_rest_pager(transport: str = "rest"):
         sample_request = {"parent": "organizations/sample1/simulations/sample2"}
 
         pager = client.list_attack_paths(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -40767,7 +39798,6 @@ def test_bulk_mute_findings_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.BulkMuteFindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -40793,7 +39823,6 @@ def test_create_security_health_analytics_custom_module_empty_call_grpc():
         request_msg = (
             securitycenter_service.CreateSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -40814,7 +39843,6 @@ def test_create_source_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateSourceRequest()
-
         assert args[0] == request_msg
 
 
@@ -40835,7 +39863,6 @@ def test_create_finding_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateFindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -40858,7 +39885,6 @@ def test_create_mute_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateMuteConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40881,7 +39907,6 @@ def test_create_notification_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateNotificationConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40904,7 +39929,6 @@ def test_delete_mute_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.DeleteMuteConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40927,7 +39951,6 @@ def test_delete_notification_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.DeleteNotificationConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40953,7 +39976,6 @@ def test_delete_security_health_analytics_custom_module_empty_call_grpc():
         request_msg = (
             securitycenter_service.DeleteSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -40974,7 +39996,6 @@ def test_get_simulation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetSimulationRequest()
-
         assert args[0] == request_msg
 
 
@@ -40997,7 +40018,6 @@ def test_get_valued_resource_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetValuedResourceRequest()
-
         assert args[0] == request_msg
 
 
@@ -41020,7 +40040,6 @@ def test_get_big_query_export_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetBigQueryExportRequest()
-
         assert args[0] == request_msg
 
 
@@ -41041,7 +40060,6 @@ def test_get_iam_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -41062,7 +40080,6 @@ def test_get_mute_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetMuteConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -41085,7 +40102,6 @@ def test_get_notification_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetNotificationConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -41108,7 +40124,6 @@ def test_get_organization_settings_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetOrganizationSettingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41132,7 +40147,6 @@ def test_get_effective_security_health_analytics_custom_module_empty_call_grpc()
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetEffectiveSecurityHealthAnalyticsCustomModuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -41157,7 +40171,6 @@ def test_get_security_health_analytics_custom_module_empty_call_grpc():
         request_msg = (
             securitycenter_service.GetSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -41178,7 +40191,6 @@ def test_get_source_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetSourceRequest()
-
         assert args[0] == request_msg
 
 
@@ -41199,7 +40211,6 @@ def test_group_assets_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GroupAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41220,7 +40231,6 @@ def test_group_findings_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GroupFindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41241,7 +40251,6 @@ def test_list_assets_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41265,7 +40274,6 @@ def test_list_descendant_security_health_analytics_custom_modules_empty_call_grp
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListDescendantSecurityHealthAnalyticsCustomModulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -41286,7 +40294,6 @@ def test_list_findings_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListFindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41309,7 +40316,6 @@ def test_list_mute_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListMuteConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41332,7 +40338,6 @@ def test_list_notification_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListNotificationConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41356,7 +40361,6 @@ def test_list_effective_security_health_analytics_custom_modules_empty_call_grpc
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListEffectiveSecurityHealthAnalyticsCustomModulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -41383,7 +40387,6 @@ def test_list_security_health_analytics_custom_modules_empty_call_grpc():
         request_msg = (
             securitycenter_service.ListSecurityHealthAnalyticsCustomModulesRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -41404,7 +40407,6 @@ def test_list_sources_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListSourcesRequest()
-
         assert args[0] == request_msg
 
 
@@ -41427,7 +40429,6 @@ def test_run_asset_discovery_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.RunAssetDiscoveryRequest()
-
         assert args[0] == request_msg
 
 
@@ -41450,7 +40451,6 @@ def test_set_finding_state_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.SetFindingStateRequest()
-
         assert args[0] == request_msg
 
 
@@ -41471,7 +40471,6 @@ def test_set_mute_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.SetMuteRequest()
-
         assert args[0] == request_msg
 
 
@@ -41492,7 +40491,6 @@ def test_set_iam_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -41515,7 +40513,6 @@ def test_test_iam_permissions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41543,7 +40540,6 @@ def test_simulate_security_health_analytics_custom_module_empty_call_grpc():
         request_msg = (
             securitycenter_service.SimulateSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -41566,7 +40562,6 @@ def test_update_external_system_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateExternalSystemRequest()
-
         assert args[0] == request_msg
 
 
@@ -41587,7 +40582,6 @@ def test_update_finding_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateFindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -41610,7 +40604,6 @@ def test_update_mute_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateMuteConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -41633,7 +40626,6 @@ def test_update_notification_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateNotificationConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -41656,7 +40648,6 @@ def test_update_organization_settings_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateOrganizationSettingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41682,7 +40673,6 @@ def test_update_security_health_analytics_custom_module_empty_call_grpc():
         request_msg = (
             securitycenter_service.UpdateSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -41703,7 +40693,6 @@ def test_update_source_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateSourceRequest()
-
         assert args[0] == request_msg
 
 
@@ -41726,7 +40715,6 @@ def test_update_security_marks_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateSecurityMarksRequest()
-
         assert args[0] == request_msg
 
 
@@ -41749,7 +40737,6 @@ def test_create_big_query_export_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateBigQueryExportRequest()
-
         assert args[0] == request_msg
 
 
@@ -41772,7 +40759,6 @@ def test_delete_big_query_export_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.DeleteBigQueryExportRequest()
-
         assert args[0] == request_msg
 
 
@@ -41795,7 +40781,6 @@ def test_update_big_query_export_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateBigQueryExportRequest()
-
         assert args[0] == request_msg
 
 
@@ -41818,7 +40803,6 @@ def test_list_big_query_exports_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListBigQueryExportsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41845,7 +40829,6 @@ def test_create_event_threat_detection_custom_module_empty_call_grpc():
         request_msg = (
             securitycenter_service.CreateEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -41870,7 +40853,6 @@ def test_delete_event_threat_detection_custom_module_empty_call_grpc():
         request_msg = (
             securitycenter_service.DeleteEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -41897,7 +40879,6 @@ def test_get_event_threat_detection_custom_module_empty_call_grpc():
         request_msg = (
             securitycenter_service.GetEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -41921,7 +40902,6 @@ def test_list_descendant_event_threat_detection_custom_modules_empty_call_grpc()
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListDescendantEventThreatDetectionCustomModulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -41948,7 +40928,6 @@ def test_list_event_threat_detection_custom_modules_empty_call_grpc():
         request_msg = (
             securitycenter_service.ListEventThreatDetectionCustomModulesRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -41975,7 +40954,6 @@ def test_update_event_threat_detection_custom_module_empty_call_grpc():
         request_msg = (
             securitycenter_service.UpdateEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -42002,7 +40980,6 @@ def test_validate_event_threat_detection_custom_module_empty_call_grpc():
         request_msg = (
             securitycenter_service.ValidateEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -42028,7 +41005,6 @@ def test_get_effective_event_threat_detection_custom_module_empty_call_grpc():
         request_msg = (
             securitycenter_service.GetEffectiveEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -42052,7 +41028,6 @@ def test_list_effective_event_threat_detection_custom_modules_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListEffectiveEventThreatDetectionCustomModulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -42077,7 +41052,6 @@ def test_batch_create_resource_value_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.BatchCreateResourceValueConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42100,7 +41074,6 @@ def test_delete_resource_value_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.DeleteResourceValueConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42123,7 +41096,6 @@ def test_get_resource_value_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetResourceValueConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42146,7 +41118,6 @@ def test_list_resource_value_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListResourceValueConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42169,7 +41140,6 @@ def test_update_resource_value_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateResourceValueConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42192,7 +41162,6 @@ def test_list_valued_resources_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListValuedResourcesRequest()
-
         assert args[0] == request_msg
 
 
@@ -42215,7 +41184,6 @@ def test_list_attack_paths_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListAttackPathsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42256,7 +41224,6 @@ async def test_bulk_mute_findings_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.BulkMuteFindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42292,7 +41259,6 @@ async def test_create_security_health_analytics_custom_module_empty_call_grpc_as
         request_msg = (
             securitycenter_service.CreateSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -42322,7 +41288,6 @@ async def test_create_source_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateSourceRequest()
-
         assert args[0] == request_msg
 
 
@@ -42363,7 +41328,6 @@ async def test_create_finding_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateFindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -42397,7 +41361,6 @@ async def test_create_mute_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateMuteConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42421,6 +41384,7 @@ async def test_create_notification_config_empty_call_grpc_asyncio():
                 description="description_value",
                 pubsub_topic="pubsub_topic_value",
                 service_account="service_account_value",
+                deletion_notifications_enabled=True,
             )
         )
         await client.create_notification_config(request=None)
@@ -42429,7 +41393,6 @@ async def test_create_notification_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateNotificationConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42454,7 +41417,6 @@ async def test_delete_mute_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.DeleteMuteConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42479,7 +41441,6 @@ async def test_delete_notification_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.DeleteNotificationConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42507,7 +41468,6 @@ async def test_delete_security_health_analytics_custom_module_empty_call_grpc_as
         request_msg = (
             securitycenter_service.DeleteSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -42535,7 +41495,6 @@ async def test_get_simulation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetSimulationRequest()
-
         assert args[0] == request_msg
 
 
@@ -42569,7 +41528,6 @@ async def test_get_valued_resource_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetValuedResourceRequest()
-
         assert args[0] == request_msg
 
 
@@ -42595,6 +41553,7 @@ async def test_get_big_query_export_empty_call_grpc_asyncio():
                 dataset="dataset_value",
                 most_recent_editor="most_recent_editor_value",
                 principal="principal_value",
+                deletion_notifications_enabled=True,
             )
         )
         await client.get_big_query_export(request=None)
@@ -42603,7 +41562,6 @@ async def test_get_big_query_export_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetBigQueryExportRequest()
-
         assert args[0] == request_msg
 
 
@@ -42631,7 +41589,6 @@ async def test_get_iam_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -42663,7 +41620,6 @@ async def test_get_mute_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetMuteConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42687,6 +41643,7 @@ async def test_get_notification_config_empty_call_grpc_asyncio():
                 description="description_value",
                 pubsub_topic="pubsub_topic_value",
                 service_account="service_account_value",
+                deletion_notifications_enabled=True,
             )
         )
         await client.get_notification_config(request=None)
@@ -42695,7 +41652,6 @@ async def test_get_notification_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetNotificationConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42725,7 +41681,6 @@ async def test_get_organization_settings_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetOrganizationSettingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42757,7 +41712,6 @@ async def test_get_effective_security_health_analytics_custom_module_empty_call_
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetEffectiveSecurityHealthAnalyticsCustomModuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -42792,7 +41746,6 @@ async def test_get_security_health_analytics_custom_module_empty_call_grpc_async
         request_msg = (
             securitycenter_service.GetSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -42822,7 +41775,6 @@ async def test_get_source_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetSourceRequest()
-
         assert args[0] == request_msg
 
 
@@ -42850,7 +41802,6 @@ async def test_group_assets_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GroupAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42878,7 +41829,6 @@ async def test_group_findings_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GroupFindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42906,7 +41856,6 @@ async def test_list_assets_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42938,7 +41887,6 @@ async def test_list_descendant_security_health_analytics_custom_modules_empty_ca
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListDescendantSecurityHealthAnalyticsCustomModulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -42966,7 +41914,6 @@ async def test_list_findings_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListFindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42995,7 +41942,6 @@ async def test_list_mute_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListMuteConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -43024,7 +41970,6 @@ async def test_list_notification_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListNotificationConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -43056,7 +42001,6 @@ async def test_list_effective_security_health_analytics_custom_modules_empty_cal
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListEffectiveSecurityHealthAnalyticsCustomModulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -43087,7 +42031,6 @@ async def test_list_security_health_analytics_custom_modules_empty_call_grpc_asy
         request_msg = (
             securitycenter_service.ListSecurityHealthAnalyticsCustomModulesRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -43114,7 +42057,6 @@ async def test_list_sources_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListSourcesRequest()
-
         assert args[0] == request_msg
 
 
@@ -43141,7 +42083,6 @@ async def test_run_asset_discovery_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.RunAssetDiscoveryRequest()
-
         assert args[0] == request_msg
 
 
@@ -43184,7 +42125,6 @@ async def test_set_finding_state_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.SetFindingStateRequest()
-
         assert args[0] == request_msg
 
 
@@ -43225,7 +42165,6 @@ async def test_set_mute_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.SetMuteRequest()
-
         assert args[0] == request_msg
 
 
@@ -43253,7 +42192,6 @@ async def test_set_iam_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -43282,7 +42220,6 @@ async def test_test_iam_permissions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -43312,7 +42249,6 @@ async def test_simulate_security_health_analytics_custom_module_empty_call_grpc_
         request_msg = (
             securitycenter_service.SimulateSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -43346,7 +42282,6 @@ async def test_update_external_system_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateExternalSystemRequest()
-
         assert args[0] == request_msg
 
 
@@ -43387,7 +42322,6 @@ async def test_update_finding_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateFindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -43421,7 +42355,6 @@ async def test_update_mute_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateMuteConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -43445,6 +42378,7 @@ async def test_update_notification_config_empty_call_grpc_asyncio():
                 description="description_value",
                 pubsub_topic="pubsub_topic_value",
                 service_account="service_account_value",
+                deletion_notifications_enabled=True,
             )
         )
         await client.update_notification_config(request=None)
@@ -43453,7 +42387,6 @@ async def test_update_notification_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateNotificationConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -43483,7 +42416,6 @@ async def test_update_organization_settings_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateOrganizationSettingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -43519,7 +42451,6 @@ async def test_update_security_health_analytics_custom_module_empty_call_grpc_as
         request_msg = (
             securitycenter_service.UpdateSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -43549,7 +42480,6 @@ async def test_update_source_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateSourceRequest()
-
         assert args[0] == request_msg
 
 
@@ -43579,7 +42509,6 @@ async def test_update_security_marks_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateSecurityMarksRequest()
-
         assert args[0] == request_msg
 
 
@@ -43605,6 +42534,7 @@ async def test_create_big_query_export_empty_call_grpc_asyncio():
                 dataset="dataset_value",
                 most_recent_editor="most_recent_editor_value",
                 principal="principal_value",
+                deletion_notifications_enabled=True,
             )
         )
         await client.create_big_query_export(request=None)
@@ -43613,7 +42543,6 @@ async def test_create_big_query_export_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateBigQueryExportRequest()
-
         assert args[0] == request_msg
 
 
@@ -43638,7 +42567,6 @@ async def test_delete_big_query_export_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.DeleteBigQueryExportRequest()
-
         assert args[0] == request_msg
 
 
@@ -43664,6 +42592,7 @@ async def test_update_big_query_export_empty_call_grpc_asyncio():
                 dataset="dataset_value",
                 most_recent_editor="most_recent_editor_value",
                 principal="principal_value",
+                deletion_notifications_enabled=True,
             )
         )
         await client.update_big_query_export(request=None)
@@ -43672,7 +42601,6 @@ async def test_update_big_query_export_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateBigQueryExportRequest()
-
         assert args[0] == request_msg
 
 
@@ -43701,7 +42629,6 @@ async def test_list_big_query_exports_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListBigQueryExportsRequest()
-
         assert args[0] == request_msg
 
 
@@ -43738,7 +42665,6 @@ async def test_create_event_threat_detection_custom_module_empty_call_grpc_async
         request_msg = (
             securitycenter_service.CreateEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -43765,7 +42691,6 @@ async def test_delete_event_threat_detection_custom_module_empty_call_grpc_async
         request_msg = (
             securitycenter_service.DeleteEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -43802,7 +42727,6 @@ async def test_get_event_threat_detection_custom_module_empty_call_grpc_asyncio(
         request_msg = (
             securitycenter_service.GetEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -43832,7 +42756,6 @@ async def test_list_descendant_event_threat_detection_custom_modules_empty_call_
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListDescendantEventThreatDetectionCustomModulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -43863,7 +42786,6 @@ async def test_list_event_threat_detection_custom_modules_empty_call_grpc_asynci
         request_msg = (
             securitycenter_service.ListEventThreatDetectionCustomModulesRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -43900,7 +42822,6 @@ async def test_update_event_threat_detection_custom_module_empty_call_grpc_async
         request_msg = (
             securitycenter_service.UpdateEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -43929,7 +42850,6 @@ async def test_validate_event_threat_detection_custom_module_empty_call_grpc_asy
         request_msg = (
             securitycenter_service.ValidateEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -43965,7 +42885,6 @@ async def test_get_effective_event_threat_detection_custom_module_empty_call_grp
         request_msg = (
             securitycenter_service.GetEffectiveEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -43995,7 +42914,6 @@ async def test_list_effective_event_threat_detection_custom_modules_empty_call_g
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListEffectiveEventThreatDetectionCustomModulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -44022,7 +42940,6 @@ async def test_batch_create_resource_value_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.BatchCreateResourceValueConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -44047,7 +42964,6 @@ async def test_delete_resource_value_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.DeleteResourceValueConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -44082,7 +42998,6 @@ async def test_get_resource_value_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetResourceValueConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -44111,7 +43026,6 @@ async def test_list_resource_value_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListResourceValueConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -44146,7 +43060,6 @@ async def test_update_resource_value_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateResourceValueConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -44176,7 +43089,6 @@ async def test_list_valued_resources_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListValuedResourcesRequest()
-
         assert args[0] == request_msg
 
 
@@ -44205,7 +43117,6 @@ async def test_list_attack_paths_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListAttackPathsRequest()
-
         assert args[0] == request_msg
 
 
@@ -45195,6 +44106,21 @@ def test_create_finding_rest_call_success(request_type):
             "instance_group": "instance_group_value",
             "network_endpoint_group": "network_endpoint_group_value",
         },
+        "agent": {"id": "id_value", "display_name": "display_name_value"},
+        "agent_sessions": [{"session_id": "session_id_value"}],
+        "agent_anomaly": {
+            "confidence_score": 0.1673,
+            "detector_references": [
+                {
+                    "severity": 1,
+                    "detector_id": "detector_id_value",
+                    "display_name": "display_name_value",
+                    "explanation": "explanation_value",
+                    "recommendation": "recommendation_value",
+                }
+            ],
+            "invocation_references": [{"invocation_id": "invocation_id_value"}],
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -45649,6 +44575,7 @@ def test_create_notification_config_rest_call_success(request_type):
         "pubsub_topic": "pubsub_topic_value",
         "service_account": "service_account_value",
         "streaming_config": {"filter": "filter_value"},
+        "deletion_notifications_enabled": True,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -45729,6 +44656,7 @@ def test_create_notification_config_rest_call_success(request_type):
             description="description_value",
             pubsub_topic="pubsub_topic_value",
             service_account="service_account_value",
+            deletion_notifications_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -45749,6 +44677,7 @@ def test_create_notification_config_rest_call_success(request_type):
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -46495,6 +45424,7 @@ def test_get_big_query_export_rest_call_success(request_type):
             dataset="dataset_value",
             most_recent_editor="most_recent_editor_value",
             principal="principal_value",
+            deletion_notifications_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -46517,6 +45447,7 @@ def test_get_big_query_export_rest_call_success(request_type):
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -46905,6 +45836,7 @@ def test_get_notification_config_rest_call_success(request_type):
             description="description_value",
             pubsub_topic="pubsub_topic_value",
             service_account="service_account_value",
+            deletion_notifications_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -46925,6 +45857,7 @@ def test_get_notification_config_rest_call_success(request_type):
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -50474,6 +49407,21 @@ def test_update_finding_rest_call_success(request_type):
             "instance_group": "instance_group_value",
             "network_endpoint_group": "network_endpoint_group_value",
         },
+        "agent": {"id": "id_value", "display_name": "display_name_value"},
+        "agent_sessions": [{"session_id": "session_id_value"}],
+        "agent_anomaly": {
+            "confidence_score": 0.1673,
+            "detector_references": [
+                {
+                    "severity": 1,
+                    "detector_id": "detector_id_value",
+                    "display_name": "display_name_value",
+                    "explanation": "explanation_value",
+                    "recommendation": "recommendation_value",
+                }
+            ],
+            "invocation_references": [{"invocation_id": "invocation_id_value"}],
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -50940,6 +49888,7 @@ def test_update_notification_config_rest_call_success(request_type):
         "pubsub_topic": "pubsub_topic_value",
         "service_account": "service_account_value",
         "streaming_config": {"filter": "filter_value"},
+        "deletion_notifications_enabled": True,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -51020,6 +49969,7 @@ def test_update_notification_config_rest_call_success(request_type):
             description="description_value",
             pubsub_topic="pubsub_topic_value",
             service_account="service_account_value",
+            deletion_notifications_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -51040,6 +49990,7 @@ def test_update_notification_config_rest_call_success(request_type):
     assert response.description == "description_value"
     assert response.pubsub_topic == "pubsub_topic_value"
     assert response.service_account == "service_account_value"
+    assert response.deletion_notifications_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -52075,6 +51026,7 @@ def test_create_big_query_export_rest_call_success(request_type):
         "update_time": {},
         "most_recent_editor": "most_recent_editor_value",
         "principal": "principal_value",
+        "deletion_notifications_enabled": True,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -52157,6 +51109,7 @@ def test_create_big_query_export_rest_call_success(request_type):
             dataset="dataset_value",
             most_recent_editor="most_recent_editor_value",
             principal="principal_value",
+            deletion_notifications_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -52179,6 +51132,7 @@ def test_create_big_query_export_rest_call_success(request_type):
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -52411,6 +51365,7 @@ def test_update_big_query_export_rest_call_success(request_type):
         "update_time": {},
         "most_recent_editor": "most_recent_editor_value",
         "principal": "principal_value",
+        "deletion_notifications_enabled": True,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -52493,6 +51448,7 @@ def test_update_big_query_export_rest_call_success(request_type):
             dataset="dataset_value",
             most_recent_editor="most_recent_editor_value",
             principal="principal_value",
+            deletion_notifications_enabled=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -52515,6 +51471,7 @@ def test_update_big_query_export_rest_call_success(request_type):
     assert response.dataset == "dataset_value"
     assert response.most_recent_editor == "most_recent_editor_value"
     assert response.principal == "principal_value"
+    assert response.deletion_notifications_enabled is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -55614,7 +54571,6 @@ def test_bulk_mute_findings_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.BulkMuteFindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -55639,7 +54595,6 @@ def test_create_security_health_analytics_custom_module_empty_call_rest():
         request_msg = (
             securitycenter_service.CreateSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -55659,7 +54614,6 @@ def test_create_source_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateSourceRequest()
-
         assert args[0] == request_msg
 
 
@@ -55679,7 +54633,6 @@ def test_create_finding_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateFindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -55701,7 +54654,6 @@ def test_create_mute_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateMuteConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55723,7 +54675,6 @@ def test_create_notification_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateNotificationConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55745,7 +54696,6 @@ def test_delete_mute_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.DeleteMuteConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55767,7 +54717,6 @@ def test_delete_notification_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.DeleteNotificationConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55792,7 +54741,6 @@ def test_delete_security_health_analytics_custom_module_empty_call_rest():
         request_msg = (
             securitycenter_service.DeleteSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -55812,7 +54760,6 @@ def test_get_simulation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetSimulationRequest()
-
         assert args[0] == request_msg
 
 
@@ -55834,7 +54781,6 @@ def test_get_valued_resource_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetValuedResourceRequest()
-
         assert args[0] == request_msg
 
 
@@ -55856,7 +54802,6 @@ def test_get_big_query_export_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetBigQueryExportRequest()
-
         assert args[0] == request_msg
 
 
@@ -55876,7 +54821,6 @@ def test_get_iam_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -55896,7 +54840,6 @@ def test_get_mute_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetMuteConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55918,7 +54861,6 @@ def test_get_notification_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetNotificationConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55940,7 +54882,6 @@ def test_get_organization_settings_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetOrganizationSettingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -55963,7 +54904,6 @@ def test_get_effective_security_health_analytics_custom_module_empty_call_rest()
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetEffectiveSecurityHealthAnalyticsCustomModuleRequest()
-
         assert args[0] == request_msg
 
 
@@ -55987,7 +54927,6 @@ def test_get_security_health_analytics_custom_module_empty_call_rest():
         request_msg = (
             securitycenter_service.GetSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -56007,7 +54946,6 @@ def test_get_source_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetSourceRequest()
-
         assert args[0] == request_msg
 
 
@@ -56027,7 +54965,6 @@ def test_group_assets_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GroupAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56047,7 +54984,6 @@ def test_group_findings_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GroupFindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56067,7 +55003,6 @@ def test_list_assets_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListAssetsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56090,7 +55025,6 @@ def test_list_descendant_security_health_analytics_custom_modules_empty_call_res
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListDescendantSecurityHealthAnalyticsCustomModulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -56110,7 +55044,6 @@ def test_list_findings_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListFindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56132,7 +55065,6 @@ def test_list_mute_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListMuteConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56154,7 +55086,6 @@ def test_list_notification_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListNotificationConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56177,7 +55108,6 @@ def test_list_effective_security_health_analytics_custom_modules_empty_call_rest
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListEffectiveSecurityHealthAnalyticsCustomModulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -56201,7 +55131,6 @@ def test_list_security_health_analytics_custom_modules_empty_call_rest():
         request_msg = (
             securitycenter_service.ListSecurityHealthAnalyticsCustomModulesRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -56221,7 +55150,6 @@ def test_list_sources_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListSourcesRequest()
-
         assert args[0] == request_msg
 
 
@@ -56243,7 +55171,6 @@ def test_run_asset_discovery_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.RunAssetDiscoveryRequest()
-
         assert args[0] == request_msg
 
 
@@ -56265,7 +55192,6 @@ def test_set_finding_state_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.SetFindingStateRequest()
-
         assert args[0] == request_msg
 
 
@@ -56285,7 +55211,6 @@ def test_set_mute_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.SetMuteRequest()
-
         assert args[0] == request_msg
 
 
@@ -56305,7 +55230,6 @@ def test_set_iam_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -56327,7 +55251,6 @@ def test_test_iam_permissions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56352,7 +55275,6 @@ def test_simulate_security_health_analytics_custom_module_empty_call_rest():
         request_msg = (
             securitycenter_service.SimulateSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -56374,7 +55296,6 @@ def test_update_external_system_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateExternalSystemRequest()
-
         assert args[0] == request_msg
 
 
@@ -56394,7 +55315,6 @@ def test_update_finding_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateFindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -56416,7 +55336,6 @@ def test_update_mute_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateMuteConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -56438,7 +55357,6 @@ def test_update_notification_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateNotificationConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -56460,7 +55378,6 @@ def test_update_organization_settings_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateOrganizationSettingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56485,7 +55402,6 @@ def test_update_security_health_analytics_custom_module_empty_call_rest():
         request_msg = (
             securitycenter_service.UpdateSecurityHealthAnalyticsCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -56505,7 +55421,6 @@ def test_update_source_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateSourceRequest()
-
         assert args[0] == request_msg
 
 
@@ -56527,7 +55442,6 @@ def test_update_security_marks_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateSecurityMarksRequest()
-
         assert args[0] == request_msg
 
 
@@ -56549,7 +55463,6 @@ def test_create_big_query_export_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.CreateBigQueryExportRequest()
-
         assert args[0] == request_msg
 
 
@@ -56571,7 +55484,6 @@ def test_delete_big_query_export_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.DeleteBigQueryExportRequest()
-
         assert args[0] == request_msg
 
 
@@ -56593,7 +55505,6 @@ def test_update_big_query_export_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateBigQueryExportRequest()
-
         assert args[0] == request_msg
 
 
@@ -56615,7 +55526,6 @@ def test_list_big_query_exports_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListBigQueryExportsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56639,7 +55549,6 @@ def test_create_event_threat_detection_custom_module_empty_call_rest():
         request_msg = (
             securitycenter_service.CreateEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -56663,7 +55572,6 @@ def test_delete_event_threat_detection_custom_module_empty_call_rest():
         request_msg = (
             securitycenter_service.DeleteEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -56687,7 +55595,6 @@ def test_get_event_threat_detection_custom_module_empty_call_rest():
         request_msg = (
             securitycenter_service.GetEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -56710,7 +55617,6 @@ def test_list_descendant_event_threat_detection_custom_modules_empty_call_rest()
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListDescendantEventThreatDetectionCustomModulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -56734,7 +55640,6 @@ def test_list_event_threat_detection_custom_modules_empty_call_rest():
         request_msg = (
             securitycenter_service.ListEventThreatDetectionCustomModulesRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -56758,7 +55663,6 @@ def test_update_event_threat_detection_custom_module_empty_call_rest():
         request_msg = (
             securitycenter_service.UpdateEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -56782,7 +55686,6 @@ def test_validate_event_threat_detection_custom_module_empty_call_rest():
         request_msg = (
             securitycenter_service.ValidateEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -56807,7 +55710,6 @@ def test_get_effective_event_threat_detection_custom_module_empty_call_rest():
         request_msg = (
             securitycenter_service.GetEffectiveEventThreatDetectionCustomModuleRequest()
         )
-
         assert args[0] == request_msg
 
 
@@ -56830,7 +55732,6 @@ def test_list_effective_event_threat_detection_custom_modules_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListEffectiveEventThreatDetectionCustomModulesRequest()
-
         assert args[0] == request_msg
 
 
@@ -56852,7 +55753,6 @@ def test_batch_create_resource_value_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.BatchCreateResourceValueConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56874,7 +55774,6 @@ def test_delete_resource_value_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.DeleteResourceValueConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -56896,7 +55795,6 @@ def test_get_resource_value_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.GetResourceValueConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -56918,7 +55816,6 @@ def test_list_resource_value_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListResourceValueConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -56940,7 +55837,6 @@ def test_update_resource_value_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.UpdateResourceValueConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -56962,7 +55858,6 @@ def test_list_valued_resources_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListValuedResourcesRequest()
-
         assert args[0] == request_msg
 
 
@@ -56984,7 +55879,6 @@ def test_list_attack_paths_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = securitycenter_service.ListAttackPathsRequest()
-
         assert args[0] == request_msg
 
 

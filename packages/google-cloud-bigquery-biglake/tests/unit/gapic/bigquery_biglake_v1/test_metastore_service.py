@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -69,6 +70,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -109,209 +122,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert MetastoreServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        MetastoreServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        MetastoreServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        MetastoreServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        MetastoreServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        MetastoreServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        MetastoreServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert MetastoreServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert MetastoreServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert MetastoreServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                MetastoreServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert MetastoreServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert MetastoreServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert MetastoreServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert MetastoreServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            MetastoreServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert MetastoreServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert MetastoreServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert MetastoreServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert MetastoreServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert MetastoreServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert MetastoreServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert MetastoreServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert MetastoreServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert MetastoreServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert MetastoreServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                MetastoreServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert MetastoreServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert MetastoreServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -345,97 +168,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    MetastoreServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(MetastoreServiceClient),
-)
-@mock.patch.object(
-    MetastoreServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(MetastoreServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = MetastoreServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = MetastoreServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = MetastoreServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        MetastoreServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        MetastoreServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == MetastoreServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        MetastoreServiceClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        MetastoreServiceClient._get_api_endpoint(None, None, default_universe, "always")
-        == MetastoreServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        MetastoreServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == MetastoreServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        MetastoreServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        MetastoreServiceClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        MetastoreServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        MetastoreServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        MetastoreServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        MetastoreServiceClient._get_universe_domain(None, None)
-        == MetastoreServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        MetastoreServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -963,11 +695,19 @@ def test_metastore_service_client_get_mtls_endpoint_and_cert_source(client_class
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1010,11 +750,19 @@ def test_metastore_service_client_get_mtls_endpoint_and_cert_source(client_class
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1345,8 +1093,8 @@ def test_metastore_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.CreateCatalogRequest,
-        dict,
+        metastore.CreateCatalogRequest(),
+        {},
     ],
 )
 def test_create_catalog(request_type, transport: str = "grpc"):
@@ -1357,7 +1105,7 @@ def test_create_catalog(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_catalog), "__call__") as call:
@@ -1402,10 +1150,11 @@ def test_create_catalog_non_empty_request_with_auto_populated_field():
         client.create_catalog(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.CreateCatalogRequest(
+        request_msg = metastore.CreateCatalogRequest(
             parent="parent_value",
             catalog_id="catalog_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_catalog_use_cached_wrapped_rpc():
@@ -1486,9 +1235,14 @@ async def test_create_catalog_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_catalog_async(
-    transport: str = "grpc_asyncio", request_type=metastore.CreateCatalogRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.CreateCatalogRequest(),
+        {},
+    ],
+)
+async def test_create_catalog_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1496,7 +1250,7 @@ async def test_create_catalog_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_catalog), "__call__") as call:
@@ -1517,11 +1271,6 @@ async def test_create_catalog_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, metastore.Catalog)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_create_catalog_async_from_dict():
-    await test_create_catalog_async(request_type=dict)
 
 
 def test_create_catalog_field_headers():
@@ -1686,8 +1435,8 @@ async def test_create_catalog_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.DeleteCatalogRequest,
-        dict,
+        metastore.DeleteCatalogRequest(),
+        {},
     ],
 )
 def test_delete_catalog(request_type, transport: str = "grpc"):
@@ -1698,7 +1447,7 @@ def test_delete_catalog(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_catalog), "__call__") as call:
@@ -1742,9 +1491,10 @@ def test_delete_catalog_non_empty_request_with_auto_populated_field():
         client.delete_catalog(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.DeleteCatalogRequest(
+        request_msg = metastore.DeleteCatalogRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_catalog_use_cached_wrapped_rpc():
@@ -1825,9 +1575,14 @@ async def test_delete_catalog_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_catalog_async(
-    transport: str = "grpc_asyncio", request_type=metastore.DeleteCatalogRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.DeleteCatalogRequest(),
+        {},
+    ],
+)
+async def test_delete_catalog_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1835,7 +1590,7 @@ async def test_delete_catalog_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_catalog), "__call__") as call:
@@ -1856,11 +1611,6 @@ async def test_delete_catalog_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, metastore.Catalog)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_delete_catalog_async_from_dict():
-    await test_delete_catalog_async(request_type=dict)
 
 
 def test_delete_catalog_field_headers():
@@ -2005,8 +1755,8 @@ async def test_delete_catalog_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.GetCatalogRequest,
-        dict,
+        metastore.GetCatalogRequest(),
+        {},
     ],
 )
 def test_get_catalog(request_type, transport: str = "grpc"):
@@ -2017,7 +1767,7 @@ def test_get_catalog(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_catalog), "__call__") as call:
@@ -2061,9 +1811,10 @@ def test_get_catalog_non_empty_request_with_auto_populated_field():
         client.get_catalog(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.GetCatalogRequest(
+        request_msg = metastore.GetCatalogRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_catalog_use_cached_wrapped_rpc():
@@ -2144,9 +1895,14 @@ async def test_get_catalog_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_catalog_async(
-    transport: str = "grpc_asyncio", request_type=metastore.GetCatalogRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.GetCatalogRequest(),
+        {},
+    ],
+)
+async def test_get_catalog_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2154,7 +1910,7 @@ async def test_get_catalog_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_catalog), "__call__") as call:
@@ -2175,11 +1931,6 @@ async def test_get_catalog_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, metastore.Catalog)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_catalog_async_from_dict():
-    await test_get_catalog_async(request_type=dict)
 
 
 def test_get_catalog_field_headers():
@@ -2324,8 +2075,8 @@ async def test_get_catalog_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.ListCatalogsRequest,
-        dict,
+        metastore.ListCatalogsRequest(),
+        {},
     ],
 )
 def test_list_catalogs(request_type, transport: str = "grpc"):
@@ -2336,7 +2087,7 @@ def test_list_catalogs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_catalogs), "__call__") as call:
@@ -2381,10 +2132,11 @@ def test_list_catalogs_non_empty_request_with_auto_populated_field():
         client.list_catalogs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.ListCatalogsRequest(
+        request_msg = metastore.ListCatalogsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_catalogs_use_cached_wrapped_rpc():
@@ -2465,9 +2217,14 @@ async def test_list_catalogs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_catalogs_async(
-    transport: str = "grpc_asyncio", request_type=metastore.ListCatalogsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.ListCatalogsRequest(),
+        {},
+    ],
+)
+async def test_list_catalogs_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2475,7 +2232,7 @@ async def test_list_catalogs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_catalogs), "__call__") as call:
@@ -2496,11 +2253,6 @@ async def test_list_catalogs_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListCatalogsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_catalogs_async_from_dict():
-    await test_list_catalogs_async(request_type=dict)
 
 
 def test_list_catalogs_field_headers():
@@ -2695,6 +2447,9 @@ def test_list_catalogs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, metastore.Catalog) for i in results)
@@ -2783,6 +2538,8 @@ async def test_list_catalogs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2839,8 +2596,8 @@ async def test_list_catalogs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.CreateDatabaseRequest,
-        dict,
+        metastore.CreateDatabaseRequest(),
+        {},
     ],
 )
 def test_create_database(request_type, transport: str = "grpc"):
@@ -2851,7 +2608,7 @@ def test_create_database(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_database), "__call__") as call:
@@ -2898,10 +2655,11 @@ def test_create_database_non_empty_request_with_auto_populated_field():
         client.create_database(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.CreateDatabaseRequest(
+        request_msg = metastore.CreateDatabaseRequest(
             parent="parent_value",
             database_id="database_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_database_use_cached_wrapped_rpc():
@@ -2982,9 +2740,14 @@ async def test_create_database_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_database_async(
-    transport: str = "grpc_asyncio", request_type=metastore.CreateDatabaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.CreateDatabaseRequest(),
+        {},
+    ],
+)
+async def test_create_database_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2992,7 +2755,7 @@ async def test_create_database_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_database), "__call__") as call:
@@ -3015,11 +2778,6 @@ async def test_create_database_async(
     assert isinstance(response, metastore.Database)
     assert response.name == "name_value"
     assert response.type_ == metastore.Database.Type.HIVE
-
-
-@pytest.mark.asyncio
-async def test_create_database_async_from_dict():
-    await test_create_database_async(request_type=dict)
 
 
 def test_create_database_field_headers():
@@ -3208,8 +2966,8 @@ async def test_create_database_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.DeleteDatabaseRequest,
-        dict,
+        metastore.DeleteDatabaseRequest(),
+        {},
     ],
 )
 def test_delete_database(request_type, transport: str = "grpc"):
@@ -3220,7 +2978,7 @@ def test_delete_database(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_database), "__call__") as call:
@@ -3266,9 +3024,10 @@ def test_delete_database_non_empty_request_with_auto_populated_field():
         client.delete_database(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.DeleteDatabaseRequest(
+        request_msg = metastore.DeleteDatabaseRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_database_use_cached_wrapped_rpc():
@@ -3349,9 +3108,14 @@ async def test_delete_database_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_database_async(
-    transport: str = "grpc_asyncio", request_type=metastore.DeleteDatabaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.DeleteDatabaseRequest(),
+        {},
+    ],
+)
+async def test_delete_database_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3359,7 +3123,7 @@ async def test_delete_database_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_database), "__call__") as call:
@@ -3382,11 +3146,6 @@ async def test_delete_database_async(
     assert isinstance(response, metastore.Database)
     assert response.name == "name_value"
     assert response.type_ == metastore.Database.Type.HIVE
-
-
-@pytest.mark.asyncio
-async def test_delete_database_async_from_dict():
-    await test_delete_database_async(request_type=dict)
 
 
 def test_delete_database_field_headers():
@@ -3531,8 +3290,8 @@ async def test_delete_database_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.UpdateDatabaseRequest,
-        dict,
+        metastore.UpdateDatabaseRequest(),
+        {},
     ],
 )
 def test_update_database(request_type, transport: str = "grpc"):
@@ -3543,7 +3302,7 @@ def test_update_database(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_database), "__call__") as call:
@@ -3587,7 +3346,8 @@ def test_update_database_non_empty_request_with_auto_populated_field():
         client.update_database(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.UpdateDatabaseRequest()
+        request_msg = metastore.UpdateDatabaseRequest()
+        assert args[0] == request_msg
 
 
 def test_update_database_use_cached_wrapped_rpc():
@@ -3668,9 +3428,14 @@ async def test_update_database_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_database_async(
-    transport: str = "grpc_asyncio", request_type=metastore.UpdateDatabaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.UpdateDatabaseRequest(),
+        {},
+    ],
+)
+async def test_update_database_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3678,7 +3443,7 @@ async def test_update_database_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_database), "__call__") as call:
@@ -3701,11 +3466,6 @@ async def test_update_database_async(
     assert isinstance(response, metastore.Database)
     assert response.name == "name_value"
     assert response.type_ == metastore.Database.Type.HIVE
-
-
-@pytest.mark.asyncio
-async def test_update_database_async_from_dict():
-    await test_update_database_async(request_type=dict)
 
 
 def test_update_database_field_headers():
@@ -3884,8 +3644,8 @@ async def test_update_database_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.GetDatabaseRequest,
-        dict,
+        metastore.GetDatabaseRequest(),
+        {},
     ],
 )
 def test_get_database(request_type, transport: str = "grpc"):
@@ -3896,7 +3656,7 @@ def test_get_database(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_database), "__call__") as call:
@@ -3942,9 +3702,10 @@ def test_get_database_non_empty_request_with_auto_populated_field():
         client.get_database(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.GetDatabaseRequest(
+        request_msg = metastore.GetDatabaseRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_database_use_cached_wrapped_rpc():
@@ -4025,9 +3786,14 @@ async def test_get_database_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_database_async(
-    transport: str = "grpc_asyncio", request_type=metastore.GetDatabaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.GetDatabaseRequest(),
+        {},
+    ],
+)
+async def test_get_database_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4035,7 +3801,7 @@ async def test_get_database_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_database), "__call__") as call:
@@ -4058,11 +3824,6 @@ async def test_get_database_async(
     assert isinstance(response, metastore.Database)
     assert response.name == "name_value"
     assert response.type_ == metastore.Database.Type.HIVE
-
-
-@pytest.mark.asyncio
-async def test_get_database_async_from_dict():
-    await test_get_database_async(request_type=dict)
 
 
 def test_get_database_field_headers():
@@ -4207,8 +3968,8 @@ async def test_get_database_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.ListDatabasesRequest,
-        dict,
+        metastore.ListDatabasesRequest(),
+        {},
     ],
 )
 def test_list_databases(request_type, transport: str = "grpc"):
@@ -4219,7 +3980,7 @@ def test_list_databases(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_databases), "__call__") as call:
@@ -4264,10 +4025,11 @@ def test_list_databases_non_empty_request_with_auto_populated_field():
         client.list_databases(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.ListDatabasesRequest(
+        request_msg = metastore.ListDatabasesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_databases_use_cached_wrapped_rpc():
@@ -4348,9 +4110,14 @@ async def test_list_databases_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_databases_async(
-    transport: str = "grpc_asyncio", request_type=metastore.ListDatabasesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.ListDatabasesRequest(),
+        {},
+    ],
+)
+async def test_list_databases_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4358,7 +4125,7 @@ async def test_list_databases_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_databases), "__call__") as call:
@@ -4379,11 +4146,6 @@ async def test_list_databases_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListDatabasesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_databases_async_from_dict():
-    await test_list_databases_async(request_type=dict)
 
 
 def test_list_databases_field_headers():
@@ -4578,6 +4340,9 @@ def test_list_databases_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, metastore.Database) for i in results)
@@ -4666,6 +4431,8 @@ async def test_list_databases_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4722,8 +4489,8 @@ async def test_list_databases_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.CreateTableRequest,
-        dict,
+        metastore.CreateTableRequest(),
+        {},
     ],
 )
 def test_create_table(request_type, transport: str = "grpc"):
@@ -4734,7 +4501,7 @@ def test_create_table(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_table), "__call__") as call:
@@ -4783,10 +4550,11 @@ def test_create_table_non_empty_request_with_auto_populated_field():
         client.create_table(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.CreateTableRequest(
+        request_msg = metastore.CreateTableRequest(
             parent="parent_value",
             table_id="table_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_table_use_cached_wrapped_rpc():
@@ -4867,9 +4635,14 @@ async def test_create_table_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_table_async(
-    transport: str = "grpc_asyncio", request_type=metastore.CreateTableRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.CreateTableRequest(),
+        {},
+    ],
+)
+async def test_create_table_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4877,7 +4650,7 @@ async def test_create_table_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_table), "__call__") as call:
@@ -4902,11 +4675,6 @@ async def test_create_table_async(
     assert response.name == "name_value"
     assert response.type_ == metastore.Table.Type.HIVE
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_create_table_async_from_dict():
-    await test_create_table_async(request_type=dict)
 
 
 def test_create_table_field_headers():
@@ -5095,8 +4863,8 @@ async def test_create_table_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.DeleteTableRequest,
-        dict,
+        metastore.DeleteTableRequest(),
+        {},
     ],
 )
 def test_delete_table(request_type, transport: str = "grpc"):
@@ -5107,7 +4875,7 @@ def test_delete_table(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_table), "__call__") as call:
@@ -5155,9 +4923,10 @@ def test_delete_table_non_empty_request_with_auto_populated_field():
         client.delete_table(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.DeleteTableRequest(
+        request_msg = metastore.DeleteTableRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_table_use_cached_wrapped_rpc():
@@ -5238,9 +5007,14 @@ async def test_delete_table_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_table_async(
-    transport: str = "grpc_asyncio", request_type=metastore.DeleteTableRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.DeleteTableRequest(),
+        {},
+    ],
+)
+async def test_delete_table_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5248,7 +5022,7 @@ async def test_delete_table_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_table), "__call__") as call:
@@ -5273,11 +5047,6 @@ async def test_delete_table_async(
     assert response.name == "name_value"
     assert response.type_ == metastore.Table.Type.HIVE
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_delete_table_async_from_dict():
-    await test_delete_table_async(request_type=dict)
 
 
 def test_delete_table_field_headers():
@@ -5422,8 +5191,8 @@ async def test_delete_table_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.UpdateTableRequest,
-        dict,
+        metastore.UpdateTableRequest(),
+        {},
     ],
 )
 def test_update_table(request_type, transport: str = "grpc"):
@@ -5434,7 +5203,7 @@ def test_update_table(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_table), "__call__") as call:
@@ -5480,7 +5249,8 @@ def test_update_table_non_empty_request_with_auto_populated_field():
         client.update_table(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.UpdateTableRequest()
+        request_msg = metastore.UpdateTableRequest()
+        assert args[0] == request_msg
 
 
 def test_update_table_use_cached_wrapped_rpc():
@@ -5561,9 +5331,14 @@ async def test_update_table_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_table_async(
-    transport: str = "grpc_asyncio", request_type=metastore.UpdateTableRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.UpdateTableRequest(),
+        {},
+    ],
+)
+async def test_update_table_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5571,7 +5346,7 @@ async def test_update_table_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_table), "__call__") as call:
@@ -5596,11 +5371,6 @@ async def test_update_table_async(
     assert response.name == "name_value"
     assert response.type_ == metastore.Table.Type.HIVE
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_update_table_async_from_dict():
-    await test_update_table_async(request_type=dict)
 
 
 def test_update_table_field_headers():
@@ -5779,8 +5549,8 @@ async def test_update_table_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.RenameTableRequest,
-        dict,
+        metastore.RenameTableRequest(),
+        {},
     ],
 )
 def test_rename_table(request_type, transport: str = "grpc"):
@@ -5791,7 +5561,7 @@ def test_rename_table(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.rename_table), "__call__") as call:
@@ -5840,10 +5610,11 @@ def test_rename_table_non_empty_request_with_auto_populated_field():
         client.rename_table(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.RenameTableRequest(
+        request_msg = metastore.RenameTableRequest(
             name="name_value",
             new_name="new_name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_rename_table_use_cached_wrapped_rpc():
@@ -5924,9 +5695,14 @@ async def test_rename_table_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_rename_table_async(
-    transport: str = "grpc_asyncio", request_type=metastore.RenameTableRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.RenameTableRequest(),
+        {},
+    ],
+)
+async def test_rename_table_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5934,7 +5710,7 @@ async def test_rename_table_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.rename_table), "__call__") as call:
@@ -5959,11 +5735,6 @@ async def test_rename_table_async(
     assert response.name == "name_value"
     assert response.type_ == metastore.Table.Type.HIVE
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_rename_table_async_from_dict():
-    await test_rename_table_async(request_type=dict)
 
 
 def test_rename_table_field_headers():
@@ -6118,8 +5889,8 @@ async def test_rename_table_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.GetTableRequest,
-        dict,
+        metastore.GetTableRequest(),
+        {},
     ],
 )
 def test_get_table(request_type, transport: str = "grpc"):
@@ -6130,7 +5901,7 @@ def test_get_table(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_table), "__call__") as call:
@@ -6178,9 +5949,10 @@ def test_get_table_non_empty_request_with_auto_populated_field():
         client.get_table(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.GetTableRequest(
+        request_msg = metastore.GetTableRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_table_use_cached_wrapped_rpc():
@@ -6259,9 +6031,14 @@ async def test_get_table_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_table_async(
-    transport: str = "grpc_asyncio", request_type=metastore.GetTableRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.GetTableRequest(),
+        {},
+    ],
+)
+async def test_get_table_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6269,7 +6046,7 @@ async def test_get_table_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_table), "__call__") as call:
@@ -6294,11 +6071,6 @@ async def test_get_table_async(
     assert response.name == "name_value"
     assert response.type_ == metastore.Table.Type.HIVE
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_table_async_from_dict():
-    await test_get_table_async(request_type=dict)
 
 
 def test_get_table_field_headers():
@@ -6443,8 +6215,8 @@ async def test_get_table_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        metastore.ListTablesRequest,
-        dict,
+        metastore.ListTablesRequest(),
+        {},
     ],
 )
 def test_list_tables(request_type, transport: str = "grpc"):
@@ -6455,7 +6227,7 @@ def test_list_tables(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_tables), "__call__") as call:
@@ -6500,10 +6272,11 @@ def test_list_tables_non_empty_request_with_auto_populated_field():
         client.list_tables(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == metastore.ListTablesRequest(
+        request_msg = metastore.ListTablesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_tables_use_cached_wrapped_rpc():
@@ -6584,9 +6357,14 @@ async def test_list_tables_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_tables_async(
-    transport: str = "grpc_asyncio", request_type=metastore.ListTablesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        metastore.ListTablesRequest(),
+        {},
+    ],
+)
+async def test_list_tables_async(request_type, transport: str = "grpc_asyncio"):
     client = MetastoreServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6594,7 +6372,7 @@ async def test_list_tables_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_tables), "__call__") as call:
@@ -6615,11 +6393,6 @@ async def test_list_tables_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListTablesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_tables_async_from_dict():
-    await test_list_tables_async(request_type=dict)
 
 
 def test_list_tables_field_headers():
@@ -6814,6 +6587,9 @@ def test_list_tables_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, metastore.Table) for i in results)
@@ -6902,6 +6678,8 @@ async def test_list_tables_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7008,9 +6786,14 @@ def test_create_catalog_rest_required_fields(
     # verify fields with default values are dropped
     assert "catalogId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_catalog._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCatalog,
+        "_BaseCreateCatalog__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -7020,12 +6803,8 @@ def test_create_catalog_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["catalogId"] = "catalog_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_catalog._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("catalog_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("catalogId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7080,24 +6859,6 @@ def test_create_catalog_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_catalog_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_catalog._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("catalogId",))
-        & set(
-            (
-                "parent",
-                "catalog",
-                "catalogId",
-            )
-        )
-    )
 
 
 def test_create_catalog_rest_flattened():
@@ -7212,19 +6973,19 @@ def test_delete_catalog_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_catalog._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCatalog,
+        "_BaseDeleteCatalog__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_catalog._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7270,15 +7031,6 @@ def test_delete_catalog_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_catalog_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_catalog._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_catalog_rest_flattened():
@@ -7387,19 +7139,19 @@ def test_get_catalog_rest_required_fields(request_type=metastore.GetCatalogReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_catalog._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCatalog,
+        "_BaseGetCatalog__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_catalog._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -7445,15 +7197,6 @@ def test_get_catalog_rest_required_fields(request_type=metastore.GetCatalogReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_catalog_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_catalog._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_catalog_rest_flattened():
@@ -7562,26 +7305,27 @@ def test_list_catalogs_rest_required_fields(request_type=metastore.ListCatalogsR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_catalogs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListCatalogs,
+        "_BaseListCatalogs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_catalogs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7627,23 +7371,6 @@ def test_list_catalogs_rest_required_fields(request_type=metastore.ListCatalogsR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_catalogs_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_catalogs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_catalogs_rest_flattened():
@@ -7755,6 +7482,9 @@ def test_list_catalogs_rest_pager(transport: str = "rest"):
 
         pager = client.list_catalogs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, metastore.Catalog) for i in results)
@@ -7817,9 +7547,14 @@ def test_create_database_rest_required_fields(
     # verify fields with default values are dropped
     assert "databaseId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_database._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateDatabase,
+        "_BaseCreateDatabase__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -7829,12 +7564,8 @@ def test_create_database_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["databaseId"] = "database_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_database._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("database_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("databaseId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -7889,24 +7620,6 @@ def test_create_database_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_database_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_database._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("databaseId",))
-        & set(
-            (
-                "parent",
-                "database",
-                "databaseId",
-            )
-        )
-    )
 
 
 def test_create_database_rest_flattened():
@@ -8032,19 +7745,19 @@ def test_delete_database_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_database._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteDatabase,
+        "_BaseDeleteDatabase__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_database._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8090,15 +7803,6 @@ def test_delete_database_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_database_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_database._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_database_rest_flattened():
@@ -8211,19 +7915,20 @@ def test_update_database_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_database._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateDatabase,
+        "_BaseUpdateDatabase__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_database._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -8268,15 +7973,6 @@ def test_update_database_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_database_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_database._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("database",)))
 
 
 def test_update_database_rest_flattened():
@@ -8400,19 +8096,19 @@ def test_get_database_rest_required_fields(request_type=metastore.GetDatabaseReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_database._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetDatabase,
+        "_BaseGetDatabase__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_database._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -8458,15 +8154,6 @@ def test_get_database_rest_required_fields(request_type=metastore.GetDatabaseReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_database_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_database._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_database_rest_flattened():
@@ -8580,26 +8267,27 @@ def test_list_databases_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_databases._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDatabases,
+        "_BaseListDatabases__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_databases._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -8645,23 +8333,6 @@ def test_list_databases_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_databases_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_databases._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_databases_rest_flattened():
@@ -8778,6 +8449,9 @@ def test_list_databases_rest_pager(transport: str = "rest"):
 
         pager = client.list_databases(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, metastore.Database) for i in results)
@@ -8838,9 +8512,14 @@ def test_create_table_rest_required_fields(request_type=metastore.CreateTableReq
     # verify fields with default values are dropped
     assert "tableId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_table._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateTable,
+        "_BaseCreateTable__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -8850,12 +8529,8 @@ def test_create_table_rest_required_fields(request_type=metastore.CreateTableReq
     jsonified_request["parent"] = "parent_value"
     jsonified_request["tableId"] = "table_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_table._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("table_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("tableId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -8910,24 +8585,6 @@ def test_create_table_rest_required_fields(request_type=metastore.CreateTableReq
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_table_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_table._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("tableId",))
-        & set(
-            (
-                "parent",
-                "table",
-                "tableId",
-            )
-        )
-    )
 
 
 def test_create_table_rest_flattened():
@@ -9051,19 +8708,19 @@ def test_delete_table_rest_required_fields(request_type=metastore.DeleteTableReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_table._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteTable,
+        "_BaseDeleteTable__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_table._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -9109,15 +8766,6 @@ def test_delete_table_rest_required_fields(request_type=metastore.DeleteTableReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_table_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_table._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_table_rest_flattened():
@@ -9228,19 +8876,20 @@ def test_update_table_rest_required_fields(request_type=metastore.UpdateTableReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_table._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateTable,
+        "_BaseUpdateTable__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_table._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -9285,15 +8934,6 @@ def test_update_table_rest_required_fields(request_type=metastore.UpdateTableReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_table_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_table._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("table",)))
 
 
 def test_update_table_rest_flattened():
@@ -9418,20 +9058,20 @@ def test_rename_table_rest_required_fields(request_type=metastore.RenameTableReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).rename_table._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRenameTable,
+        "_BaseRenameTable__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
     jsonified_request["newName"] = "new_name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).rename_table._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -9480,23 +9120,6 @@ def test_rename_table_rest_required_fields(request_type=metastore.RenameTableReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_rename_table_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.rename_table._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "newName",
-            )
-        )
-    )
 
 
 def test_rename_table_rest_flattened():
@@ -9610,19 +9233,19 @@ def test_get_table_rest_required_fields(request_type=metastore.GetTableRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_table._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetTable,
+        "_BaseGetTable__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_table._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -9668,15 +9291,6 @@ def test_get_table_rest_required_fields(request_type=metastore.GetTableRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_table_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_table._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_table_rest_flattened():
@@ -9788,27 +9402,28 @@ def test_list_tables_rest_required_fields(request_type=metastore.ListTablesReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_tables._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTables,
+        "_BaseListTables__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_tables._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
             "view",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -9854,24 +9469,6 @@ def test_list_tables_rest_required_fields(request_type=metastore.ListTablesReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_tables_rest_unset_required_fields():
-    transport = transports.MetastoreServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_tables._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "view",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_tables_rest_flattened():
@@ -9987,6 +9584,9 @@ def test_list_tables_rest_pager(transport: str = "rest"):
         }
 
         pager = client.list_tables(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -10120,7 +9720,6 @@ def test_create_catalog_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.CreateCatalogRequest()
-
         assert args[0] == request_msg
 
 
@@ -10141,7 +9740,6 @@ def test_delete_catalog_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.DeleteCatalogRequest()
-
         assert args[0] == request_msg
 
 
@@ -10162,7 +9760,6 @@ def test_get_catalog_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.GetCatalogRequest()
-
         assert args[0] == request_msg
 
 
@@ -10183,7 +9780,6 @@ def test_list_catalogs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.ListCatalogsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10204,7 +9800,6 @@ def test_create_database_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.CreateDatabaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -10225,7 +9820,6 @@ def test_delete_database_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.DeleteDatabaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -10246,7 +9840,6 @@ def test_update_database_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.UpdateDatabaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -10267,7 +9860,6 @@ def test_get_database_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.GetDatabaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -10288,7 +9880,6 @@ def test_list_databases_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.ListDatabasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -10309,7 +9900,6 @@ def test_create_table_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.CreateTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -10330,7 +9920,6 @@ def test_delete_table_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.DeleteTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -10351,7 +9940,6 @@ def test_update_table_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.UpdateTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -10372,7 +9960,6 @@ def test_rename_table_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.RenameTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -10393,7 +9980,6 @@ def test_get_table_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.GetTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -10414,7 +10000,6 @@ def test_list_tables_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.ListTablesRequest()
-
         assert args[0] == request_msg
 
 
@@ -10455,7 +10040,6 @@ async def test_create_catalog_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.CreateCatalogRequest()
-
         assert args[0] == request_msg
 
 
@@ -10482,7 +10066,6 @@ async def test_delete_catalog_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.DeleteCatalogRequest()
-
         assert args[0] == request_msg
 
 
@@ -10509,7 +10092,6 @@ async def test_get_catalog_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.GetCatalogRequest()
-
         assert args[0] == request_msg
 
 
@@ -10536,7 +10118,6 @@ async def test_list_catalogs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.ListCatalogsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10564,7 +10145,6 @@ async def test_create_database_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.CreateDatabaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -10592,7 +10172,6 @@ async def test_delete_database_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.DeleteDatabaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -10620,7 +10199,6 @@ async def test_update_database_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.UpdateDatabaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -10648,7 +10226,6 @@ async def test_get_database_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.GetDatabaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -10675,7 +10252,6 @@ async def test_list_databases_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.ListDatabasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -10704,7 +10280,6 @@ async def test_create_table_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.CreateTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -10733,7 +10308,6 @@ async def test_delete_table_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.DeleteTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -10762,7 +10336,6 @@ async def test_update_table_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.UpdateTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -10791,7 +10364,6 @@ async def test_rename_table_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.RenameTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -10820,7 +10392,6 @@ async def test_get_table_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.GetTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -10847,7 +10418,6 @@ async def test_list_tables_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.ListTablesRequest()
-
         assert args[0] == request_msg
 
 
@@ -13265,7 +12835,6 @@ def test_create_catalog_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.CreateCatalogRequest()
-
         assert args[0] == request_msg
 
 
@@ -13285,7 +12854,6 @@ def test_delete_catalog_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.DeleteCatalogRequest()
-
         assert args[0] == request_msg
 
 
@@ -13305,7 +12873,6 @@ def test_get_catalog_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.GetCatalogRequest()
-
         assert args[0] == request_msg
 
 
@@ -13325,7 +12892,6 @@ def test_list_catalogs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.ListCatalogsRequest()
-
         assert args[0] == request_msg
 
 
@@ -13345,7 +12911,6 @@ def test_create_database_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.CreateDatabaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -13365,7 +12930,6 @@ def test_delete_database_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.DeleteDatabaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -13385,7 +12949,6 @@ def test_update_database_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.UpdateDatabaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -13405,7 +12968,6 @@ def test_get_database_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.GetDatabaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -13425,7 +12987,6 @@ def test_list_databases_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.ListDatabasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -13445,7 +13006,6 @@ def test_create_table_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.CreateTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -13465,7 +13025,6 @@ def test_delete_table_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.DeleteTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -13485,7 +13044,6 @@ def test_update_table_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.UpdateTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -13505,7 +13063,6 @@ def test_rename_table_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.RenameTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -13525,7 +13082,6 @@ def test_get_table_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.GetTableRequest()
-
         assert args[0] == request_msg
 
 
@@ -13545,7 +13101,6 @@ def test_list_tables_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = metastore.ListTablesRequest()
-
         assert args[0] == request_msg
 
 

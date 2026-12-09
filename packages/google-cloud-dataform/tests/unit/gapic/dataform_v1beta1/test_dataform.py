@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -43,6 +44,7 @@ import google.iam.v1.iam_policy_pb2 as iam_policy_pb2  # type: ignore
 import google.iam.v1.options_pb2 as options_pb2  # type: ignore
 import google.iam.v1.policy_pb2 as policy_pb2  # type: ignore
 import google.protobuf.any_pb2 as any_pb2  # type: ignore
+import google.protobuf.duration_pb2 as duration_pb2  # type: ignore
 import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
@@ -88,6 +90,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -128,180 +142,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert DataformClient._get_default_mtls_endpoint(None) is None
-    assert DataformClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    assert (
-        DataformClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DataformClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DataformClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert DataformClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert DataformClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-
-
-def test__read_environment_variables():
-    assert DataformClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert DataformClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert DataformClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                DataformClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert DataformClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert DataformClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert DataformClient._read_environment_variables() == (False, "always", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert DataformClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            DataformClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert DataformClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert DataformClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert DataformClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert DataformClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert DataformClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert DataformClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert DataformClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert DataformClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert DataformClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert DataformClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                DataformClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert DataformClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert DataformClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -334,95 +187,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    DataformClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DataformClient),
-)
-@mock.patch.object(
-    DataformAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DataformAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = DataformClient._DEFAULT_UNIVERSE
-    default_endpoint = DataformClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = DataformClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        DataformClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        DataformClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == DataformClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataformClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        DataformClient._get_api_endpoint(None, None, default_universe, "always")
-        == DataformClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataformClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == DataformClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataformClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        DataformClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        DataformClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        DataformClient._get_universe_domain(client_universe_domain, universe_domain_env)
-        == client_universe_domain
-    )
-    assert (
-        DataformClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        DataformClient._get_universe_domain(None, None)
-        == DataformClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        DataformClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -916,11 +680,19 @@ def test_dataform_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -963,11 +735,19 @@ def test_dataform_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1275,8 +1055,8 @@ def test_dataform_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.GetTeamFolderRequest,
-        dict,
+        dataform.GetTeamFolderRequest(),
+        {},
     ],
 )
 def test_get_team_folder(request_type, transport: str = "grpc"):
@@ -1287,7 +1067,7 @@ def test_get_team_folder(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_team_folder), "__call__") as call:
@@ -1337,9 +1117,10 @@ def test_get_team_folder_non_empty_request_with_auto_populated_field():
         client.get_team_folder(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.GetTeamFolderRequest(
+        request_msg = dataform.GetTeamFolderRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_team_folder_use_cached_wrapped_rpc():
@@ -1420,9 +1201,14 @@ async def test_get_team_folder_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_team_folder_async(
-    transport: str = "grpc_asyncio", request_type=dataform.GetTeamFolderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.GetTeamFolderRequest(),
+        {},
+    ],
+)
+async def test_get_team_folder_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1430,7 +1216,7 @@ async def test_get_team_folder_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_team_folder), "__call__") as call:
@@ -1457,11 +1243,6 @@ async def test_get_team_folder_async(
     assert response.display_name == "display_name_value"
     assert response.internal_metadata == "internal_metadata_value"
     assert response.creator_iam_principal == "creator_iam_principal_value"
-
-
-@pytest.mark.asyncio
-async def test_get_team_folder_async_from_dict():
-    await test_get_team_folder_async(request_type=dict)
 
 
 def test_get_team_folder_field_headers():
@@ -1606,8 +1387,8 @@ async def test_get_team_folder_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.CreateTeamFolderRequest,
-        dict,
+        dataform.CreateTeamFolderRequest(),
+        {},
     ],
 )
 def test_create_team_folder(request_type, transport: str = "grpc"):
@@ -1618,7 +1399,7 @@ def test_create_team_folder(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1673,10 +1454,11 @@ def test_create_team_folder_non_empty_request_with_auto_populated_field():
         client.create_team_folder(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.CreateTeamFolderRequest(
+        request_msg = dataform.CreateTeamFolderRequest(
             parent="parent_value",
             team_folder_id="team_folder_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_team_folder_use_cached_wrapped_rpc():
@@ -1761,9 +1543,14 @@ async def test_create_team_folder_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_team_folder_async(
-    transport: str = "grpc_asyncio", request_type=dataform.CreateTeamFolderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CreateTeamFolderRequest(),
+        {},
+    ],
+)
+async def test_create_team_folder_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1771,7 +1558,7 @@ async def test_create_team_folder_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1800,11 +1587,6 @@ async def test_create_team_folder_async(
     assert response.display_name == "display_name_value"
     assert response.internal_metadata == "internal_metadata_value"
     assert response.creator_iam_principal == "creator_iam_principal_value"
-
-
-@pytest.mark.asyncio
-async def test_create_team_folder_async_from_dict():
-    await test_create_team_folder_async(request_type=dict)
 
 
 def test_create_team_folder_field_headers():
@@ -1967,8 +1749,8 @@ async def test_create_team_folder_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.UpdateTeamFolderRequest,
-        dict,
+        dataform.UpdateTeamFolderRequest(),
+        {},
     ],
 )
 def test_update_team_folder(request_type, transport: str = "grpc"):
@@ -1979,7 +1761,7 @@ def test_update_team_folder(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2031,7 +1813,8 @@ def test_update_team_folder_non_empty_request_with_auto_populated_field():
         client.update_team_folder(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.UpdateTeamFolderRequest()
+        request_msg = dataform.UpdateTeamFolderRequest()
+        assert args[0] == request_msg
 
 
 def test_update_team_folder_use_cached_wrapped_rpc():
@@ -2116,9 +1899,14 @@ async def test_update_team_folder_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_team_folder_async(
-    transport: str = "grpc_asyncio", request_type=dataform.UpdateTeamFolderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.UpdateTeamFolderRequest(),
+        {},
+    ],
+)
+async def test_update_team_folder_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2126,7 +1914,7 @@ async def test_update_team_folder_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2155,11 +1943,6 @@ async def test_update_team_folder_async(
     assert response.display_name == "display_name_value"
     assert response.internal_metadata == "internal_metadata_value"
     assert response.creator_iam_principal == "creator_iam_principal_value"
-
-
-@pytest.mark.asyncio
-async def test_update_team_folder_async_from_dict():
-    await test_update_team_folder_async(request_type=dict)
 
 
 def test_update_team_folder_field_headers():
@@ -2322,8 +2105,8 @@ async def test_update_team_folder_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.DeleteTeamFolderRequest,
-        dict,
+        dataform.DeleteTeamFolderRequest(),
+        {},
     ],
 )
 def test_delete_team_folder(request_type, transport: str = "grpc"):
@@ -2334,7 +2117,7 @@ def test_delete_team_folder(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2379,9 +2162,10 @@ def test_delete_team_folder_non_empty_request_with_auto_populated_field():
         client.delete_team_folder(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.DeleteTeamFolderRequest(
+        request_msg = dataform.DeleteTeamFolderRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_team_folder_use_cached_wrapped_rpc():
@@ -2466,9 +2250,14 @@ async def test_delete_team_folder_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_team_folder_async(
-    transport: str = "grpc_asyncio", request_type=dataform.DeleteTeamFolderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteTeamFolderRequest(),
+        {},
+    ],
+)
+async def test_delete_team_folder_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2476,7 +2265,7 @@ async def test_delete_team_folder_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2494,11 +2283,6 @@ async def test_delete_team_folder_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_team_folder_async_from_dict():
-    await test_delete_team_folder_async(request_type=dict)
 
 
 def test_delete_team_folder_field_headers():
@@ -2651,8 +2435,367 @@ async def test_delete_team_folder_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.QueryTeamFolderContentsRequest,
-        dict,
+        dataform.DeleteTeamFolderTreeRequest(),
+        {},
+    ],
+)
+def test_delete_team_folder_tree(request_type, transport: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_team_folder_tree), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.delete_team_folder_tree(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dataform.DeleteTeamFolderTreeRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_delete_team_folder_tree_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dataform.DeleteTeamFolderTreeRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_team_folder_tree), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.delete_team_folder_tree(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteTeamFolderTreeRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_delete_team_folder_tree_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_team_folder_tree
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.delete_team_folder_tree
+        ] = mock_rpc
+        request = {}
+        client.delete_team_folder_tree(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.delete_team_folder_tree(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_team_folder_tree_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DataformAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.delete_team_folder_tree
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.delete_team_folder_tree
+        ] = mock_rpc
+
+        request = {}
+        await client.delete_team_folder_tree(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.delete_team_folder_tree(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteTeamFolderTreeRequest(),
+        {},
+    ],
+)
+async def test_delete_team_folder_tree_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_team_folder_tree), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.delete_team_folder_tree(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dataform.DeleteTeamFolderTreeRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_delete_team_folder_tree_field_headers():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.DeleteTeamFolderTreeRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_team_folder_tree), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.delete_team_folder_tree(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_delete_team_folder_tree_field_headers_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.DeleteTeamFolderTreeRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_team_folder_tree), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.delete_team_folder_tree(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_delete_team_folder_tree_flattened():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_team_folder_tree), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.delete_team_folder_tree(
+            name="name_value",
+            force=True,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].force
+        mock_val = True
+        assert arg == mock_val
+
+
+def test_delete_team_folder_tree_flattened_error():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_team_folder_tree(
+            dataform.DeleteTeamFolderTreeRequest(),
+            name="name_value",
+            force=True,
+        )
+
+
+@pytest.mark.asyncio
+async def test_delete_team_folder_tree_flattened_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_team_folder_tree), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.delete_team_folder_tree(
+            name="name_value",
+            force=True,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].force
+        mock_val = True
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_delete_team_folder_tree_flattened_error_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.delete_team_folder_tree(
+            dataform.DeleteTeamFolderTreeRequest(),
+            name="name_value",
+            force=True,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.QueryTeamFolderContentsRequest(),
+        {},
     ],
 )
 def test_query_team_folder_contents(request_type, transport: str = "grpc"):
@@ -2663,7 +2806,7 @@ def test_query_team_folder_contents(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2714,12 +2857,13 @@ def test_query_team_folder_contents_non_empty_request_with_auto_populated_field(
         client.query_team_folder_contents(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.QueryTeamFolderContentsRequest(
+        request_msg = dataform.QueryTeamFolderContentsRequest(
             team_folder="team_folder_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_query_team_folder_contents_use_cached_wrapped_rpc():
@@ -2805,9 +2949,15 @@ async def test_query_team_folder_contents_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.QueryTeamFolderContentsRequest(),
+        {},
+    ],
+)
 async def test_query_team_folder_contents_async(
-    transport: str = "grpc_asyncio",
-    request_type=dataform.QueryTeamFolderContentsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2816,7 +2966,7 @@ async def test_query_team_folder_contents_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2839,11 +2989,6 @@ async def test_query_team_folder_contents_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.QueryTeamFolderContentsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_query_team_folder_contents_async_from_dict():
-    await test_query_team_folder_contents_async(request_type=dict)
 
 
 def test_query_team_folder_contents_field_headers():
@@ -3050,6 +3195,9 @@ def test_query_team_folder_contents_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -3147,6 +3295,8 @@ async def test_query_team_folder_contents_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3210,8 +3360,8 @@ async def test_query_team_folder_contents_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.SearchTeamFoldersRequest,
-        dict,
+        dataform.SearchTeamFoldersRequest(),
+        {},
     ],
 )
 def test_search_team_folders(request_type, transport: str = "grpc"):
@@ -3222,7 +3372,7 @@ def test_search_team_folders(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3273,12 +3423,13 @@ def test_search_team_folders_non_empty_request_with_auto_populated_field():
         client.search_team_folders(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.SearchTeamFoldersRequest(
+        request_msg = dataform.SearchTeamFoldersRequest(
             location="location_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_team_folders_use_cached_wrapped_rpc():
@@ -3363,9 +3514,14 @@ async def test_search_team_folders_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_search_team_folders_async(
-    transport: str = "grpc_asyncio", request_type=dataform.SearchTeamFoldersRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.SearchTeamFoldersRequest(),
+        {},
+    ],
+)
+async def test_search_team_folders_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3373,7 +3529,7 @@ async def test_search_team_folders_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3396,11 +3552,6 @@ async def test_search_team_folders_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchTeamFoldersAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_search_team_folders_async_from_dict():
-    await test_search_team_folders_async(request_type=dict)
 
 
 def test_search_team_folders_field_headers():
@@ -3519,6 +3670,9 @@ def test_search_team_folders_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -3614,6 +3768,8 @@ async def test_search_team_folders_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3675,8 +3831,8 @@ async def test_search_team_folders_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.GetFolderRequest,
-        dict,
+        dataform.GetFolderRequest(),
+        {},
     ],
 )
 def test_get_folder(request_type, transport: str = "grpc"):
@@ -3687,7 +3843,7 @@ def test_get_folder(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_folder), "__call__") as call:
@@ -3741,9 +3897,10 @@ def test_get_folder_non_empty_request_with_auto_populated_field():
         client.get_folder(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.GetFolderRequest(
+        request_msg = dataform.GetFolderRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_folder_use_cached_wrapped_rpc():
@@ -3822,9 +3979,14 @@ async def test_get_folder_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_folder_async(
-    transport: str = "grpc_asyncio", request_type=dataform.GetFolderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.GetFolderRequest(),
+        {},
+    ],
+)
+async def test_get_folder_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3832,7 +3994,7 @@ async def test_get_folder_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_folder), "__call__") as call:
@@ -3863,11 +4025,6 @@ async def test_get_folder_async(
     assert response.team_folder_name == "team_folder_name_value"
     assert response.internal_metadata == "internal_metadata_value"
     assert response.creator_iam_principal == "creator_iam_principal_value"
-
-
-@pytest.mark.asyncio
-async def test_get_folder_async_from_dict():
-    await test_get_folder_async(request_type=dict)
 
 
 def test_get_folder_field_headers():
@@ -4012,8 +4169,8 @@ async def test_get_folder_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.CreateFolderRequest,
-        dict,
+        dataform.CreateFolderRequest(),
+        {},
     ],
 )
 def test_create_folder(request_type, transport: str = "grpc"):
@@ -4024,7 +4181,7 @@ def test_create_folder(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_folder), "__call__") as call:
@@ -4079,10 +4236,11 @@ def test_create_folder_non_empty_request_with_auto_populated_field():
         client.create_folder(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.CreateFolderRequest(
+        request_msg = dataform.CreateFolderRequest(
             parent="parent_value",
             folder_id="folder_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_folder_use_cached_wrapped_rpc():
@@ -4163,9 +4321,14 @@ async def test_create_folder_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_folder_async(
-    transport: str = "grpc_asyncio", request_type=dataform.CreateFolderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CreateFolderRequest(),
+        {},
+    ],
+)
+async def test_create_folder_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4173,7 +4336,7 @@ async def test_create_folder_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_folder), "__call__") as call:
@@ -4204,11 +4367,6 @@ async def test_create_folder_async(
     assert response.team_folder_name == "team_folder_name_value"
     assert response.internal_metadata == "internal_metadata_value"
     assert response.creator_iam_principal == "creator_iam_principal_value"
-
-
-@pytest.mark.asyncio
-async def test_create_folder_async_from_dict():
-    await test_create_folder_async(request_type=dict)
 
 
 def test_create_folder_field_headers():
@@ -4363,8 +4521,8 @@ async def test_create_folder_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.UpdateFolderRequest,
-        dict,
+        dataform.UpdateFolderRequest(),
+        {},
     ],
 )
 def test_update_folder(request_type, transport: str = "grpc"):
@@ -4375,7 +4533,7 @@ def test_update_folder(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_folder), "__call__") as call:
@@ -4427,7 +4585,8 @@ def test_update_folder_non_empty_request_with_auto_populated_field():
         client.update_folder(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.UpdateFolderRequest()
+        request_msg = dataform.UpdateFolderRequest()
+        assert args[0] == request_msg
 
 
 def test_update_folder_use_cached_wrapped_rpc():
@@ -4508,9 +4667,14 @@ async def test_update_folder_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_folder_async(
-    transport: str = "grpc_asyncio", request_type=dataform.UpdateFolderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.UpdateFolderRequest(),
+        {},
+    ],
+)
+async def test_update_folder_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4518,7 +4682,7 @@ async def test_update_folder_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_folder), "__call__") as call:
@@ -4549,11 +4713,6 @@ async def test_update_folder_async(
     assert response.team_folder_name == "team_folder_name_value"
     assert response.internal_metadata == "internal_metadata_value"
     assert response.creator_iam_principal == "creator_iam_principal_value"
-
-
-@pytest.mark.asyncio
-async def test_update_folder_async_from_dict():
-    await test_update_folder_async(request_type=dict)
 
 
 def test_update_folder_field_headers():
@@ -4708,8 +4867,8 @@ async def test_update_folder_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.DeleteFolderRequest,
-        dict,
+        dataform.DeleteFolderRequest(),
+        {},
     ],
 )
 def test_delete_folder(request_type, transport: str = "grpc"):
@@ -4720,7 +4879,7 @@ def test_delete_folder(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_folder), "__call__") as call:
@@ -4761,9 +4920,10 @@ def test_delete_folder_non_empty_request_with_auto_populated_field():
         client.delete_folder(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.DeleteFolderRequest(
+        request_msg = dataform.DeleteFolderRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_folder_use_cached_wrapped_rpc():
@@ -4844,9 +5004,14 @@ async def test_delete_folder_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_folder_async(
-    transport: str = "grpc_asyncio", request_type=dataform.DeleteFolderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteFolderRequest(),
+        {},
+    ],
+)
+async def test_delete_folder_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4854,7 +5019,7 @@ async def test_delete_folder_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_folder), "__call__") as call:
@@ -4870,11 +5035,6 @@ async def test_delete_folder_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_folder_async_from_dict():
-    await test_delete_folder_async(request_type=dict)
 
 
 def test_delete_folder_field_headers():
@@ -5019,8 +5179,364 @@ async def test_delete_folder_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.QueryFolderContentsRequest,
-        dict,
+        dataform.DeleteFolderTreeRequest(),
+        {},
+    ],
+)
+def test_delete_folder_tree(request_type, transport: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_folder_tree), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.delete_folder_tree(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dataform.DeleteFolderTreeRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_delete_folder_tree_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dataform.DeleteFolderTreeRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_folder_tree), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.delete_folder_tree(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteFolderTreeRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_delete_folder_tree_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_folder_tree in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.delete_folder_tree] = (
+            mock_rpc
+        )
+        request = {}
+        client.delete_folder_tree(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.delete_folder_tree(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_folder_tree_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DataformAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.delete_folder_tree
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.delete_folder_tree
+        ] = mock_rpc
+
+        request = {}
+        await client.delete_folder_tree(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.delete_folder_tree(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteFolderTreeRequest(),
+        {},
+    ],
+)
+async def test_delete_folder_tree_async(request_type, transport: str = "grpc_asyncio"):
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_folder_tree), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.delete_folder_tree(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dataform.DeleteFolderTreeRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_delete_folder_tree_field_headers():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.DeleteFolderTreeRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_folder_tree), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.delete_folder_tree(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_delete_folder_tree_field_headers_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.DeleteFolderTreeRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_folder_tree), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.delete_folder_tree(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_delete_folder_tree_flattened():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_folder_tree), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.delete_folder_tree(
+            name="name_value",
+            force=True,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].force
+        mock_val = True
+        assert arg == mock_val
+
+
+def test_delete_folder_tree_flattened_error():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_folder_tree(
+            dataform.DeleteFolderTreeRequest(),
+            name="name_value",
+            force=True,
+        )
+
+
+@pytest.mark.asyncio
+async def test_delete_folder_tree_flattened_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_folder_tree), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.delete_folder_tree(
+            name="name_value",
+            force=True,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].force
+        mock_val = True
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_delete_folder_tree_flattened_error_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.delete_folder_tree(
+            dataform.DeleteFolderTreeRequest(),
+            name="name_value",
+            force=True,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.QueryFolderContentsRequest(),
+        {},
     ],
 )
 def test_query_folder_contents(request_type, transport: str = "grpc"):
@@ -5031,7 +5547,7 @@ def test_query_folder_contents(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5082,12 +5598,13 @@ def test_query_folder_contents_non_empty_request_with_auto_populated_field():
         client.query_folder_contents(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.QueryFolderContentsRequest(
+        request_msg = dataform.QueryFolderContentsRequest(
             folder="folder_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_query_folder_contents_use_cached_wrapped_rpc():
@@ -5173,8 +5690,15 @@ async def test_query_folder_contents_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.QueryFolderContentsRequest(),
+        {},
+    ],
+)
 async def test_query_folder_contents_async(
-    transport: str = "grpc_asyncio", request_type=dataform.QueryFolderContentsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5183,7 +5707,7 @@ async def test_query_folder_contents_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5206,11 +5730,6 @@ async def test_query_folder_contents_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.QueryFolderContentsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_query_folder_contents_async_from_dict():
-    await test_query_folder_contents_async(request_type=dict)
 
 
 def test_query_folder_contents_field_headers():
@@ -5415,6 +5934,9 @@ def test_query_folder_contents_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -5510,6 +6032,8 @@ async def test_query_folder_contents_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5571,8 +6095,8 @@ async def test_query_folder_contents_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.QueryUserRootContentsRequest,
-        dict,
+        dataform.QueryUserRootContentsRequest(),
+        {},
     ],
 )
 def test_query_user_root_contents(request_type, transport: str = "grpc"):
@@ -5583,7 +6107,7 @@ def test_query_user_root_contents(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5634,12 +6158,13 @@ def test_query_user_root_contents_non_empty_request_with_auto_populated_field():
         client.query_user_root_contents(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.QueryUserRootContentsRequest(
+        request_msg = dataform.QueryUserRootContentsRequest(
             location="location_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_query_user_root_contents_use_cached_wrapped_rpc():
@@ -5725,8 +6250,15 @@ async def test_query_user_root_contents_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.QueryUserRootContentsRequest(),
+        {},
+    ],
+)
 async def test_query_user_root_contents_async(
-    transport: str = "grpc_asyncio", request_type=dataform.QueryUserRootContentsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5735,7 +6267,7 @@ async def test_query_user_root_contents_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5758,11 +6290,6 @@ async def test_query_user_root_contents_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.QueryUserRootContentsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_query_user_root_contents_async_from_dict():
-    await test_query_user_root_contents_async(request_type=dict)
 
 
 def test_query_user_root_contents_field_headers():
@@ -5969,6 +6496,9 @@ def test_query_user_root_contents_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -6064,6 +6594,8 @@ async def test_query_user_root_contents_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -6125,8 +6657,8 @@ async def test_query_user_root_contents_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.MoveFolderRequest,
-        dict,
+        dataform.MoveFolderRequest(),
+        {},
     ],
 )
 def test_move_folder(request_type, transport: str = "grpc"):
@@ -6137,7 +6669,7 @@ def test_move_folder(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.move_folder), "__call__") as call:
@@ -6179,10 +6711,11 @@ def test_move_folder_non_empty_request_with_auto_populated_field():
         client.move_folder(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.MoveFolderRequest(
+        request_msg = dataform.MoveFolderRequest(
             name="name_value",
             destination_containing_folder="destination_containing_folder_value",
         )
+        assert args[0] == request_msg
 
 
 def test_move_folder_use_cached_wrapped_rpc():
@@ -6273,9 +6806,14 @@ async def test_move_folder_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_move_folder_async(
-    transport: str = "grpc_asyncio", request_type=dataform.MoveFolderRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.MoveFolderRequest(),
+        {},
+    ],
+)
+async def test_move_folder_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6283,7 +6821,7 @@ async def test_move_folder_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.move_folder), "__call__") as call:
@@ -6301,11 +6839,6 @@ async def test_move_folder_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_move_folder_async_from_dict():
-    await test_move_folder_async(request_type=dict)
 
 
 def test_move_folder_field_headers():
@@ -6464,8 +6997,8 @@ async def test_move_folder_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.ListRepositoriesRequest,
-        dict,
+        dataform.ListRepositoriesRequest(),
+        {},
     ],
 )
 def test_list_repositories(request_type, transport: str = "grpc"):
@@ -6476,7 +7009,7 @@ def test_list_repositories(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6529,12 +7062,13 @@ def test_list_repositories_non_empty_request_with_auto_populated_field():
         client.list_repositories(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.ListRepositoriesRequest(
+        request_msg = dataform.ListRepositoriesRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_repositories_use_cached_wrapped_rpc():
@@ -6617,9 +7151,14 @@ async def test_list_repositories_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_repositories_async(
-    transport: str = "grpc_asyncio", request_type=dataform.ListRepositoriesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.ListRepositoriesRequest(),
+        {},
+    ],
+)
+async def test_list_repositories_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6627,7 +7166,7 @@ async def test_list_repositories_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6652,11 +7191,6 @@ async def test_list_repositories_async(
     assert isinstance(response, pagers.ListRepositoriesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_repositories_async_from_dict():
-    await test_list_repositories_async(request_type=dict)
 
 
 def test_list_repositories_field_headers():
@@ -6861,6 +7395,9 @@ def test_list_repositories_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.Repository) for i in results)
@@ -6953,6 +7490,8 @@ async def test_list_repositories_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7011,8 +7550,8 @@ async def test_list_repositories_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.GetRepositoryRequest,
-        dict,
+        dataform.GetRepositoryRequest(),
+        {},
     ],
 )
 def test_get_repository(request_type, transport: str = "grpc"):
@@ -7023,7 +7562,7 @@ def test_get_repository(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_repository), "__call__") as call:
@@ -7086,9 +7625,10 @@ def test_get_repository_non_empty_request_with_auto_populated_field():
         client.get_repository(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.GetRepositoryRequest(
+        request_msg = dataform.GetRepositoryRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_repository_use_cached_wrapped_rpc():
@@ -7169,9 +7709,14 @@ async def test_get_repository_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_repository_async(
-    transport: str = "grpc_asyncio", request_type=dataform.GetRepositoryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.GetRepositoryRequest(),
+        {},
+    ],
+)
+async def test_get_repository_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7179,7 +7724,7 @@ async def test_get_repository_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_repository), "__call__") as call:
@@ -7219,11 +7764,6 @@ async def test_get_repository_async(
     assert response.service_account == "service_account_value"
     assert response.kms_key_name == "kms_key_name_value"
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_get_repository_async_from_dict():
-    await test_get_repository_async(request_type=dict)
 
 
 def test_get_repository_field_headers():
@@ -7368,8 +7908,8 @@ async def test_get_repository_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.CreateRepositoryRequest,
-        dict,
+        dataform.CreateRepositoryRequest(),
+        {},
     ],
 )
 def test_create_repository(request_type, transport: str = "grpc"):
@@ -7380,7 +7920,7 @@ def test_create_repository(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7448,10 +7988,11 @@ def test_create_repository_non_empty_request_with_auto_populated_field():
         client.create_repository(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.CreateRepositoryRequest(
+        request_msg = dataform.CreateRepositoryRequest(
             parent="parent_value",
             repository_id="repository_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_repository_use_cached_wrapped_rpc():
@@ -7534,9 +8075,14 @@ async def test_create_repository_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_repository_async(
-    transport: str = "grpc_asyncio", request_type=dataform.CreateRepositoryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CreateRepositoryRequest(),
+        {},
+    ],
+)
+async def test_create_repository_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7544,7 +8090,7 @@ async def test_create_repository_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7586,11 +8132,6 @@ async def test_create_repository_async(
     assert response.service_account == "service_account_value"
     assert response.kms_key_name == "kms_key_name_value"
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_create_repository_async_from_dict():
-    await test_create_repository_async(request_type=dict)
 
 
 def test_create_repository_field_headers():
@@ -7763,8 +8304,8 @@ async def test_create_repository_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.UpdateRepositoryRequest,
-        dict,
+        dataform.UpdateRepositoryRequest(),
+        {},
     ],
 )
 def test_update_repository(request_type, transport: str = "grpc"):
@@ -7775,7 +8316,7 @@ def test_update_repository(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7840,7 +8381,8 @@ def test_update_repository_non_empty_request_with_auto_populated_field():
         client.update_repository(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.UpdateRepositoryRequest()
+        request_msg = dataform.UpdateRepositoryRequest()
+        assert args[0] == request_msg
 
 
 def test_update_repository_use_cached_wrapped_rpc():
@@ -7923,9 +8465,14 @@ async def test_update_repository_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_repository_async(
-    transport: str = "grpc_asyncio", request_type=dataform.UpdateRepositoryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.UpdateRepositoryRequest(),
+        {},
+    ],
+)
+async def test_update_repository_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7933,7 +8480,7 @@ async def test_update_repository_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7975,11 +8522,6 @@ async def test_update_repository_async(
     assert response.service_account == "service_account_value"
     assert response.kms_key_name == "kms_key_name_value"
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_update_repository_async_from_dict():
-    await test_update_repository_async(request_type=dict)
 
 
 def test_update_repository_field_headers():
@@ -8142,8 +8684,8 @@ async def test_update_repository_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.DeleteRepositoryRequest,
-        dict,
+        dataform.DeleteRepositoryRequest(),
+        {},
     ],
 )
 def test_delete_repository(request_type, transport: str = "grpc"):
@@ -8154,7 +8696,7 @@ def test_delete_repository(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8199,9 +8741,10 @@ def test_delete_repository_non_empty_request_with_auto_populated_field():
         client.delete_repository(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.DeleteRepositoryRequest(
+        request_msg = dataform.DeleteRepositoryRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_repository_use_cached_wrapped_rpc():
@@ -8284,9 +8827,14 @@ async def test_delete_repository_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_repository_async(
-    transport: str = "grpc_asyncio", request_type=dataform.DeleteRepositoryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteRepositoryRequest(),
+        {},
+    ],
+)
+async def test_delete_repository_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8294,7 +8842,7 @@ async def test_delete_repository_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8312,11 +8860,6 @@ async def test_delete_repository_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_repository_async_from_dict():
-    await test_delete_repository_async(request_type=dict)
 
 
 def test_delete_repository_field_headers():
@@ -8469,8 +9012,367 @@ async def test_delete_repository_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.MoveRepositoryRequest,
-        dict,
+        dataform.DeleteRepositoryLongRunningRequest(),
+        {},
+    ],
+)
+def test_delete_repository_long_running(request_type, transport: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_repository_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.delete_repository_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dataform.DeleteRepositoryLongRunningRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_delete_repository_long_running_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dataform.DeleteRepositoryLongRunningRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_repository_long_running), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.delete_repository_long_running(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteRepositoryLongRunningRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_delete_repository_long_running_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_repository_long_running
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.delete_repository_long_running
+        ] = mock_rpc
+        request = {}
+        client.delete_repository_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.delete_repository_long_running(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_repository_long_running_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DataformAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.delete_repository_long_running
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.delete_repository_long_running
+        ] = mock_rpc
+
+        request = {}
+        await client.delete_repository_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.delete_repository_long_running(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteRepositoryLongRunningRequest(),
+        {},
+    ],
+)
+async def test_delete_repository_long_running_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_repository_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.delete_repository_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dataform.DeleteRepositoryLongRunningRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_delete_repository_long_running_field_headers():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.DeleteRepositoryLongRunningRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_repository_long_running), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.delete_repository_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_delete_repository_long_running_field_headers_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.DeleteRepositoryLongRunningRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_repository_long_running), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.delete_repository_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_delete_repository_long_running_flattened():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_repository_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.delete_repository_long_running(
+            name="name_value",
+            force=True,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].force
+        mock_val = True
+        assert arg == mock_val
+
+
+def test_delete_repository_long_running_flattened_error():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_repository_long_running(
+            dataform.DeleteRepositoryLongRunningRequest(),
+            name="name_value",
+            force=True,
+        )
+
+
+@pytest.mark.asyncio
+async def test_delete_repository_long_running_flattened_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_repository_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.delete_repository_long_running(
+            name="name_value",
+            force=True,
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+        arg = args[0].force
+        mock_val = True
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_delete_repository_long_running_flattened_error_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.delete_repository_long_running(
+            dataform.DeleteRepositoryLongRunningRequest(),
+            name="name_value",
+            force=True,
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.MoveRepositoryRequest(),
+        {},
     ],
 )
 def test_move_repository(request_type, transport: str = "grpc"):
@@ -8481,7 +9383,7 @@ def test_move_repository(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.move_repository), "__call__") as call:
@@ -8523,10 +9425,11 @@ def test_move_repository_non_empty_request_with_auto_populated_field():
         client.move_repository(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.MoveRepositoryRequest(
+        request_msg = dataform.MoveRepositoryRequest(
             name="name_value",
             destination_containing_folder="destination_containing_folder_value",
         )
+        assert args[0] == request_msg
 
 
 def test_move_repository_use_cached_wrapped_rpc():
@@ -8617,9 +9520,14 @@ async def test_move_repository_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_move_repository_async(
-    transport: str = "grpc_asyncio", request_type=dataform.MoveRepositoryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.MoveRepositoryRequest(),
+        {},
+    ],
+)
+async def test_move_repository_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8627,7 +9535,7 @@ async def test_move_repository_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.move_repository), "__call__") as call:
@@ -8645,11 +9553,6 @@ async def test_move_repository_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_move_repository_async_from_dict():
-    await test_move_repository_async(request_type=dict)
 
 
 def test_move_repository_field_headers():
@@ -8808,8 +9711,8 @@ async def test_move_repository_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.CommitRepositoryChangesRequest,
-        dict,
+        dataform.CommitRepositoryChangesRequest(),
+        {},
     ],
 )
 def test_commit_repository_changes(request_type, transport: str = "grpc"):
@@ -8820,7 +9723,7 @@ def test_commit_repository_changes(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8869,10 +9772,11 @@ def test_commit_repository_changes_non_empty_request_with_auto_populated_field()
         client.commit_repository_changes(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.CommitRepositoryChangesRequest(
+        request_msg = dataform.CommitRepositoryChangesRequest(
             name="name_value",
             required_head_commit_sha="required_head_commit_sha_value",
         )
+        assert args[0] == request_msg
 
 
 def test_commit_repository_changes_use_cached_wrapped_rpc():
@@ -8958,9 +9862,15 @@ async def test_commit_repository_changes_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CommitRepositoryChangesRequest(),
+        {},
+    ],
+)
 async def test_commit_repository_changes_async(
-    transport: str = "grpc_asyncio",
-    request_type=dataform.CommitRepositoryChangesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8969,7 +9879,7 @@ async def test_commit_repository_changes_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8992,11 +9902,6 @@ async def test_commit_repository_changes_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.CommitRepositoryChangesResponse)
     assert response.commit_sha == "commit_sha_value"
-
-
-@pytest.mark.asyncio
-async def test_commit_repository_changes_async_from_dict():
-    await test_commit_repository_changes_async(request_type=dict)
 
 
 def test_commit_repository_changes_field_headers():
@@ -9067,8 +9972,8 @@ async def test_commit_repository_changes_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.ReadRepositoryFileRequest,
-        dict,
+        dataform.ReadRepositoryFileRequest(),
+        {},
     ],
 )
 def test_read_repository_file(request_type, transport: str = "grpc"):
@@ -9079,7 +9984,7 @@ def test_read_repository_file(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9129,11 +10034,12 @@ def test_read_repository_file_non_empty_request_with_auto_populated_field():
         client.read_repository_file(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.ReadRepositoryFileRequest(
+        request_msg = dataform.ReadRepositoryFileRequest(
             name="name_value",
             commit_sha="commit_sha_value",
             path="path_value",
         )
+        assert args[0] == request_msg
 
 
 def test_read_repository_file_use_cached_wrapped_rpc():
@@ -9218,8 +10124,15 @@ async def test_read_repository_file_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.ReadRepositoryFileRequest(),
+        {},
+    ],
+)
 async def test_read_repository_file_async(
-    transport: str = "grpc_asyncio", request_type=dataform.ReadRepositoryFileRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9228,7 +10141,7 @@ async def test_read_repository_file_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9251,11 +10164,6 @@ async def test_read_repository_file_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.ReadRepositoryFileResponse)
     assert response.contents == b"contents_blob"
-
-
-@pytest.mark.asyncio
-async def test_read_repository_file_async_from_dict():
-    await test_read_repository_file_async(request_type=dict)
 
 
 def test_read_repository_file_field_headers():
@@ -9326,8 +10234,8 @@ async def test_read_repository_file_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.QueryRepositoryDirectoryContentsRequest,
-        dict,
+        dataform.QueryRepositoryDirectoryContentsRequest(),
+        {},
     ],
 )
 def test_query_repository_directory_contents(request_type, transport: str = "grpc"):
@@ -9338,7 +10246,7 @@ def test_query_repository_directory_contents(request_type, transport: str = "grp
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9389,12 +10297,13 @@ def test_query_repository_directory_contents_non_empty_request_with_auto_populat
         client.query_repository_directory_contents(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.QueryRepositoryDirectoryContentsRequest(
+        request_msg = dataform.QueryRepositoryDirectoryContentsRequest(
             name="name_value",
             commit_sha="commit_sha_value",
             path="path_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_query_repository_directory_contents_use_cached_wrapped_rpc():
@@ -9480,9 +10389,15 @@ async def test_query_repository_directory_contents_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.QueryRepositoryDirectoryContentsRequest(),
+        {},
+    ],
+)
 async def test_query_repository_directory_contents_async(
-    transport: str = "grpc_asyncio",
-    request_type=dataform.QueryRepositoryDirectoryContentsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9491,7 +10406,7 @@ async def test_query_repository_directory_contents_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9514,11 +10429,6 @@ async def test_query_repository_directory_contents_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.QueryRepositoryDirectoryContentsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_query_repository_directory_contents_async_from_dict():
-    await test_query_repository_directory_contents_async(request_type=dict)
 
 
 def test_query_repository_directory_contents_field_headers():
@@ -9639,6 +10549,9 @@ def test_query_repository_directory_contents_pager(transport_name: str = "grpc")
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.DirectoryEntry) for i in results)
@@ -9731,6 +10644,8 @@ async def test_query_repository_directory_contents_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -9791,8 +10706,8 @@ async def test_query_repository_directory_contents_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.FetchRepositoryHistoryRequest,
-        dict,
+        dataform.FetchRepositoryHistoryRequest(),
+        {},
     ],
 )
 def test_fetch_repository_history(request_type, transport: str = "grpc"):
@@ -9803,7 +10718,7 @@ def test_fetch_repository_history(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9852,10 +10767,11 @@ def test_fetch_repository_history_non_empty_request_with_auto_populated_field():
         client.fetch_repository_history(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.FetchRepositoryHistoryRequest(
+        request_msg = dataform.FetchRepositoryHistoryRequest(
             name="name_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_repository_history_use_cached_wrapped_rpc():
@@ -9941,8 +10857,15 @@ async def test_fetch_repository_history_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.FetchRepositoryHistoryRequest(),
+        {},
+    ],
+)
 async def test_fetch_repository_history_async(
-    transport: str = "grpc_asyncio", request_type=dataform.FetchRepositoryHistoryRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9951,7 +10874,7 @@ async def test_fetch_repository_history_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9974,11 +10897,6 @@ async def test_fetch_repository_history_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.FetchRepositoryHistoryAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_fetch_repository_history_async_from_dict():
-    await test_fetch_repository_history_async(request_type=dict)
 
 
 def test_fetch_repository_history_field_headers():
@@ -10099,6 +11017,9 @@ def test_fetch_repository_history_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.CommitLogEntry) for i in results)
@@ -10191,6 +11112,8 @@ async def test_fetch_repository_history_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10249,8 +11172,8 @@ async def test_fetch_repository_history_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.ComputeRepositoryAccessTokenStatusRequest,
-        dict,
+        dataform.ComputeRepositoryAccessTokenStatusRequest(),
+        {},
     ],
 )
 def test_compute_repository_access_token_status(request_type, transport: str = "grpc"):
@@ -10261,7 +11184,7 @@ def test_compute_repository_access_token_status(request_type, transport: str = "
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10312,9 +11235,10 @@ def test_compute_repository_access_token_status_non_empty_request_with_auto_popu
         client.compute_repository_access_token_status(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.ComputeRepositoryAccessTokenStatusRequest(
+        request_msg = dataform.ComputeRepositoryAccessTokenStatusRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_compute_repository_access_token_status_use_cached_wrapped_rpc():
@@ -10400,9 +11324,15 @@ async def test_compute_repository_access_token_status_async_use_cached_wrapped_r
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.ComputeRepositoryAccessTokenStatusRequest(),
+        {},
+    ],
+)
 async def test_compute_repository_access_token_status_async(
-    transport: str = "grpc_asyncio",
-    request_type=dataform.ComputeRepositoryAccessTokenStatusRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10411,7 +11341,7 @@ async def test_compute_repository_access_token_status_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10437,11 +11367,6 @@ async def test_compute_repository_access_token_status_async(
         response.token_status
         == dataform.ComputeRepositoryAccessTokenStatusResponse.TokenStatus.NOT_FOUND
     )
-
-
-@pytest.mark.asyncio
-async def test_compute_repository_access_token_status_async_from_dict():
-    await test_compute_repository_access_token_status_async(request_type=dict)
 
 
 def test_compute_repository_access_token_status_field_headers():
@@ -10512,8 +11437,8 @@ async def test_compute_repository_access_token_status_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.FetchRemoteBranchesRequest,
-        dict,
+        dataform.FetchRemoteBranchesRequest(),
+        {},
     ],
 )
 def test_fetch_remote_branches(request_type, transport: str = "grpc"):
@@ -10524,7 +11449,7 @@ def test_fetch_remote_branches(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10572,9 +11497,10 @@ def test_fetch_remote_branches_non_empty_request_with_auto_populated_field():
         client.fetch_remote_branches(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.FetchRemoteBranchesRequest(
+        request_msg = dataform.FetchRemoteBranchesRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_remote_branches_use_cached_wrapped_rpc():
@@ -10660,8 +11586,15 @@ async def test_fetch_remote_branches_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.FetchRemoteBranchesRequest(),
+        {},
+    ],
+)
 async def test_fetch_remote_branches_async(
-    transport: str = "grpc_asyncio", request_type=dataform.FetchRemoteBranchesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -10670,7 +11603,7 @@ async def test_fetch_remote_branches_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10693,11 +11626,6 @@ async def test_fetch_remote_branches_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.FetchRemoteBranchesResponse)
     assert response.branches == ["branches_value"]
-
-
-@pytest.mark.asyncio
-async def test_fetch_remote_branches_async_from_dict():
-    await test_fetch_remote_branches_async(request_type=dict)
 
 
 def test_fetch_remote_branches_field_headers():
@@ -10768,8 +11696,8 @@ async def test_fetch_remote_branches_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.ListWorkspacesRequest,
-        dict,
+        dataform.ListWorkspacesRequest(),
+        {},
     ],
 )
 def test_list_workspaces(request_type, transport: str = "grpc"):
@@ -10780,7 +11708,7 @@ def test_list_workspaces(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_workspaces), "__call__") as call:
@@ -10829,12 +11757,13 @@ def test_list_workspaces_non_empty_request_with_auto_populated_field():
         client.list_workspaces(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.ListWorkspacesRequest(
+        request_msg = dataform.ListWorkspacesRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_workspaces_use_cached_wrapped_rpc():
@@ -10915,9 +11844,14 @@ async def test_list_workspaces_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_workspaces_async(
-    transport: str = "grpc_asyncio", request_type=dataform.ListWorkspacesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.ListWorkspacesRequest(),
+        {},
+    ],
+)
+async def test_list_workspaces_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10925,7 +11859,7 @@ async def test_list_workspaces_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_workspaces), "__call__") as call:
@@ -10948,11 +11882,6 @@ async def test_list_workspaces_async(
     assert isinstance(response, pagers.ListWorkspacesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_workspaces_async_from_dict():
-    await test_list_workspaces_async(request_type=dict)
 
 
 def test_list_workspaces_field_headers():
@@ -11147,6 +12076,9 @@ def test_list_workspaces_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.Workspace) for i in results)
@@ -11235,6 +12167,8 @@ async def test_list_workspaces_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -11291,8 +12225,8 @@ async def test_list_workspaces_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.GetWorkspaceRequest,
-        dict,
+        dataform.GetWorkspaceRequest(),
+        {},
     ],
 )
 def test_get_workspace(request_type, transport: str = "grpc"):
@@ -11303,7 +12237,7 @@ def test_get_workspace(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_workspace), "__call__") as call:
@@ -11312,6 +12246,10 @@ def test_get_workspace(request_type, transport: str = "grpc"):
             name="name_value",
             internal_metadata="internal_metadata_value",
             disable_moves=True,
+            original_branch="original_branch_value",
+            enable_branch_management=True,
+            depth=533,
+            shallow=True,
         )
         response = client.get_workspace(request)
 
@@ -11326,6 +12264,10 @@ def test_get_workspace(request_type, transport: str = "grpc"):
     assert response.name == "name_value"
     assert response.internal_metadata == "internal_metadata_value"
     assert response.disable_moves is True
+    assert response.original_branch == "original_branch_value"
+    assert response.enable_branch_management is True
+    assert response.depth == 533
+    assert response.shallow is True
 
 
 def test_get_workspace_non_empty_request_with_auto_populated_field():
@@ -11351,9 +12293,10 @@ def test_get_workspace_non_empty_request_with_auto_populated_field():
         client.get_workspace(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.GetWorkspaceRequest(
+        request_msg = dataform.GetWorkspaceRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_workspace_use_cached_wrapped_rpc():
@@ -11434,9 +12377,14 @@ async def test_get_workspace_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_workspace_async(
-    transport: str = "grpc_asyncio", request_type=dataform.GetWorkspaceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.GetWorkspaceRequest(),
+        {},
+    ],
+)
+async def test_get_workspace_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11444,7 +12392,7 @@ async def test_get_workspace_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_workspace), "__call__") as call:
@@ -11454,6 +12402,10 @@ async def test_get_workspace_async(
                 name="name_value",
                 internal_metadata="internal_metadata_value",
                 disable_moves=True,
+                original_branch="original_branch_value",
+                enable_branch_management=True,
+                depth=533,
+                shallow=True,
             )
         )
         response = await client.get_workspace(request)
@@ -11469,11 +12421,10 @@ async def test_get_workspace_async(
     assert response.name == "name_value"
     assert response.internal_metadata == "internal_metadata_value"
     assert response.disable_moves is True
-
-
-@pytest.mark.asyncio
-async def test_get_workspace_async_from_dict():
-    await test_get_workspace_async(request_type=dict)
+    assert response.original_branch == "original_branch_value"
+    assert response.enable_branch_management is True
+    assert response.depth == 533
+    assert response.shallow is True
 
 
 def test_get_workspace_field_headers():
@@ -11618,8 +12569,8 @@ async def test_get_workspace_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.CreateWorkspaceRequest,
-        dict,
+        dataform.CreateWorkspaceRequest(),
+        {},
     ],
 )
 def test_create_workspace(request_type, transport: str = "grpc"):
@@ -11630,7 +12581,7 @@ def test_create_workspace(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_workspace), "__call__") as call:
@@ -11639,6 +12590,10 @@ def test_create_workspace(request_type, transport: str = "grpc"):
             name="name_value",
             internal_metadata="internal_metadata_value",
             disable_moves=True,
+            original_branch="original_branch_value",
+            enable_branch_management=True,
+            depth=533,
+            shallow=True,
         )
         response = client.create_workspace(request)
 
@@ -11653,6 +12608,10 @@ def test_create_workspace(request_type, transport: str = "grpc"):
     assert response.name == "name_value"
     assert response.internal_metadata == "internal_metadata_value"
     assert response.disable_moves is True
+    assert response.original_branch == "original_branch_value"
+    assert response.enable_branch_management is True
+    assert response.depth == 533
+    assert response.shallow is True
 
 
 def test_create_workspace_non_empty_request_with_auto_populated_field():
@@ -11679,10 +12638,11 @@ def test_create_workspace_non_empty_request_with_auto_populated_field():
         client.create_workspace(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.CreateWorkspaceRequest(
+        request_msg = dataform.CreateWorkspaceRequest(
             parent="parent_value",
             workspace_id="workspace_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_workspace_use_cached_wrapped_rpc():
@@ -11765,9 +12725,14 @@ async def test_create_workspace_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_workspace_async(
-    transport: str = "grpc_asyncio", request_type=dataform.CreateWorkspaceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CreateWorkspaceRequest(),
+        {},
+    ],
+)
+async def test_create_workspace_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11775,7 +12740,7 @@ async def test_create_workspace_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_workspace), "__call__") as call:
@@ -11785,6 +12750,10 @@ async def test_create_workspace_async(
                 name="name_value",
                 internal_metadata="internal_metadata_value",
                 disable_moves=True,
+                original_branch="original_branch_value",
+                enable_branch_management=True,
+                depth=533,
+                shallow=True,
             )
         )
         response = await client.create_workspace(request)
@@ -11800,11 +12769,10 @@ async def test_create_workspace_async(
     assert response.name == "name_value"
     assert response.internal_metadata == "internal_metadata_value"
     assert response.disable_moves is True
-
-
-@pytest.mark.asyncio
-async def test_create_workspace_async_from_dict():
-    await test_create_workspace_async(request_type=dict)
+    assert response.original_branch == "original_branch_value"
+    assert response.enable_branch_management is True
+    assert response.depth == 533
+    assert response.shallow is True
 
 
 def test_create_workspace_field_headers():
@@ -11969,8 +12937,379 @@ async def test_create_workspace_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.DeleteWorkspaceRequest,
-        dict,
+        dataform.CreateWorkspaceRequest(),
+        {},
+    ],
+)
+def test_create_workspace_long_running(request_type, transport: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_workspace_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.create_workspace_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dataform.CreateWorkspaceRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_create_workspace_long_running_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dataform.CreateWorkspaceRequest(
+        parent="parent_value",
+        workspace_id="workspace_id_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_workspace_long_running), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.create_workspace_long_running(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.CreateWorkspaceRequest(
+            parent="parent_value",
+            workspace_id="workspace_id_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_create_workspace_long_running_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_workspace_long_running
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.create_workspace_long_running
+        ] = mock_rpc
+        request = {}
+        client.create_workspace_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.create_workspace_long_running(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_create_workspace_long_running_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DataformAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.create_workspace_long_running
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.create_workspace_long_running
+        ] = mock_rpc
+
+        request = {}
+        await client.create_workspace_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.create_workspace_long_running(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CreateWorkspaceRequest(),
+        {},
+    ],
+)
+async def test_create_workspace_long_running_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_workspace_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.create_workspace_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dataform.CreateWorkspaceRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_create_workspace_long_running_field_headers():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.CreateWorkspaceRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_workspace_long_running), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.create_workspace_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_create_workspace_long_running_field_headers_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.CreateWorkspaceRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_workspace_long_running), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.create_workspace_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_create_workspace_long_running_flattened():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_workspace_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.create_workspace_long_running(
+            parent="parent_value",
+            workspace=dataform.Workspace(name="name_value"),
+            workspace_id="workspace_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].workspace
+        mock_val = dataform.Workspace(name="name_value")
+        assert arg == mock_val
+        arg = args[0].workspace_id
+        mock_val = "workspace_id_value"
+        assert arg == mock_val
+
+
+def test_create_workspace_long_running_flattened_error():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_workspace_long_running(
+            dataform.CreateWorkspaceRequest(),
+            parent="parent_value",
+            workspace=dataform.Workspace(name="name_value"),
+            workspace_id="workspace_id_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_workspace_long_running_flattened_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_workspace_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.create_workspace_long_running(
+            parent="parent_value",
+            workspace=dataform.Workspace(name="name_value"),
+            workspace_id="workspace_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].workspace
+        mock_val = dataform.Workspace(name="name_value")
+        assert arg == mock_val
+        arg = args[0].workspace_id
+        mock_val = "workspace_id_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_create_workspace_long_running_flattened_error_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.create_workspace_long_running(
+            dataform.CreateWorkspaceRequest(),
+            parent="parent_value",
+            workspace=dataform.Workspace(name="name_value"),
+            workspace_id="workspace_id_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteWorkspaceRequest(),
+        {},
     ],
 )
 def test_delete_workspace(request_type, transport: str = "grpc"):
@@ -11981,7 +13320,7 @@ def test_delete_workspace(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_workspace), "__call__") as call:
@@ -12022,9 +13361,10 @@ def test_delete_workspace_non_empty_request_with_auto_populated_field():
         client.delete_workspace(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.DeleteWorkspaceRequest(
+        request_msg = dataform.DeleteWorkspaceRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_workspace_use_cached_wrapped_rpc():
@@ -12107,9 +13447,14 @@ async def test_delete_workspace_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_workspace_async(
-    transport: str = "grpc_asyncio", request_type=dataform.DeleteWorkspaceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteWorkspaceRequest(),
+        {},
+    ],
+)
+async def test_delete_workspace_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12117,7 +13462,7 @@ async def test_delete_workspace_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_workspace), "__call__") as call:
@@ -12133,11 +13478,6 @@ async def test_delete_workspace_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_workspace_async_from_dict():
-    await test_delete_workspace_async(request_type=dict)
 
 
 def test_delete_workspace_field_headers():
@@ -12282,8 +13622,8 @@ async def test_delete_workspace_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.InstallNpmPackagesRequest,
-        dict,
+        dataform.InstallNpmPackagesRequest(),
+        {},
     ],
 )
 def test_install_npm_packages(request_type, transport: str = "grpc"):
@@ -12294,7 +13634,7 @@ def test_install_npm_packages(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12339,9 +13679,10 @@ def test_install_npm_packages_non_empty_request_with_auto_populated_field():
         client.install_npm_packages(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.InstallNpmPackagesRequest(
+        request_msg = dataform.InstallNpmPackagesRequest(
             workspace="workspace_value",
         )
+        assert args[0] == request_msg
 
 
 def test_install_npm_packages_use_cached_wrapped_rpc():
@@ -12426,8 +13767,15 @@ async def test_install_npm_packages_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.InstallNpmPackagesRequest(),
+        {},
+    ],
+)
 async def test_install_npm_packages_async(
-    transport: str = "grpc_asyncio", request_type=dataform.InstallNpmPackagesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -12436,7 +13784,7 @@ async def test_install_npm_packages_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12456,11 +13804,6 @@ async def test_install_npm_packages_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.InstallNpmPackagesResponse)
-
-
-@pytest.mark.asyncio
-async def test_install_npm_packages_async_from_dict():
-    await test_install_npm_packages_async(request_type=dict)
 
 
 def test_install_npm_packages_field_headers():
@@ -12531,8 +13874,8 @@ async def test_install_npm_packages_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.PullGitCommitsRequest,
-        dict,
+        dataform.PullGitCommitsRequest(),
+        {},
     ],
 )
 def test_pull_git_commits(request_type, transport: str = "grpc"):
@@ -12543,7 +13886,7 @@ def test_pull_git_commits(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.pull_git_commits), "__call__") as call:
@@ -12585,10 +13928,11 @@ def test_pull_git_commits_non_empty_request_with_auto_populated_field():
         client.pull_git_commits(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.PullGitCommitsRequest(
+        request_msg = dataform.PullGitCommitsRequest(
             name="name_value",
             remote_branch="remote_branch_value",
         )
+        assert args[0] == request_msg
 
 
 def test_pull_git_commits_use_cached_wrapped_rpc():
@@ -12671,9 +14015,14 @@ async def test_pull_git_commits_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_pull_git_commits_async(
-    transport: str = "grpc_asyncio", request_type=dataform.PullGitCommitsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.PullGitCommitsRequest(),
+        {},
+    ],
+)
+async def test_pull_git_commits_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12681,7 +14030,7 @@ async def test_pull_git_commits_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.pull_git_commits), "__call__") as call:
@@ -12699,11 +14048,6 @@ async def test_pull_git_commits_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.PullGitCommitsResponse)
-
-
-@pytest.mark.asyncio
-async def test_pull_git_commits_async_from_dict():
-    await test_pull_git_commits_async(request_type=dict)
 
 
 def test_pull_git_commits_field_headers():
@@ -12770,8 +14114,1476 @@ async def test_pull_git_commits_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.PushGitCommitsRequest,
-        dict,
+        dataform.SyncWorkspaceRefsRequest(),
+        {},
+    ],
+)
+def test_sync_workspace_refs(request_type, transport: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.sync_workspace_refs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dataform.SyncWorkspaceRefsResponse()
+        response = client.sync_workspace_refs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dataform.SyncWorkspaceRefsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dataform.SyncWorkspaceRefsResponse)
+
+
+def test_sync_workspace_refs_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dataform.SyncWorkspaceRefsRequest(
+        name="name_value",
+        remote_branch_name="remote_branch_name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.sync_workspace_refs), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.sync_workspace_refs(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.SyncWorkspaceRefsRequest(
+            name="name_value",
+            remote_branch_name="remote_branch_name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_sync_workspace_refs_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.sync_workspace_refs in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.sync_workspace_refs] = (
+            mock_rpc
+        )
+        request = {}
+        client.sync_workspace_refs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.sync_workspace_refs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_sync_workspace_refs_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DataformAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.sync_workspace_refs
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.sync_workspace_refs
+        ] = mock_rpc
+
+        request = {}
+        await client.sync_workspace_refs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.sync_workspace_refs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.SyncWorkspaceRefsRequest(),
+        {},
+    ],
+)
+async def test_sync_workspace_refs_async(request_type, transport: str = "grpc_asyncio"):
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.sync_workspace_refs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.SyncWorkspaceRefsResponse()
+        )
+        response = await client.sync_workspace_refs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dataform.SyncWorkspaceRefsRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dataform.SyncWorkspaceRefsResponse)
+
+
+def test_sync_workspace_refs_field_headers():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.SyncWorkspaceRefsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.sync_workspace_refs), "__call__"
+    ) as call:
+        call.return_value = dataform.SyncWorkspaceRefsResponse()
+        client.sync_workspace_refs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_sync_workspace_refs_field_headers_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.SyncWorkspaceRefsRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.sync_workspace_refs), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.SyncWorkspaceRefsResponse()
+        )
+        await client.sync_workspace_refs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.FetchWorkspaceBranchesRequest(),
+        {},
+    ],
+)
+def test_fetch_workspace_branches(request_type, transport: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_branches), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dataform.FetchWorkspaceBranchesResponse(
+            next_page_token="next_page_token_value",
+        )
+        response = client.fetch_workspace_branches(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dataform.FetchWorkspaceBranchesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FetchWorkspaceBranchesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_fetch_workspace_branches_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dataform.FetchWorkspaceBranchesRequest(
+        name="name_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_branches), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.fetch_workspace_branches(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.FetchWorkspaceBranchesRequest(
+            name="name_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_fetch_workspace_branches_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_workspace_branches
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_workspace_branches
+        ] = mock_rpc
+        request = {}
+        client.fetch_workspace_branches(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_workspace_branches(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_fetch_workspace_branches_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DataformAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.fetch_workspace_branches
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.fetch_workspace_branches
+        ] = mock_rpc
+
+        request = {}
+        await client.fetch_workspace_branches(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.fetch_workspace_branches(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.FetchWorkspaceBranchesRequest(),
+        {},
+    ],
+)
+async def test_fetch_workspace_branches_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_branches), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.FetchWorkspaceBranchesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        response = await client.fetch_workspace_branches(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dataform.FetchWorkspaceBranchesRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FetchWorkspaceBranchesAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+def test_fetch_workspace_branches_field_headers():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.FetchWorkspaceBranchesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_branches), "__call__"
+    ) as call:
+        call.return_value = dataform.FetchWorkspaceBranchesResponse()
+        client.fetch_workspace_branches(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_workspace_branches_field_headers_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.FetchWorkspaceBranchesRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_branches), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.FetchWorkspaceBranchesResponse()
+        )
+        await client.fetch_workspace_branches(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_fetch_workspace_branches_pager(transport_name: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_branches), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                ],
+                next_page_token="abc",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[],
+                next_page_token="def",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                ],
+                next_page_token="ghi",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.fetch_workspace_branches(
+            request={}, retry=retry, timeout=timeout
+        )
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, dataform.BranchMetadata) for i in results)
+
+
+def test_fetch_workspace_branches_pages(transport_name: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_branches), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                ],
+                next_page_token="abc",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[],
+                next_page_token="def",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                ],
+                next_page_token="ghi",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.fetch_workspace_branches(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_fetch_workspace_branches_async_pager():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_branches),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                ],
+                next_page_token="abc",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[],
+                next_page_token="def",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                ],
+                next_page_token="ghi",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.fetch_workspace_branches(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, dataform.BranchMetadata) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_fetch_workspace_branches_async_pages():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_branches),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                ],
+                next_page_token="abc",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[],
+                next_page_token="def",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                ],
+                next_page_token="ghi",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (await client.fetch_workspace_branches(request={})).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteBranchRequest(),
+        {},
+    ],
+)
+def test_delete_branch(request_type, transport: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.delete_branch), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dataform.DeleteBranchResponse()
+        response = client.delete_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dataform.DeleteBranchRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dataform.DeleteBranchResponse)
+
+
+def test_delete_branch_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dataform.DeleteBranchRequest(
+        name="name_value",
+        branch="branch_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.delete_branch), "__call__") as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.delete_branch(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteBranchRequest(
+            name="name_value",
+            branch="branch_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_delete_branch_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.delete_branch in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.delete_branch] = mock_rpc
+        request = {}
+        client.delete_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.delete_branch(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_branch_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DataformAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.delete_branch
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.delete_branch
+        ] = mock_rpc
+
+        request = {}
+        await client.delete_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.delete_branch(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteBranchRequest(),
+        {},
+    ],
+)
+async def test_delete_branch_async(request_type, transport: str = "grpc_asyncio"):
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.delete_branch), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.DeleteBranchResponse()
+        )
+        response = await client.delete_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dataform.DeleteBranchRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dataform.DeleteBranchResponse)
+
+
+def test_delete_branch_field_headers():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.DeleteBranchRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.delete_branch), "__call__") as call:
+        call.return_value = dataform.DeleteBranchResponse()
+        client.delete_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_delete_branch_field_headers_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.DeleteBranchRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(type(client.transport.delete_branch), "__call__") as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.DeleteBranchResponse()
+        )
+        await client.delete_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CheckoutWorkspaceBranchRequest(),
+        {},
+    ],
+)
+def test_checkout_workspace_branch(request_type, transport: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.checkout_workspace_branch), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = None
+        response = client.checkout_workspace_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dataform.CheckoutWorkspaceBranchRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_checkout_workspace_branch_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dataform.CheckoutWorkspaceBranchRequest(
+        name="name_value",
+        branch="branch_value",
+        source_branch="source_branch_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.checkout_workspace_branch), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.checkout_workspace_branch(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.CheckoutWorkspaceBranchRequest(
+            name="name_value",
+            branch="branch_value",
+            source_branch="source_branch_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_checkout_workspace_branch_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.checkout_workspace_branch
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.checkout_workspace_branch
+        ] = mock_rpc
+        request = {}
+        client.checkout_workspace_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.checkout_workspace_branch(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_checkout_workspace_branch_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DataformAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.checkout_workspace_branch
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.checkout_workspace_branch
+        ] = mock_rpc
+
+        request = {}
+        await client.checkout_workspace_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.checkout_workspace_branch(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CheckoutWorkspaceBranchRequest(),
+        {},
+    ],
+)
+async def test_checkout_workspace_branch_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.checkout_workspace_branch), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        response = await client.checkout_workspace_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dataform.CheckoutWorkspaceBranchRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+def test_checkout_workspace_branch_field_headers():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.CheckoutWorkspaceBranchRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.checkout_workspace_branch), "__call__"
+    ) as call:
+        call.return_value = None
+        client.checkout_workspace_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_checkout_workspace_branch_field_headers_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.CheckoutWorkspaceBranchRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.checkout_workspace_branch), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.checkout_workspace_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.FetchCurrentWorkspaceBranchRequest(),
+        {},
+    ],
+)
+def test_fetch_current_workspace_branch(request_type, transport: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_current_workspace_branch), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dataform.FetchCurrentWorkspaceBranchResponse(
+            branch_name="branch_name_value",
+        )
+        response = client.fetch_current_workspace_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dataform.FetchCurrentWorkspaceBranchRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dataform.FetchCurrentWorkspaceBranchResponse)
+    assert response.branch_name == "branch_name_value"
+
+
+def test_fetch_current_workspace_branch_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dataform.FetchCurrentWorkspaceBranchRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_current_workspace_branch), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.fetch_current_workspace_branch(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.FetchCurrentWorkspaceBranchRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_fetch_current_workspace_branch_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_current_workspace_branch
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_current_workspace_branch
+        ] = mock_rpc
+        request = {}
+        client.fetch_current_workspace_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_current_workspace_branch(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_fetch_current_workspace_branch_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DataformAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.fetch_current_workspace_branch
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.fetch_current_workspace_branch
+        ] = mock_rpc
+
+        request = {}
+        await client.fetch_current_workspace_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.fetch_current_workspace_branch(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.FetchCurrentWorkspaceBranchRequest(),
+        {},
+    ],
+)
+async def test_fetch_current_workspace_branch_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_current_workspace_branch), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.FetchCurrentWorkspaceBranchResponse(
+                branch_name="branch_name_value",
+            )
+        )
+        response = await client.fetch_current_workspace_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dataform.FetchCurrentWorkspaceBranchRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dataform.FetchCurrentWorkspaceBranchResponse)
+    assert response.branch_name == "branch_name_value"
+
+
+def test_fetch_current_workspace_branch_field_headers():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.FetchCurrentWorkspaceBranchRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_current_workspace_branch), "__call__"
+    ) as call:
+        call.return_value = dataform.FetchCurrentWorkspaceBranchResponse()
+        client.fetch_current_workspace_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_current_workspace_branch_field_headers_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.FetchCurrentWorkspaceBranchRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_current_workspace_branch), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.FetchCurrentWorkspaceBranchResponse()
+        )
+        await client.fetch_current_workspace_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.PushGitCommitsRequest(),
+        {},
     ],
 )
 def test_push_git_commits(request_type, transport: str = "grpc"):
@@ -12782,7 +15594,7 @@ def test_push_git_commits(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.push_git_commits), "__call__") as call:
@@ -12824,10 +15636,11 @@ def test_push_git_commits_non_empty_request_with_auto_populated_field():
         client.push_git_commits(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.PushGitCommitsRequest(
+        request_msg = dataform.PushGitCommitsRequest(
             name="name_value",
             remote_branch="remote_branch_value",
         )
+        assert args[0] == request_msg
 
 
 def test_push_git_commits_use_cached_wrapped_rpc():
@@ -12910,9 +15723,14 @@ async def test_push_git_commits_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_push_git_commits_async(
-    transport: str = "grpc_asyncio", request_type=dataform.PushGitCommitsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.PushGitCommitsRequest(),
+        {},
+    ],
+)
+async def test_push_git_commits_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12920,7 +15738,7 @@ async def test_push_git_commits_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.push_git_commits), "__call__") as call:
@@ -12938,11 +15756,6 @@ async def test_push_git_commits_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.PushGitCommitsResponse)
-
-
-@pytest.mark.asyncio
-async def test_push_git_commits_async_from_dict():
-    await test_push_git_commits_async(request_type=dict)
 
 
 def test_push_git_commits_field_headers():
@@ -13009,8 +15822,8 @@ async def test_push_git_commits_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.FetchFileGitStatusesRequest,
-        dict,
+        dataform.FetchFileGitStatusesRequest(),
+        {},
     ],
 )
 def test_fetch_file_git_statuses(request_type, transport: str = "grpc"):
@@ -13021,7 +15834,7 @@ def test_fetch_file_git_statuses(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13066,9 +15879,10 @@ def test_fetch_file_git_statuses_non_empty_request_with_auto_populated_field():
         client.fetch_file_git_statuses(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.FetchFileGitStatusesRequest(
+        request_msg = dataform.FetchFileGitStatusesRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_file_git_statuses_use_cached_wrapped_rpc():
@@ -13154,8 +15968,15 @@ async def test_fetch_file_git_statuses_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.FetchFileGitStatusesRequest(),
+        {},
+    ],
+)
 async def test_fetch_file_git_statuses_async(
-    transport: str = "grpc_asyncio", request_type=dataform.FetchFileGitStatusesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13164,7 +15985,7 @@ async def test_fetch_file_git_statuses_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13184,11 +16005,6 @@ async def test_fetch_file_git_statuses_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.FetchFileGitStatusesResponse)
-
-
-@pytest.mark.asyncio
-async def test_fetch_file_git_statuses_async_from_dict():
-    await test_fetch_file_git_statuses_async(request_type=dict)
 
 
 def test_fetch_file_git_statuses_field_headers():
@@ -13259,8 +16075,8 @@ async def test_fetch_file_git_statuses_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.FetchGitAheadBehindRequest,
-        dict,
+        dataform.FetchGitAheadBehindRequest(),
+        {},
     ],
 )
 def test_fetch_git_ahead_behind(request_type, transport: str = "grpc"):
@@ -13271,7 +16087,7 @@ def test_fetch_git_ahead_behind(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13322,10 +16138,11 @@ def test_fetch_git_ahead_behind_non_empty_request_with_auto_populated_field():
         client.fetch_git_ahead_behind(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.FetchGitAheadBehindRequest(
+        request_msg = dataform.FetchGitAheadBehindRequest(
             name="name_value",
             remote_branch="remote_branch_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_git_ahead_behind_use_cached_wrapped_rpc():
@@ -13411,8 +16228,15 @@ async def test_fetch_git_ahead_behind_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.FetchGitAheadBehindRequest(),
+        {},
+    ],
+)
 async def test_fetch_git_ahead_behind_async(
-    transport: str = "grpc_asyncio", request_type=dataform.FetchGitAheadBehindRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13421,7 +16245,7 @@ async def test_fetch_git_ahead_behind_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13446,11 +16270,6 @@ async def test_fetch_git_ahead_behind_async(
     assert isinstance(response, dataform.FetchGitAheadBehindResponse)
     assert response.commits_ahead == 1358
     assert response.commits_behind == 1477
-
-
-@pytest.mark.asyncio
-async def test_fetch_git_ahead_behind_async_from_dict():
-    await test_fetch_git_ahead_behind_async(request_type=dict)
 
 
 def test_fetch_git_ahead_behind_field_headers():
@@ -13521,8 +16340,476 @@ async def test_fetch_git_ahead_behind_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.CommitWorkspaceChangesRequest,
-        dict,
+        dataform.FetchWorkspaceHistoryRequest(),
+        {},
+    ],
+)
+def test_fetch_workspace_history(request_type, transport: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_history), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = dataform.FetchWorkspaceHistoryResponse(
+            next_page_token="next_page_token_value",
+            reaches_shallow_boundary=True,
+        )
+        response = client.fetch_workspace_history(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dataform.FetchWorkspaceHistoryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FetchWorkspaceHistoryPager)
+    assert response.next_page_token == "next_page_token_value"
+    assert response.reaches_shallow_boundary is True
+
+
+def test_fetch_workspace_history_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dataform.FetchWorkspaceHistoryRequest(
+        name="name_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_history), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.fetch_workspace_history(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.FetchWorkspaceHistoryRequest(
+            name="name_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_fetch_workspace_history_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_workspace_history
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_workspace_history
+        ] = mock_rpc
+        request = {}
+        client.fetch_workspace_history(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_workspace_history(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_fetch_workspace_history_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DataformAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.fetch_workspace_history
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.fetch_workspace_history
+        ] = mock_rpc
+
+        request = {}
+        await client.fetch_workspace_history(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.fetch_workspace_history(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.FetchWorkspaceHistoryRequest(),
+        {},
+    ],
+)
+async def test_fetch_workspace_history_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_history), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.FetchWorkspaceHistoryResponse(
+                next_page_token="next_page_token_value",
+                reaches_shallow_boundary=True,
+            )
+        )
+        response = await client.fetch_workspace_history(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dataform.FetchWorkspaceHistoryRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FetchWorkspaceHistoryAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+    assert response.reaches_shallow_boundary is True
+
+
+def test_fetch_workspace_history_field_headers():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.FetchWorkspaceHistoryRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_history), "__call__"
+    ) as call:
+        call.return_value = dataform.FetchWorkspaceHistoryResponse()
+        client.fetch_workspace_history(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_workspace_history_field_headers_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.FetchWorkspaceHistoryRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_history), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.FetchWorkspaceHistoryResponse()
+        )
+        await client.fetch_workspace_history(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_fetch_workspace_history_pager(transport_name: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_history), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                ],
+                next_page_token="abc",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[],
+                next_page_token="def",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                ],
+                next_page_token="ghi",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("name", ""),)),
+        )
+        pager = client.fetch_workspace_history(request={}, retry=retry, timeout=timeout)
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, dataform.CommitLogEntry) for i in results)
+
+
+def test_fetch_workspace_history_pages(transport_name: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_history), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                ],
+                next_page_token="abc",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[],
+                next_page_token="def",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                ],
+                next_page_token="ghi",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.fetch_workspace_history(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_fetch_workspace_history_async_pager():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_history),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                ],
+                next_page_token="abc",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[],
+                next_page_token="def",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                ],
+                next_page_token="ghi",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.fetch_workspace_history(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, dataform.CommitLogEntry) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_fetch_workspace_history_async_pages():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_history),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                ],
+                next_page_token="abc",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[],
+                next_page_token="def",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                ],
+                next_page_token="ghi",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (await client.fetch_workspace_history(request={})).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CommitWorkspaceChangesRequest(),
+        {},
     ],
 )
 def test_commit_workspace_changes(request_type, transport: str = "grpc"):
@@ -13533,7 +16820,7 @@ def test_commit_workspace_changes(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13579,10 +16866,11 @@ def test_commit_workspace_changes_non_empty_request_with_auto_populated_field():
         client.commit_workspace_changes(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.CommitWorkspaceChangesRequest(
+        request_msg = dataform.CommitWorkspaceChangesRequest(
             name="name_value",
             commit_message="commit_message_value",
         )
+        assert args[0] == request_msg
 
 
 def test_commit_workspace_changes_use_cached_wrapped_rpc():
@@ -13668,8 +16956,15 @@ async def test_commit_workspace_changes_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CommitWorkspaceChangesRequest(),
+        {},
+    ],
+)
 async def test_commit_workspace_changes_async(
-    transport: str = "grpc_asyncio", request_type=dataform.CommitWorkspaceChangesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13678,7 +16973,7 @@ async def test_commit_workspace_changes_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13698,11 +16993,6 @@ async def test_commit_workspace_changes_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.CommitWorkspaceChangesResponse)
-
-
-@pytest.mark.asyncio
-async def test_commit_workspace_changes_async_from_dict():
-    await test_commit_workspace_changes_async(request_type=dict)
 
 
 def test_commit_workspace_changes_field_headers():
@@ -13773,8 +17063,8 @@ async def test_commit_workspace_changes_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.ResetWorkspaceChangesRequest,
-        dict,
+        dataform.ResetWorkspaceChangesRequest(),
+        {},
     ],
 )
 def test_reset_workspace_changes(request_type, transport: str = "grpc"):
@@ -13785,7 +17075,7 @@ def test_reset_workspace_changes(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13830,9 +17120,10 @@ def test_reset_workspace_changes_non_empty_request_with_auto_populated_field():
         client.reset_workspace_changes(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.ResetWorkspaceChangesRequest(
+        request_msg = dataform.ResetWorkspaceChangesRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_reset_workspace_changes_use_cached_wrapped_rpc():
@@ -13918,8 +17209,15 @@ async def test_reset_workspace_changes_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.ResetWorkspaceChangesRequest(),
+        {},
+    ],
+)
 async def test_reset_workspace_changes_async(
-    transport: str = "grpc_asyncio", request_type=dataform.ResetWorkspaceChangesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13928,7 +17226,7 @@ async def test_reset_workspace_changes_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13948,11 +17246,6 @@ async def test_reset_workspace_changes_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.ResetWorkspaceChangesResponse)
-
-
-@pytest.mark.asyncio
-async def test_reset_workspace_changes_async_from_dict():
-    await test_reset_workspace_changes_async(request_type=dict)
 
 
 def test_reset_workspace_changes_field_headers():
@@ -14023,8 +17316,8 @@ async def test_reset_workspace_changes_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.FetchFileDiffRequest,
-        dict,
+        dataform.FetchFileDiffRequest(),
+        {},
     ],
 )
 def test_fetch_file_diff(request_type, transport: str = "grpc"):
@@ -14035,7 +17328,7 @@ def test_fetch_file_diff(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.fetch_file_diff), "__call__") as call:
@@ -14080,10 +17373,11 @@ def test_fetch_file_diff_non_empty_request_with_auto_populated_field():
         client.fetch_file_diff(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.FetchFileDiffRequest(
+        request_msg = dataform.FetchFileDiffRequest(
             workspace="workspace_value",
             path="path_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_file_diff_use_cached_wrapped_rpc():
@@ -14164,9 +17458,14 @@ async def test_fetch_file_diff_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_fetch_file_diff_async(
-    transport: str = "grpc_asyncio", request_type=dataform.FetchFileDiffRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.FetchFileDiffRequest(),
+        {},
+    ],
+)
+async def test_fetch_file_diff_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14174,7 +17473,7 @@ async def test_fetch_file_diff_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.fetch_file_diff), "__call__") as call:
@@ -14195,11 +17494,6 @@ async def test_fetch_file_diff_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.FetchFileDiffResponse)
     assert response.formatted_diff == "formatted_diff_value"
-
-
-@pytest.mark.asyncio
-async def test_fetch_file_diff_async_from_dict():
-    await test_fetch_file_diff_async(request_type=dict)
 
 
 def test_fetch_file_diff_field_headers():
@@ -14266,8 +17560,8 @@ async def test_fetch_file_diff_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.QueryDirectoryContentsRequest,
-        dict,
+        dataform.QueryDirectoryContentsRequest(),
+        {},
     ],
 )
 def test_query_directory_contents(request_type, transport: str = "grpc"):
@@ -14278,7 +17572,7 @@ def test_query_directory_contents(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14328,11 +17622,12 @@ def test_query_directory_contents_non_empty_request_with_auto_populated_field():
         client.query_directory_contents(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.QueryDirectoryContentsRequest(
+        request_msg = dataform.QueryDirectoryContentsRequest(
             workspace="workspace_value",
             path="path_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_query_directory_contents_use_cached_wrapped_rpc():
@@ -14418,8 +17713,15 @@ async def test_query_directory_contents_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.QueryDirectoryContentsRequest(),
+        {},
+    ],
+)
 async def test_query_directory_contents_async(
-    transport: str = "grpc_asyncio", request_type=dataform.QueryDirectoryContentsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -14428,7 +17730,7 @@ async def test_query_directory_contents_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -14451,11 +17753,6 @@ async def test_query_directory_contents_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.QueryDirectoryContentsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_query_directory_contents_async_from_dict():
-    await test_query_directory_contents_async(request_type=dict)
 
 
 def test_query_directory_contents_field_headers():
@@ -14576,6 +17873,9 @@ def test_query_directory_contents_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.DirectoryEntry) for i in results)
@@ -14668,6 +17968,8 @@ async def test_query_directory_contents_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -14726,8 +18028,8 @@ async def test_query_directory_contents_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.SearchFilesRequest,
-        dict,
+        dataform.SearchFilesRequest(),
+        {},
     ],
 )
 def test_search_files(request_type, transport: str = "grpc"):
@@ -14738,7 +18040,7 @@ def test_search_files(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_files), "__call__") as call:
@@ -14784,11 +18086,12 @@ def test_search_files_non_empty_request_with_auto_populated_field():
         client.search_files(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.SearchFilesRequest(
+        request_msg = dataform.SearchFilesRequest(
             workspace="workspace_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_files_use_cached_wrapped_rpc():
@@ -14869,9 +18172,14 @@ async def test_search_files_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_search_files_async(
-    transport: str = "grpc_asyncio", request_type=dataform.SearchFilesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.SearchFilesRequest(),
+        {},
+    ],
+)
+async def test_search_files_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14879,7 +18187,7 @@ async def test_search_files_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_files), "__call__") as call:
@@ -14900,11 +18208,6 @@ async def test_search_files_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchFilesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_search_files_async_from_dict():
-    await test_search_files_async(request_type=dict)
 
 
 def test_search_files_field_headers():
@@ -15017,6 +18320,9 @@ def test_search_files_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.SearchResult) for i in results)
@@ -15105,6 +18411,8 @@ async def test_search_files_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -15161,8 +18469,8 @@ async def test_search_files_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.MakeDirectoryRequest,
-        dict,
+        dataform.MakeDirectoryRequest(),
+        {},
     ],
 )
 def test_make_directory(request_type, transport: str = "grpc"):
@@ -15173,7 +18481,7 @@ def test_make_directory(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.make_directory), "__call__") as call:
@@ -15215,10 +18523,11 @@ def test_make_directory_non_empty_request_with_auto_populated_field():
         client.make_directory(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.MakeDirectoryRequest(
+        request_msg = dataform.MakeDirectoryRequest(
             workspace="workspace_value",
             path="path_value",
         )
+        assert args[0] == request_msg
 
 
 def test_make_directory_use_cached_wrapped_rpc():
@@ -15299,9 +18608,14 @@ async def test_make_directory_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_make_directory_async(
-    transport: str = "grpc_asyncio", request_type=dataform.MakeDirectoryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.MakeDirectoryRequest(),
+        {},
+    ],
+)
+async def test_make_directory_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15309,7 +18623,7 @@ async def test_make_directory_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.make_directory), "__call__") as call:
@@ -15327,11 +18641,6 @@ async def test_make_directory_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.MakeDirectoryResponse)
-
-
-@pytest.mark.asyncio
-async def test_make_directory_async_from_dict():
-    await test_make_directory_async(request_type=dict)
 
 
 def test_make_directory_field_headers():
@@ -15398,8 +18707,8 @@ async def test_make_directory_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.RemoveDirectoryRequest,
-        dict,
+        dataform.RemoveDirectoryRequest(),
+        {},
     ],
 )
 def test_remove_directory(request_type, transport: str = "grpc"):
@@ -15410,7 +18719,7 @@ def test_remove_directory(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.remove_directory), "__call__") as call:
@@ -15452,10 +18761,11 @@ def test_remove_directory_non_empty_request_with_auto_populated_field():
         client.remove_directory(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.RemoveDirectoryRequest(
+        request_msg = dataform.RemoveDirectoryRequest(
             workspace="workspace_value",
             path="path_value",
         )
+        assert args[0] == request_msg
 
 
 def test_remove_directory_use_cached_wrapped_rpc():
@@ -15538,9 +18848,14 @@ async def test_remove_directory_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_remove_directory_async(
-    transport: str = "grpc_asyncio", request_type=dataform.RemoveDirectoryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.RemoveDirectoryRequest(),
+        {},
+    ],
+)
+async def test_remove_directory_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15548,7 +18863,7 @@ async def test_remove_directory_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.remove_directory), "__call__") as call:
@@ -15566,11 +18881,6 @@ async def test_remove_directory_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.RemoveDirectoryResponse)
-
-
-@pytest.mark.asyncio
-async def test_remove_directory_async_from_dict():
-    await test_remove_directory_async(request_type=dict)
 
 
 def test_remove_directory_field_headers():
@@ -15637,8 +18947,8 @@ async def test_remove_directory_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.MoveDirectoryRequest,
-        dict,
+        dataform.MoveDirectoryRequest(),
+        {},
     ],
 )
 def test_move_directory(request_type, transport: str = "grpc"):
@@ -15649,7 +18959,7 @@ def test_move_directory(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.move_directory), "__call__") as call:
@@ -15692,11 +19002,12 @@ def test_move_directory_non_empty_request_with_auto_populated_field():
         client.move_directory(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.MoveDirectoryRequest(
+        request_msg = dataform.MoveDirectoryRequest(
             workspace="workspace_value",
             path="path_value",
             new_path="new_path_value",
         )
+        assert args[0] == request_msg
 
 
 def test_move_directory_use_cached_wrapped_rpc():
@@ -15777,9 +19088,14 @@ async def test_move_directory_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_move_directory_async(
-    transport: str = "grpc_asyncio", request_type=dataform.MoveDirectoryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.MoveDirectoryRequest(),
+        {},
+    ],
+)
+async def test_move_directory_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15787,7 +19103,7 @@ async def test_move_directory_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.move_directory), "__call__") as call:
@@ -15805,11 +19121,6 @@ async def test_move_directory_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.MoveDirectoryResponse)
-
-
-@pytest.mark.asyncio
-async def test_move_directory_async_from_dict():
-    await test_move_directory_async(request_type=dict)
 
 
 def test_move_directory_field_headers():
@@ -15876,8 +19187,8 @@ async def test_move_directory_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.ReadFileRequest,
-        dict,
+        dataform.ReadFileRequest(),
+        {},
     ],
 )
 def test_read_file(request_type, transport: str = "grpc"):
@@ -15888,7 +19199,7 @@ def test_read_file(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.read_file), "__call__") as call:
@@ -15934,11 +19245,12 @@ def test_read_file_non_empty_request_with_auto_populated_field():
         client.read_file(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.ReadFileRequest(
+        request_msg = dataform.ReadFileRequest(
             workspace="workspace_value",
             path="path_value",
             revision="revision_value",
         )
+        assert args[0] == request_msg
 
 
 def test_read_file_use_cached_wrapped_rpc():
@@ -16017,9 +19329,14 @@ async def test_read_file_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_read_file_async(
-    transport: str = "grpc_asyncio", request_type=dataform.ReadFileRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.ReadFileRequest(),
+        {},
+    ],
+)
+async def test_read_file_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16027,7 +19344,7 @@ async def test_read_file_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.read_file), "__call__") as call:
@@ -16048,11 +19365,6 @@ async def test_read_file_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.ReadFileResponse)
     assert response.file_contents == b"file_contents_blob"
-
-
-@pytest.mark.asyncio
-async def test_read_file_async_from_dict():
-    await test_read_file_async(request_type=dict)
 
 
 def test_read_file_field_headers():
@@ -16119,8 +19431,8 @@ async def test_read_file_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.RemoveFileRequest,
-        dict,
+        dataform.RemoveFileRequest(),
+        {},
     ],
 )
 def test_remove_file(request_type, transport: str = "grpc"):
@@ -16131,7 +19443,7 @@ def test_remove_file(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.remove_file), "__call__") as call:
@@ -16173,10 +19485,11 @@ def test_remove_file_non_empty_request_with_auto_populated_field():
         client.remove_file(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.RemoveFileRequest(
+        request_msg = dataform.RemoveFileRequest(
             workspace="workspace_value",
             path="path_value",
         )
+        assert args[0] == request_msg
 
 
 def test_remove_file_use_cached_wrapped_rpc():
@@ -16257,9 +19570,14 @@ async def test_remove_file_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_remove_file_async(
-    transport: str = "grpc_asyncio", request_type=dataform.RemoveFileRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.RemoveFileRequest(),
+        {},
+    ],
+)
+async def test_remove_file_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16267,7 +19585,7 @@ async def test_remove_file_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.remove_file), "__call__") as call:
@@ -16285,11 +19603,6 @@ async def test_remove_file_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.RemoveFileResponse)
-
-
-@pytest.mark.asyncio
-async def test_remove_file_async_from_dict():
-    await test_remove_file_async(request_type=dict)
 
 
 def test_remove_file_field_headers():
@@ -16356,8 +19669,8 @@ async def test_remove_file_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.MoveFileRequest,
-        dict,
+        dataform.MoveFileRequest(),
+        {},
     ],
 )
 def test_move_file(request_type, transport: str = "grpc"):
@@ -16368,7 +19681,7 @@ def test_move_file(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.move_file), "__call__") as call:
@@ -16411,11 +19724,12 @@ def test_move_file_non_empty_request_with_auto_populated_field():
         client.move_file(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.MoveFileRequest(
+        request_msg = dataform.MoveFileRequest(
             workspace="workspace_value",
             path="path_value",
             new_path="new_path_value",
         )
+        assert args[0] == request_msg
 
 
 def test_move_file_use_cached_wrapped_rpc():
@@ -16494,9 +19808,14 @@ async def test_move_file_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_move_file_async(
-    transport: str = "grpc_asyncio", request_type=dataform.MoveFileRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.MoveFileRequest(),
+        {},
+    ],
+)
+async def test_move_file_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16504,7 +19823,7 @@ async def test_move_file_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.move_file), "__call__") as call:
@@ -16522,11 +19841,6 @@ async def test_move_file_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.MoveFileResponse)
-
-
-@pytest.mark.asyncio
-async def test_move_file_async_from_dict():
-    await test_move_file_async(request_type=dict)
 
 
 def test_move_file_field_headers():
@@ -16593,8 +19907,8 @@ async def test_move_file_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.WriteFileRequest,
-        dict,
+        dataform.WriteFileRequest(),
+        {},
     ],
 )
 def test_write_file(request_type, transport: str = "grpc"):
@@ -16605,7 +19919,7 @@ def test_write_file(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.write_file), "__call__") as call:
@@ -16647,10 +19961,11 @@ def test_write_file_non_empty_request_with_auto_populated_field():
         client.write_file(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.WriteFileRequest(
+        request_msg = dataform.WriteFileRequest(
             workspace="workspace_value",
             path="path_value",
         )
+        assert args[0] == request_msg
 
 
 def test_write_file_use_cached_wrapped_rpc():
@@ -16729,9 +20044,14 @@ async def test_write_file_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_write_file_async(
-    transport: str = "grpc_asyncio", request_type=dataform.WriteFileRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.WriteFileRequest(),
+        {},
+    ],
+)
+async def test_write_file_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16739,7 +20059,7 @@ async def test_write_file_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.write_file), "__call__") as call:
@@ -16757,11 +20077,6 @@ async def test_write_file_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.WriteFileResponse)
-
-
-@pytest.mark.asyncio
-async def test_write_file_async_from_dict():
-    await test_write_file_async(request_type=dict)
 
 
 def test_write_file_field_headers():
@@ -16828,8 +20143,8 @@ async def test_write_file_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.ListReleaseConfigsRequest,
-        dict,
+        dataform.ListReleaseConfigsRequest(),
+        {},
     ],
 )
 def test_list_release_configs(request_type, transport: str = "grpc"):
@@ -16840,7 +20155,7 @@ def test_list_release_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16891,10 +20206,11 @@ def test_list_release_configs_non_empty_request_with_auto_populated_field():
         client.list_release_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.ListReleaseConfigsRequest(
+        request_msg = dataform.ListReleaseConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_release_configs_use_cached_wrapped_rpc():
@@ -16979,8 +20295,15 @@ async def test_list_release_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.ListReleaseConfigsRequest(),
+        {},
+    ],
+)
 async def test_list_release_configs_async(
-    transport: str = "grpc_asyncio", request_type=dataform.ListReleaseConfigsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -16989,7 +20312,7 @@ async def test_list_release_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17014,11 +20337,6 @@ async def test_list_release_configs_async(
     assert isinstance(response, pagers.ListReleaseConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_release_configs_async_from_dict():
-    await test_list_release_configs_async(request_type=dict)
 
 
 def test_list_release_configs_field_headers():
@@ -17223,6 +20541,9 @@ def test_list_release_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.ReleaseConfig) for i in results)
@@ -17315,6 +20636,8 @@ async def test_list_release_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -17373,8 +20696,8 @@ async def test_list_release_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.GetReleaseConfigRequest,
-        dict,
+        dataform.GetReleaseConfigRequest(),
+        {},
     ],
 )
 def test_get_release_config(request_type, transport: str = "grpc"):
@@ -17385,7 +20708,7 @@ def test_get_release_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17445,9 +20768,10 @@ def test_get_release_config_non_empty_request_with_auto_populated_field():
         client.get_release_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.GetReleaseConfigRequest(
+        request_msg = dataform.GetReleaseConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_release_config_use_cached_wrapped_rpc():
@@ -17532,9 +20856,14 @@ async def test_get_release_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_release_config_async(
-    transport: str = "grpc_asyncio", request_type=dataform.GetReleaseConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.GetReleaseConfigRequest(),
+        {},
+    ],
+)
+async def test_get_release_config_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -17542,7 +20871,7 @@ async def test_get_release_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17577,11 +20906,6 @@ async def test_get_release_config_async(
     assert response.release_compilation_result == "release_compilation_result_value"
     assert response.disabled is True
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_get_release_config_async_from_dict():
-    await test_get_release_config_async(request_type=dict)
 
 
 def test_get_release_config_field_headers():
@@ -17738,8 +21062,8 @@ async def test_get_release_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.CreateReleaseConfigRequest,
-        dict,
+        dataform.CreateReleaseConfigRequest(),
+        {},
     ],
 )
 def test_create_release_config(request_type, transport: str = "grpc"):
@@ -17750,7 +21074,7 @@ def test_create_release_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17811,10 +21135,11 @@ def test_create_release_config_non_empty_request_with_auto_populated_field():
         client.create_release_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.CreateReleaseConfigRequest(
+        request_msg = dataform.CreateReleaseConfigRequest(
             parent="parent_value",
             release_config_id="release_config_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_release_config_use_cached_wrapped_rpc():
@@ -17900,8 +21225,15 @@ async def test_create_release_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CreateReleaseConfigRequest(),
+        {},
+    ],
+)
 async def test_create_release_config_async(
-    transport: str = "grpc_asyncio", request_type=dataform.CreateReleaseConfigRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -17910,7 +21242,7 @@ async def test_create_release_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17945,11 +21277,6 @@ async def test_create_release_config_async(
     assert response.release_compilation_result == "release_compilation_result_value"
     assert response.disabled is True
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_create_release_config_async_from_dict():
-    await test_create_release_config_async(request_type=dict)
 
 
 def test_create_release_config_field_headers():
@@ -18126,8 +21453,8 @@ async def test_create_release_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.UpdateReleaseConfigRequest,
-        dict,
+        dataform.UpdateReleaseConfigRequest(),
+        {},
     ],
 )
 def test_update_release_config(request_type, transport: str = "grpc"):
@@ -18138,7 +21465,7 @@ def test_update_release_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18196,7 +21523,8 @@ def test_update_release_config_non_empty_request_with_auto_populated_field():
         client.update_release_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.UpdateReleaseConfigRequest()
+        request_msg = dataform.UpdateReleaseConfigRequest()
+        assert args[0] == request_msg
 
 
 def test_update_release_config_use_cached_wrapped_rpc():
@@ -18282,8 +21610,15 @@ async def test_update_release_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.UpdateReleaseConfigRequest(),
+        {},
+    ],
+)
 async def test_update_release_config_async(
-    transport: str = "grpc_asyncio", request_type=dataform.UpdateReleaseConfigRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -18292,7 +21627,7 @@ async def test_update_release_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18327,11 +21662,6 @@ async def test_update_release_config_async(
     assert response.release_compilation_result == "release_compilation_result_value"
     assert response.disabled is True
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_update_release_config_async_from_dict():
-    await test_update_release_config_async(request_type=dict)
 
 
 def test_update_release_config_field_headers():
@@ -18498,8 +21828,8 @@ async def test_update_release_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.DeleteReleaseConfigRequest,
-        dict,
+        dataform.DeleteReleaseConfigRequest(),
+        {},
     ],
 )
 def test_delete_release_config(request_type, transport: str = "grpc"):
@@ -18510,7 +21840,7 @@ def test_delete_release_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18555,9 +21885,10 @@ def test_delete_release_config_non_empty_request_with_auto_populated_field():
         client.delete_release_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.DeleteReleaseConfigRequest(
+        request_msg = dataform.DeleteReleaseConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_release_config_use_cached_wrapped_rpc():
@@ -18643,8 +21974,15 @@ async def test_delete_release_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteReleaseConfigRequest(),
+        {},
+    ],
+)
 async def test_delete_release_config_async(
-    transport: str = "grpc_asyncio", request_type=dataform.DeleteReleaseConfigRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -18653,7 +21991,7 @@ async def test_delete_release_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18671,11 +22009,6 @@ async def test_delete_release_config_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_release_config_async_from_dict():
-    await test_delete_release_config_async(request_type=dict)
 
 
 def test_delete_release_config_field_headers():
@@ -18828,8 +22161,8 @@ async def test_delete_release_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.ListCompilationResultsRequest,
-        dict,
+        dataform.ListCompilationResultsRequest(),
+        {},
     ],
 )
 def test_list_compilation_results(request_type, transport: str = "grpc"):
@@ -18840,7 +22173,7 @@ def test_list_compilation_results(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18893,12 +22226,13 @@ def test_list_compilation_results_non_empty_request_with_auto_populated_field():
         client.list_compilation_results(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.ListCompilationResultsRequest(
+        request_msg = dataform.ListCompilationResultsRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_compilation_results_use_cached_wrapped_rpc():
@@ -18984,8 +22318,15 @@ async def test_list_compilation_results_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.ListCompilationResultsRequest(),
+        {},
+    ],
+)
 async def test_list_compilation_results_async(
-    transport: str = "grpc_asyncio", request_type=dataform.ListCompilationResultsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -18994,7 +22335,7 @@ async def test_list_compilation_results_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19019,11 +22360,6 @@ async def test_list_compilation_results_async(
     assert isinstance(response, pagers.ListCompilationResultsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_compilation_results_async_from_dict():
-    await test_list_compilation_results_async(request_type=dict)
 
 
 def test_list_compilation_results_field_headers():
@@ -19230,6 +22566,9 @@ def test_list_compilation_results_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.CompilationResult) for i in results)
@@ -19322,6 +22661,8 @@ async def test_list_compilation_results_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -19380,8 +22721,8 @@ async def test_list_compilation_results_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.GetCompilationResultRequest,
-        dict,
+        dataform.GetCompilationResultRequest(),
+        {},
     ],
 )
 def test_get_compilation_result(request_type, transport: str = "grpc"):
@@ -19392,7 +22733,7 @@ def test_get_compilation_result(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19447,9 +22788,10 @@ def test_get_compilation_result_non_empty_request_with_auto_populated_field():
         client.get_compilation_result(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.GetCompilationResultRequest(
+        request_msg = dataform.GetCompilationResultRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_compilation_result_use_cached_wrapped_rpc():
@@ -19535,8 +22877,15 @@ async def test_get_compilation_result_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.GetCompilationResultRequest(),
+        {},
+    ],
+)
 async def test_get_compilation_result_async(
-    transport: str = "grpc_asyncio", request_type=dataform.GetCompilationResultRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -19545,7 +22894,7 @@ async def test_get_compilation_result_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19574,11 +22923,6 @@ async def test_get_compilation_result_async(
     assert response.resolved_git_commit_sha == "resolved_git_commit_sha_value"
     assert response.dataform_core_version == "dataform_core_version_value"
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_get_compilation_result_async_from_dict():
-    await test_get_compilation_result_async(request_type=dict)
 
 
 def test_get_compilation_result_field_headers():
@@ -19735,8 +23079,8 @@ async def test_get_compilation_result_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.CreateCompilationResultRequest,
-        dict,
+        dataform.CreateCompilationResultRequest(),
+        {},
     ],
 )
 def test_create_compilation_result(request_type, transport: str = "grpc"):
@@ -19747,7 +23091,7 @@ def test_create_compilation_result(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19802,9 +23146,10 @@ def test_create_compilation_result_non_empty_request_with_auto_populated_field()
         client.create_compilation_result(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.CreateCompilationResultRequest(
+        request_msg = dataform.CreateCompilationResultRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_compilation_result_use_cached_wrapped_rpc():
@@ -19890,9 +23235,15 @@ async def test_create_compilation_result_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CreateCompilationResultRequest(),
+        {},
+    ],
+)
 async def test_create_compilation_result_async(
-    transport: str = "grpc_asyncio",
-    request_type=dataform.CreateCompilationResultRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -19901,7 +23252,7 @@ async def test_create_compilation_result_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -19930,11 +23281,6 @@ async def test_create_compilation_result_async(
     assert response.resolved_git_commit_sha == "resolved_git_commit_sha_value"
     assert response.dataform_core_version == "dataform_core_version_value"
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_create_compilation_result_async_from_dict():
-    await test_create_compilation_result_async(request_type=dict)
 
 
 def test_create_compilation_result_field_headers():
@@ -20109,8 +23455,375 @@ async def test_create_compilation_result_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.QueryCompilationResultActionsRequest,
-        dict,
+        dataform.CreateCompilationResultRequest(),
+        {},
+    ],
+)
+def test_create_compilation_result_long_running(request_type, transport: str = "grpc"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_compilation_result_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.create_compilation_result_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = dataform.CreateCompilationResultRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_create_compilation_result_long_running_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = dataform.CreateCompilationResultRequest(
+        parent="parent_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_compilation_result_long_running), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.create_compilation_result_long_running(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.CreateCompilationResultRequest(
+            parent="parent_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_create_compilation_result_long_running_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_compilation_result_long_running
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.create_compilation_result_long_running
+        ] = mock_rpc
+        request = {}
+        client.create_compilation_result_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.create_compilation_result_long_running(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_create_compilation_result_long_running_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = DataformAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.create_compilation_result_long_running
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.create_compilation_result_long_running
+        ] = mock_rpc
+
+        request = {}
+        await client.create_compilation_result_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.create_compilation_result_long_running(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CreateCompilationResultRequest(),
+        {},
+    ],
+)
+async def test_create_compilation_result_long_running_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_compilation_result_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.create_compilation_result_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = dataform.CreateCompilationResultRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_create_compilation_result_long_running_field_headers():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.CreateCompilationResultRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_compilation_result_long_running), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.create_compilation_result_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_create_compilation_result_long_running_field_headers_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = dataform.CreateCompilationResultRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_compilation_result_long_running), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.create_compilation_result_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_create_compilation_result_long_running_flattened():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_compilation_result_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.create_compilation_result_long_running(
+            parent="parent_value",
+            compilation_result=dataform.CompilationResult(
+                git_commitish="git_commitish_value"
+            ),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].compilation_result
+        mock_val = dataform.CompilationResult(git_commitish="git_commitish_value")
+        assert arg == mock_val
+
+
+def test_create_compilation_result_long_running_flattened_error():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_compilation_result_long_running(
+            dataform.CreateCompilationResultRequest(),
+            parent="parent_value",
+            compilation_result=dataform.CompilationResult(
+                git_commitish="git_commitish_value"
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_compilation_result_long_running_flattened_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_compilation_result_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.create_compilation_result_long_running(
+            parent="parent_value",
+            compilation_result=dataform.CompilationResult(
+                git_commitish="git_commitish_value"
+            ),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].compilation_result
+        mock_val = dataform.CompilationResult(git_commitish="git_commitish_value")
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_create_compilation_result_long_running_flattened_error_async():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.create_compilation_result_long_running(
+            dataform.CreateCompilationResultRequest(),
+            parent="parent_value",
+            compilation_result=dataform.CompilationResult(
+                git_commitish="git_commitish_value"
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.QueryCompilationResultActionsRequest(),
+        {},
     ],
 )
 def test_query_compilation_result_actions(request_type, transport: str = "grpc"):
@@ -20121,7 +23834,7 @@ def test_query_compilation_result_actions(request_type, transport: str = "grpc")
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20171,11 +23884,12 @@ def test_query_compilation_result_actions_non_empty_request_with_auto_populated_
         client.query_compilation_result_actions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.QueryCompilationResultActionsRequest(
+        request_msg = dataform.QueryCompilationResultActionsRequest(
             name="name_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_query_compilation_result_actions_use_cached_wrapped_rpc():
@@ -20261,9 +23975,15 @@ async def test_query_compilation_result_actions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.QueryCompilationResultActionsRequest(),
+        {},
+    ],
+)
 async def test_query_compilation_result_actions_async(
-    transport: str = "grpc_asyncio",
-    request_type=dataform.QueryCompilationResultActionsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -20272,7 +23992,7 @@ async def test_query_compilation_result_actions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20295,11 +24015,6 @@ async def test_query_compilation_result_actions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.QueryCompilationResultActionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_query_compilation_result_actions_async_from_dict():
-    await test_query_compilation_result_actions_async(request_type=dict)
 
 
 def test_query_compilation_result_actions_field_headers():
@@ -20420,6 +24135,9 @@ def test_query_compilation_result_actions_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.CompilationResultAction) for i in results)
@@ -20512,6 +24230,8 @@ async def test_query_compilation_result_actions_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -20572,8 +24292,8 @@ async def test_query_compilation_result_actions_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.ListWorkflowConfigsRequest,
-        dict,
+        dataform.ListWorkflowConfigsRequest(),
+        {},
     ],
 )
 def test_list_workflow_configs(request_type, transport: str = "grpc"):
@@ -20584,7 +24304,7 @@ def test_list_workflow_configs(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20635,10 +24355,11 @@ def test_list_workflow_configs_non_empty_request_with_auto_populated_field():
         client.list_workflow_configs(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.ListWorkflowConfigsRequest(
+        request_msg = dataform.ListWorkflowConfigsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_workflow_configs_use_cached_wrapped_rpc():
@@ -20724,8 +24445,15 @@ async def test_list_workflow_configs_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.ListWorkflowConfigsRequest(),
+        {},
+    ],
+)
 async def test_list_workflow_configs_async(
-    transport: str = "grpc_asyncio", request_type=dataform.ListWorkflowConfigsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -20734,7 +24462,7 @@ async def test_list_workflow_configs_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20759,11 +24487,6 @@ async def test_list_workflow_configs_async(
     assert isinstance(response, pagers.ListWorkflowConfigsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_workflow_configs_async_from_dict():
-    await test_list_workflow_configs_async(request_type=dict)
 
 
 def test_list_workflow_configs_field_headers():
@@ -20968,6 +24691,9 @@ def test_list_workflow_configs_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.WorkflowConfig) for i in results)
@@ -21060,6 +24786,8 @@ async def test_list_workflow_configs_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -21118,8 +24846,8 @@ async def test_list_workflow_configs_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.GetWorkflowConfigRequest,
-        dict,
+        dataform.GetWorkflowConfigRequest(),
+        {},
     ],
 )
 def test_get_workflow_config(request_type, transport: str = "grpc"):
@@ -21130,7 +24858,7 @@ def test_get_workflow_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21188,9 +24916,10 @@ def test_get_workflow_config_non_empty_request_with_auto_populated_field():
         client.get_workflow_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.GetWorkflowConfigRequest(
+        request_msg = dataform.GetWorkflowConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_workflow_config_use_cached_wrapped_rpc():
@@ -21275,9 +25004,14 @@ async def test_get_workflow_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_workflow_config_async(
-    transport: str = "grpc_asyncio", request_type=dataform.GetWorkflowConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.GetWorkflowConfigRequest(),
+        {},
+    ],
+)
+async def test_get_workflow_config_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -21285,7 +25019,7 @@ async def test_get_workflow_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21318,11 +25052,6 @@ async def test_get_workflow_config_async(
     assert response.time_zone == "time_zone_value"
     assert response.disabled is True
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_get_workflow_config_async_from_dict():
-    await test_get_workflow_config_async(request_type=dict)
 
 
 def test_get_workflow_config_field_headers():
@@ -21479,8 +25208,8 @@ async def test_get_workflow_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.CreateWorkflowConfigRequest,
-        dict,
+        dataform.CreateWorkflowConfigRequest(),
+        {},
     ],
 )
 def test_create_workflow_config(request_type, transport: str = "grpc"):
@@ -21491,7 +25220,7 @@ def test_create_workflow_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21550,10 +25279,11 @@ def test_create_workflow_config_non_empty_request_with_auto_populated_field():
         client.create_workflow_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.CreateWorkflowConfigRequest(
+        request_msg = dataform.CreateWorkflowConfigRequest(
             parent="parent_value",
             workflow_config_id="workflow_config_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_workflow_config_use_cached_wrapped_rpc():
@@ -21639,8 +25369,15 @@ async def test_create_workflow_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CreateWorkflowConfigRequest(),
+        {},
+    ],
+)
 async def test_create_workflow_config_async(
-    transport: str = "grpc_asyncio", request_type=dataform.CreateWorkflowConfigRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -21649,7 +25386,7 @@ async def test_create_workflow_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21682,11 +25419,6 @@ async def test_create_workflow_config_async(
     assert response.time_zone == "time_zone_value"
     assert response.disabled is True
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_create_workflow_config_async_from_dict():
-    await test_create_workflow_config_async(request_type=dict)
 
 
 def test_create_workflow_config_field_headers():
@@ -21863,8 +25595,8 @@ async def test_create_workflow_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.UpdateWorkflowConfigRequest,
-        dict,
+        dataform.UpdateWorkflowConfigRequest(),
+        {},
     ],
 )
 def test_update_workflow_config(request_type, transport: str = "grpc"):
@@ -21875,7 +25607,7 @@ def test_update_workflow_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21931,7 +25663,8 @@ def test_update_workflow_config_non_empty_request_with_auto_populated_field():
         client.update_workflow_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.UpdateWorkflowConfigRequest()
+        request_msg = dataform.UpdateWorkflowConfigRequest()
+        assert args[0] == request_msg
 
 
 def test_update_workflow_config_use_cached_wrapped_rpc():
@@ -22017,8 +25750,15 @@ async def test_update_workflow_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.UpdateWorkflowConfigRequest(),
+        {},
+    ],
+)
 async def test_update_workflow_config_async(
-    transport: str = "grpc_asyncio", request_type=dataform.UpdateWorkflowConfigRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -22027,7 +25767,7 @@ async def test_update_workflow_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22060,11 +25800,6 @@ async def test_update_workflow_config_async(
     assert response.time_zone == "time_zone_value"
     assert response.disabled is True
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_update_workflow_config_async_from_dict():
-    await test_update_workflow_config_async(request_type=dict)
 
 
 def test_update_workflow_config_field_headers():
@@ -22231,8 +25966,8 @@ async def test_update_workflow_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.DeleteWorkflowConfigRequest,
-        dict,
+        dataform.DeleteWorkflowConfigRequest(),
+        {},
     ],
 )
 def test_delete_workflow_config(request_type, transport: str = "grpc"):
@@ -22243,7 +25978,7 @@ def test_delete_workflow_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22288,9 +26023,10 @@ def test_delete_workflow_config_non_empty_request_with_auto_populated_field():
         client.delete_workflow_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.DeleteWorkflowConfigRequest(
+        request_msg = dataform.DeleteWorkflowConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_workflow_config_use_cached_wrapped_rpc():
@@ -22376,8 +26112,15 @@ async def test_delete_workflow_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteWorkflowConfigRequest(),
+        {},
+    ],
+)
 async def test_delete_workflow_config_async(
-    transport: str = "grpc_asyncio", request_type=dataform.DeleteWorkflowConfigRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -22386,7 +26129,7 @@ async def test_delete_workflow_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22404,11 +26147,6 @@ async def test_delete_workflow_config_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_workflow_config_async_from_dict():
-    await test_delete_workflow_config_async(request_type=dict)
 
 
 def test_delete_workflow_config_field_headers():
@@ -22561,8 +26299,8 @@ async def test_delete_workflow_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.ListWorkflowInvocationsRequest,
-        dict,
+        dataform.ListWorkflowInvocationsRequest(),
+        {},
     ],
 )
 def test_list_workflow_invocations(request_type, transport: str = "grpc"):
@@ -22573,7 +26311,7 @@ def test_list_workflow_invocations(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22626,12 +26364,13 @@ def test_list_workflow_invocations_non_empty_request_with_auto_populated_field()
         client.list_workflow_invocations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.ListWorkflowInvocationsRequest(
+        request_msg = dataform.ListWorkflowInvocationsRequest(
             parent="parent_value",
             page_token="page_token_value",
             order_by="order_by_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_workflow_invocations_use_cached_wrapped_rpc():
@@ -22717,9 +26456,15 @@ async def test_list_workflow_invocations_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.ListWorkflowInvocationsRequest(),
+        {},
+    ],
+)
 async def test_list_workflow_invocations_async(
-    transport: str = "grpc_asyncio",
-    request_type=dataform.ListWorkflowInvocationsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -22728,7 +26473,7 @@ async def test_list_workflow_invocations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22753,11 +26498,6 @@ async def test_list_workflow_invocations_async(
     assert isinstance(response, pagers.ListWorkflowInvocationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_workflow_invocations_async_from_dict():
-    await test_list_workflow_invocations_async(request_type=dict)
 
 
 def test_list_workflow_invocations_field_headers():
@@ -22964,6 +26704,9 @@ def test_list_workflow_invocations_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.WorkflowInvocation) for i in results)
@@ -23056,6 +26799,8 @@ async def test_list_workflow_invocations_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -23114,8 +26859,8 @@ async def test_list_workflow_invocations_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.GetWorkflowInvocationRequest,
-        dict,
+        dataform.GetWorkflowInvocationRequest(),
+        {},
     ],
 )
 def test_get_workflow_invocation(request_type, transport: str = "grpc"):
@@ -23126,7 +26871,7 @@ def test_get_workflow_invocation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23181,9 +26926,10 @@ def test_get_workflow_invocation_non_empty_request_with_auto_populated_field():
         client.get_workflow_invocation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.GetWorkflowInvocationRequest(
+        request_msg = dataform.GetWorkflowInvocationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_workflow_invocation_use_cached_wrapped_rpc():
@@ -23269,8 +27015,15 @@ async def test_get_workflow_invocation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.GetWorkflowInvocationRequest(),
+        {},
+    ],
+)
 async def test_get_workflow_invocation_async(
-    transport: str = "grpc_asyncio", request_type=dataform.GetWorkflowInvocationRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -23279,7 +27032,7 @@ async def test_get_workflow_invocation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23308,11 +27061,6 @@ async def test_get_workflow_invocation_async(
     assert response.state == dataform.WorkflowInvocation.State.RUNNING
     assert response.resolved_compilation_result == "resolved_compilation_result_value"
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_get_workflow_invocation_async_from_dict():
-    await test_get_workflow_invocation_async(request_type=dict)
 
 
 def test_get_workflow_invocation_field_headers():
@@ -23469,8 +27217,8 @@ async def test_get_workflow_invocation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.CreateWorkflowInvocationRequest,
-        dict,
+        dataform.CreateWorkflowInvocationRequest(),
+        {},
     ],
 )
 def test_create_workflow_invocation(request_type, transport: str = "grpc"):
@@ -23481,7 +27229,7 @@ def test_create_workflow_invocation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23536,9 +27284,10 @@ def test_create_workflow_invocation_non_empty_request_with_auto_populated_field(
         client.create_workflow_invocation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.CreateWorkflowInvocationRequest(
+        request_msg = dataform.CreateWorkflowInvocationRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_workflow_invocation_use_cached_wrapped_rpc():
@@ -23624,9 +27373,15 @@ async def test_create_workflow_invocation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CreateWorkflowInvocationRequest(),
+        {},
+    ],
+)
 async def test_create_workflow_invocation_async(
-    transport: str = "grpc_asyncio",
-    request_type=dataform.CreateWorkflowInvocationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -23635,7 +27390,7 @@ async def test_create_workflow_invocation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23664,11 +27419,6 @@ async def test_create_workflow_invocation_async(
     assert response.state == dataform.WorkflowInvocation.State.RUNNING
     assert response.resolved_compilation_result == "resolved_compilation_result_value"
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_create_workflow_invocation_async_from_dict():
-    await test_create_workflow_invocation_async(request_type=dict)
 
 
 def test_create_workflow_invocation_field_headers():
@@ -23847,8 +27597,8 @@ async def test_create_workflow_invocation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.DeleteWorkflowInvocationRequest,
-        dict,
+        dataform.DeleteWorkflowInvocationRequest(),
+        {},
     ],
 )
 def test_delete_workflow_invocation(request_type, transport: str = "grpc"):
@@ -23859,7 +27609,7 @@ def test_delete_workflow_invocation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23904,9 +27654,10 @@ def test_delete_workflow_invocation_non_empty_request_with_auto_populated_field(
         client.delete_workflow_invocation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.DeleteWorkflowInvocationRequest(
+        request_msg = dataform.DeleteWorkflowInvocationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_workflow_invocation_use_cached_wrapped_rpc():
@@ -23992,9 +27743,15 @@ async def test_delete_workflow_invocation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteWorkflowInvocationRequest(),
+        {},
+    ],
+)
 async def test_delete_workflow_invocation_async(
-    transport: str = "grpc_asyncio",
-    request_type=dataform.DeleteWorkflowInvocationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -24003,7 +27760,7 @@ async def test_delete_workflow_invocation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -24021,11 +27778,6 @@ async def test_delete_workflow_invocation_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_workflow_invocation_async_from_dict():
-    await test_delete_workflow_invocation_async(request_type=dict)
 
 
 def test_delete_workflow_invocation_field_headers():
@@ -24178,8 +27930,8 @@ async def test_delete_workflow_invocation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.CancelWorkflowInvocationRequest,
-        dict,
+        dataform.CancelWorkflowInvocationRequest(),
+        {},
     ],
 )
 def test_cancel_workflow_invocation(request_type, transport: str = "grpc"):
@@ -24190,7 +27942,7 @@ def test_cancel_workflow_invocation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -24235,9 +27987,10 @@ def test_cancel_workflow_invocation_non_empty_request_with_auto_populated_field(
         client.cancel_workflow_invocation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.CancelWorkflowInvocationRequest(
+        request_msg = dataform.CancelWorkflowInvocationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_cancel_workflow_invocation_use_cached_wrapped_rpc():
@@ -24323,9 +28076,15 @@ async def test_cancel_workflow_invocation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CancelWorkflowInvocationRequest(),
+        {},
+    ],
+)
 async def test_cancel_workflow_invocation_async(
-    transport: str = "grpc_asyncio",
-    request_type=dataform.CancelWorkflowInvocationRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -24334,7 +28093,7 @@ async def test_cancel_workflow_invocation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -24354,11 +28113,6 @@ async def test_cancel_workflow_invocation_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, dataform.CancelWorkflowInvocationResponse)
-
-
-@pytest.mark.asyncio
-async def test_cancel_workflow_invocation_async_from_dict():
-    await test_cancel_workflow_invocation_async(request_type=dict)
 
 
 def test_cancel_workflow_invocation_field_headers():
@@ -24429,8 +28183,8 @@ async def test_cancel_workflow_invocation_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.QueryWorkflowInvocationActionsRequest,
-        dict,
+        dataform.QueryWorkflowInvocationActionsRequest(),
+        {},
     ],
 )
 def test_query_workflow_invocation_actions(request_type, transport: str = "grpc"):
@@ -24441,7 +28195,7 @@ def test_query_workflow_invocation_actions(request_type, transport: str = "grpc"
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -24490,10 +28244,11 @@ def test_query_workflow_invocation_actions_non_empty_request_with_auto_populated
         client.query_workflow_invocation_actions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.QueryWorkflowInvocationActionsRequest(
+        request_msg = dataform.QueryWorkflowInvocationActionsRequest(
             name="name_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_query_workflow_invocation_actions_use_cached_wrapped_rpc():
@@ -24579,9 +28334,15 @@ async def test_query_workflow_invocation_actions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.QueryWorkflowInvocationActionsRequest(),
+        {},
+    ],
+)
 async def test_query_workflow_invocation_actions_async(
-    transport: str = "grpc_asyncio",
-    request_type=dataform.QueryWorkflowInvocationActionsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -24590,7 +28351,7 @@ async def test_query_workflow_invocation_actions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -24613,11 +28374,6 @@ async def test_query_workflow_invocation_actions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.QueryWorkflowInvocationActionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_query_workflow_invocation_actions_async_from_dict():
-    await test_query_workflow_invocation_actions_async(request_type=dict)
 
 
 def test_query_workflow_invocation_actions_field_headers():
@@ -24738,6 +28494,9 @@ def test_query_workflow_invocation_actions_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.WorkflowInvocationAction) for i in results)
@@ -24830,6 +28589,8 @@ async def test_query_workflow_invocation_actions_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -24890,8 +28651,8 @@ async def test_query_workflow_invocation_actions_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.GetConfigRequest,
-        dict,
+        dataform.GetConfigRequest(),
+        {},
     ],
 )
 def test_get_config(request_type, transport: str = "grpc"):
@@ -24902,7 +28663,7 @@ def test_get_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_config), "__call__") as call:
@@ -24950,9 +28711,10 @@ def test_get_config_non_empty_request_with_auto_populated_field():
         client.get_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.GetConfigRequest(
+        request_msg = dataform.GetConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_config_use_cached_wrapped_rpc():
@@ -25031,9 +28793,14 @@ async def test_get_config_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_config_async(
-    transport: str = "grpc_asyncio", request_type=dataform.GetConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.GetConfigRequest(),
+        {},
+    ],
+)
+async def test_get_config_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -25041,7 +28808,7 @@ async def test_get_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_config), "__call__") as call:
@@ -25066,11 +28833,6 @@ async def test_get_config_async(
     assert response.name == "name_value"
     assert response.default_kms_key_name == "default_kms_key_name_value"
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_get_config_async_from_dict():
-    await test_get_config_async(request_type=dict)
 
 
 def test_get_config_field_headers():
@@ -25215,8 +28977,8 @@ async def test_get_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        dataform.UpdateConfigRequest,
-        dict,
+        dataform.UpdateConfigRequest(),
+        {},
     ],
 )
 def test_update_config(request_type, transport: str = "grpc"):
@@ -25227,7 +28989,7 @@ def test_update_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_config), "__call__") as call:
@@ -25273,7 +29035,8 @@ def test_update_config_non_empty_request_with_auto_populated_field():
         client.update_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == dataform.UpdateConfigRequest()
+        request_msg = dataform.UpdateConfigRequest()
+        assert args[0] == request_msg
 
 
 def test_update_config_use_cached_wrapped_rpc():
@@ -25354,9 +29117,14 @@ async def test_update_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_config_async(
-    transport: str = "grpc_asyncio", request_type=dataform.UpdateConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.UpdateConfigRequest(),
+        {},
+    ],
+)
+async def test_update_config_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -25364,7 +29132,7 @@ async def test_update_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_config), "__call__") as call:
@@ -25389,11 +29157,6 @@ async def test_update_config_async(
     assert response.name == "name_value"
     assert response.default_kms_key_name == "default_kms_key_name_value"
     assert response.internal_metadata == "internal_metadata_value"
-
-
-@pytest.mark.asyncio
-async def test_update_config_async_from_dict():
-    await test_update_config_async(request_type=dict)
 
 
 def test_update_config_field_headers():
@@ -25548,8 +29311,8 @@ async def test_update_config_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.GetIamPolicyRequest,
-        dict,
+        iam_policy_pb2.GetIamPolicyRequest(),
+        {},
     ],
 )
 def test_get_iam_policy(request_type, transport: str = "grpc"):
@@ -25560,7 +29323,7 @@ def test_get_iam_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_iam_policy), "__call__") as call:
@@ -25606,9 +29369,10 @@ def test_get_iam_policy_non_empty_request_with_auto_populated_field():
         client.get_iam_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.GetIamPolicyRequest(
+        request_msg = iam_policy_pb2.GetIamPolicyRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_iam_policy_use_cached_wrapped_rpc():
@@ -25689,9 +29453,14 @@ async def test_get_iam_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_iam_policy_async(
-    transport: str = "grpc_asyncio", request_type=iam_policy_pb2.GetIamPolicyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.GetIamPolicyRequest(),
+        {},
+    ],
+)
+async def test_get_iam_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -25699,7 +29468,7 @@ async def test_get_iam_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_iam_policy), "__call__") as call:
@@ -25722,11 +29491,6 @@ async def test_get_iam_policy_async(
     assert isinstance(response, policy_pb2.Policy)
     assert response.version == 774
     assert response.etag == b"etag_blob"
-
-
-@pytest.mark.asyncio
-async def test_get_iam_policy_async_from_dict():
-    await test_get_iam_policy_async(request_type=dict)
 
 
 def test_get_iam_policy_field_headers():
@@ -25888,8 +29652,8 @@ async def test_get_iam_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.SetIamPolicyRequest,
-        dict,
+        iam_policy_pb2.SetIamPolicyRequest(),
+        {},
     ],
 )
 def test_set_iam_policy(request_type, transport: str = "grpc"):
@@ -25900,7 +29664,7 @@ def test_set_iam_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_iam_policy), "__call__") as call:
@@ -25946,9 +29710,10 @@ def test_set_iam_policy_non_empty_request_with_auto_populated_field():
         client.set_iam_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.SetIamPolicyRequest(
+        request_msg = iam_policy_pb2.SetIamPolicyRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_set_iam_policy_use_cached_wrapped_rpc():
@@ -26029,9 +29794,14 @@ async def test_set_iam_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_set_iam_policy_async(
-    transport: str = "grpc_asyncio", request_type=iam_policy_pb2.SetIamPolicyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.SetIamPolicyRequest(),
+        {},
+    ],
+)
+async def test_set_iam_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -26039,7 +29809,7 @@ async def test_set_iam_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_iam_policy), "__call__") as call:
@@ -26062,11 +29832,6 @@ async def test_set_iam_policy_async(
     assert isinstance(response, policy_pb2.Policy)
     assert response.version == 774
     assert response.etag == b"etag_blob"
-
-
-@pytest.mark.asyncio
-async def test_set_iam_policy_async_from_dict():
-    await test_set_iam_policy_async(request_type=dict)
 
 
 def test_set_iam_policy_field_headers():
@@ -26149,8 +29914,8 @@ def test_set_iam_policy_from_dict_foreign():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.TestIamPermissionsRequest,
-        dict,
+        iam_policy_pb2.TestIamPermissionsRequest(),
+        {},
     ],
 )
 def test_test_iam_permissions(request_type, transport: str = "grpc"):
@@ -26161,7 +29926,7 @@ def test_test_iam_permissions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -26209,9 +29974,10 @@ def test_test_iam_permissions_non_empty_request_with_auto_populated_field():
         client.test_iam_permissions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.TestIamPermissionsRequest(
+        request_msg = iam_policy_pb2.TestIamPermissionsRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_test_iam_permissions_use_cached_wrapped_rpc():
@@ -26296,9 +30062,15 @@ async def test_test_iam_permissions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.TestIamPermissionsRequest(),
+        {},
+    ],
+)
 async def test_test_iam_permissions_async(
-    transport: str = "grpc_asyncio",
-    request_type=iam_policy_pb2.TestIamPermissionsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataformAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -26307,7 +30079,7 @@ async def test_test_iam_permissions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -26330,11 +30102,6 @@ async def test_test_iam_permissions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, iam_policy_pb2.TestIamPermissionsResponse)
     assert response.permissions == ["permissions_value"]
-
-
-@pytest.mark.asyncio
-async def test_test_iam_permissions_async_from_dict():
-    await test_test_iam_permissions_async(request_type=dict)
 
 
 def test_test_iam_permissions_field_headers():
@@ -26472,19 +30239,19 @@ def test_get_team_folder_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_team_folder._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetTeamFolder,
+        "_BaseGetTeamFolder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_team_folder._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -26530,15 +30297,6 @@ def test_get_team_folder_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_team_folder_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_team_folder._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_team_folder_rest_flattened():
@@ -26656,21 +30414,22 @@ def test_create_team_folder_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_team_folder._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateTeamFolder,
+        "_BaseCreateTeamFolder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_team_folder._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("team_folder_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("teamFolderId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -26717,23 +30476,6 @@ def test_create_team_folder_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_team_folder_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_team_folder._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("teamFolderId",))
-        & set(
-            (
-                "parent",
-                "teamFolder",
-            )
-        )
-    )
 
 
 def test_create_team_folder_rest_flattened():
@@ -26850,19 +30592,20 @@ def test_update_team_folder_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_team_folder._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateTeamFolder,
+        "_BaseUpdateTeamFolder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_team_folder._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -26907,15 +30650,6 @@ def test_update_team_folder_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_team_folder_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_team_folder._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("teamFolder",)))
 
 
 def test_update_team_folder_rest_flattened():
@@ -27037,19 +30771,19 @@ def test_delete_team_folder_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_team_folder._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteTeamFolder,
+        "_BaseDeleteTeamFolder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_team_folder._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -27092,15 +30826,6 @@ def test_delete_team_folder_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_team_folder_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_team_folder._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_team_folder_rest_flattened():
@@ -27161,6 +30886,184 @@ def test_delete_team_folder_rest_flattened_error(transport: str = "rest"):
         )
 
 
+def test_delete_team_folder_tree_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_team_folder_tree
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.delete_team_folder_tree
+        ] = mock_rpc
+
+        request = {}
+        client.delete_team_folder_tree(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.delete_team_folder_tree(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_delete_team_folder_tree_rest_required_fields(
+    request_type=dataform.DeleteTeamFolderTreeRequest,
+):
+    transport_class = transports.DataformRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseDeleteTeamFolderTree,
+        "_BaseDeleteTeamFolderTree__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.delete_team_folder_tree(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_delete_team_folder_tree_rest_flattened():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/teamFolders/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            force=True,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.delete_team_folder_tree(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1beta1/{name=projects/*/locations/*/teamFolders/*}:deleteTree"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_delete_team_folder_tree_rest_flattened_error(transport: str = "rest"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_team_folder_tree(
+            dataform.DeleteTeamFolderTreeRequest(),
+            name="name_value",
+            force=True,
+        )
+
+
 def test_query_team_folder_contents_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -27217,28 +31120,29 @@ def test_query_team_folder_contents_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_team_folder_contents._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseQueryTeamFolderContents,
+        "_BaseQueryTeamFolderContents__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["teamFolder"] = "team_folder_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_team_folder_contents._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "teamFolder" in jsonified_request
@@ -27284,25 +31188,6 @@ def test_query_team_folder_contents_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_query_team_folder_contents_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.query_team_folder_contents._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("teamFolder",))
-    )
 
 
 def test_query_team_folder_contents_rest_flattened():
@@ -27421,6 +31306,9 @@ def test_query_team_folder_contents_rest_pager(transport: str = "rest"):
 
         pager = client.query_team_folder_contents(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -27490,28 +31378,29 @@ def test_search_team_folders_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_team_folders._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSearchTeamFolders,
+        "_BaseSearchTeamFolders__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["location"] = "location_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_team_folders._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "location" in jsonified_request
@@ -27557,25 +31446,6 @@ def test_search_team_folders_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_search_team_folders_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.search_team_folders._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("location",))
-    )
 
 
 def test_search_team_folders_rest_pager(transport: str = "rest"):
@@ -27631,6 +31501,9 @@ def test_search_team_folders_rest_pager(transport: str = "rest"):
         sample_request = {"location": "projects/sample1/locations/sample2"}
 
         pager = client.search_team_folders(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -27693,19 +31566,19 @@ def test_get_folder_rest_required_fields(request_type=dataform.GetFolderRequest)
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_folder._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetFolder,
+        "_BaseGetFolder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_folder._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -27751,15 +31624,6 @@ def test_get_folder_rest_required_fields(request_type=dataform.GetFolderRequest)
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_folder_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_folder._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_folder_rest_flattened():
@@ -27869,21 +31733,22 @@ def test_create_folder_rest_required_fields(request_type=dataform.CreateFolderRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_folder._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateFolder,
+        "_BaseCreateFolder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_folder._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("folder_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("folderId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -27930,23 +31795,6 @@ def test_create_folder_rest_required_fields(request_type=dataform.CreateFolderRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_folder_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_folder._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("folderId",))
-        & set(
-            (
-                "parent",
-                "folder",
-            )
-        )
-    )
 
 
 def test_create_folder_rest_flattened():
@@ -28057,19 +31905,20 @@ def test_update_folder_rest_required_fields(request_type=dataform.UpdateFolderRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_folder._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateFolder,
+        "_BaseUpdateFolder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_folder._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -28114,15 +31963,6 @@ def test_update_folder_rest_required_fields(request_type=dataform.UpdateFolderRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_folder_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_folder._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("folder",)))
 
 
 def test_update_folder_rest_flattened():
@@ -28236,19 +32076,19 @@ def test_delete_folder_rest_required_fields(request_type=dataform.DeleteFolderRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_folder._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteFolder,
+        "_BaseDeleteFolder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_folder._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -28291,15 +32131,6 @@ def test_delete_folder_rest_required_fields(request_type=dataform.DeleteFolderRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_folder_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_folder._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_folder_rest_flattened():
@@ -28355,6 +32186,181 @@ def test_delete_folder_rest_flattened_error(transport: str = "rest"):
         client.delete_folder(
             dataform.DeleteFolderRequest(),
             name="name_value",
+        )
+
+
+def test_delete_folder_tree_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_folder_tree in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.delete_folder_tree] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.delete_folder_tree(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.delete_folder_tree(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_delete_folder_tree_rest_required_fields(
+    request_type=dataform.DeleteFolderTreeRequest,
+):
+    transport_class = transports.DataformRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseDeleteFolderTree,
+        "_BaseDeleteFolderTree__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.delete_folder_tree(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_delete_folder_tree_rest_flattened():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"name": "projects/sample1/locations/sample2/folders/sample3"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            force=True,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.delete_folder_tree(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1beta1/{name=projects/*/locations/*/folders/*}:deleteTree"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_delete_folder_tree_rest_flattened_error(transport: str = "rest"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_folder_tree(
+            dataform.DeleteFolderTreeRequest(),
+            name="name_value",
+            force=True,
         )
 
 
@@ -28414,28 +32420,29 @@ def test_query_folder_contents_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_folder_contents._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseQueryFolderContents,
+        "_BaseQueryFolderContents__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["folder"] = "folder_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_folder_contents._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "folder" in jsonified_request
@@ -28481,25 +32488,6 @@ def test_query_folder_contents_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_query_folder_contents_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.query_folder_contents._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("folder",))
-    )
 
 
 def test_query_folder_contents_rest_flattened():
@@ -28618,6 +32606,9 @@ def test_query_folder_contents_rest_pager(transport: str = "rest"):
 
         pager = client.query_folder_contents(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -28686,28 +32677,29 @@ def test_query_user_root_contents_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_user_root_contents._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseQueryUserRootContents,
+        "_BaseQueryUserRootContents__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["location"] = "location_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_user_root_contents._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "location" in jsonified_request
@@ -28753,25 +32745,6 @@ def test_query_user_root_contents_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_query_user_root_contents_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.query_user_root_contents._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("location",))
-    )
 
 
 def test_query_user_root_contents_rest_flattened():
@@ -28886,6 +32859,9 @@ def test_query_user_root_contents_rest_pager(transport: str = "rest"):
 
         pager = client.query_user_root_contents(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(
@@ -28951,19 +32927,19 @@ def test_move_folder_rest_required_fields(request_type=dataform.MoveFolderReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move_folder._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseMoveFolder,
+        "_BaseMoveFolder__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move_folder._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29007,15 +32983,6 @@ def test_move_folder_rest_required_fields(request_type=dataform.MoveFolderReques
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_move_folder_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.move_folder._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_move_folder_rest_flattened():
@@ -29129,28 +33096,29 @@ def test_list_repositories_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_repositories._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListRepositories,
+        "_BaseListRepositories__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_repositories._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -29196,25 +33164,6 @@ def test_list_repositories_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_repositories_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_repositories._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_repositories_rest_flattened():
@@ -29327,6 +33276,9 @@ def test_list_repositories_rest_pager(transport: str = "rest"):
 
         pager = client.list_repositories(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.Repository) for i in results)
@@ -29387,19 +33339,19 @@ def test_get_repository_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_repository._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetRepository,
+        "_BaseGetRepository__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_repository._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29445,15 +33397,6 @@ def test_get_repository_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_repository_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_repository._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_repository_rest_flattened():
@@ -29571,9 +33514,14 @@ def test_create_repository_rest_required_fields(
     # verify fields with default values are dropped
     assert "repositoryId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_repository._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateRepository,
+        "_BaseCreateRepository__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -29583,12 +33531,8 @@ def test_create_repository_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["repositoryId"] = "repository_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_repository._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("repository_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("repositoryId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -29643,24 +33587,6 @@ def test_create_repository_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_repository_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_repository._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("repositoryId",))
-        & set(
-            (
-                "parent",
-                "repository",
-                "repositoryId",
-            )
-        )
-    )
 
 
 def test_create_repository_rest_flattened():
@@ -29777,19 +33703,20 @@ def test_update_repository_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_repository._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateRepository,
+        "_BaseUpdateRepository__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_repository._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -29834,15 +33761,6 @@ def test_update_repository_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_repository_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_repository._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("repository",)))
 
 
 def test_update_repository_rest_flattened():
@@ -29962,21 +33880,22 @@ def test_delete_repository_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_repository._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteRepository,
+        "_BaseDeleteRepository__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_repository._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("force",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30019,15 +33938,6 @@ def test_delete_repository_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_repository_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_repository._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("force",)) & set(("name",)))
 
 
 def test_delete_repository_rest_flattened():
@@ -30088,6 +33998,184 @@ def test_delete_repository_rest_flattened_error(transport: str = "rest"):
         )
 
 
+def test_delete_repository_long_running_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_repository_long_running
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.delete_repository_long_running
+        ] = mock_rpc
+
+        request = {}
+        client.delete_repository_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.delete_repository_long_running(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_delete_repository_long_running_rest_required_fields(
+    request_type=dataform.DeleteRepositoryLongRunningRequest,
+):
+    transport_class = transports.DataformRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseDeleteRepositoryLongRunning,
+        "_BaseDeleteRepositoryLongRunning__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.delete_repository_long_running(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_delete_repository_long_running_rest_flattened():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/repositories/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+            force=True,
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.delete_repository_long_running(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1beta1/{name=projects/*/locations/*/repositories/*}:deleteLongRunning"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_delete_repository_long_running_rest_flattened_error(transport: str = "rest"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_repository_long_running(
+            dataform.DeleteRepositoryLongRunningRequest(),
+            name="name_value",
+            force=True,
+        )
+
+
 def test_move_repository_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -30143,19 +34231,19 @@ def test_move_repository_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move_repository._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseMoveRepository,
+        "_BaseMoveRepository__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move_repository._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30199,15 +34287,6 @@ def test_move_repository_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_move_repository_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.move_repository._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_move_repository_rest_flattened():
@@ -30326,19 +34405,19 @@ def test_commit_repository_changes_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).commit_repository_changes._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCommitRepositoryChanges,
+        "_BaseCommitRepositoryChanges__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).commit_repository_changes._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30385,23 +34464,6 @@ def test_commit_repository_changes_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_commit_repository_changes_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.commit_repository_changes._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "commitMetadata",
-            )
-        )
-    )
 
 
 def test_read_repository_file_rest_use_cached_wrapped_rpc():
@@ -30461,9 +34523,14 @@ def test_read_repository_file_rest_required_fields(
     # verify fields with default values are dropped
     assert "path" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).read_repository_file._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseReadRepositoryFile,
+        "_BaseReadRepositoryFile__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -30473,17 +34540,13 @@ def test_read_repository_file_rest_required_fields(
     jsonified_request["name"] = "name_value"
     jsonified_request["path"] = "path_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).read_repository_file._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "commit_sha",
+            "commitSha",
             "path",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30537,28 +34600,6 @@ def test_read_repository_file_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_read_repository_file_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.read_repository_file._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "commitSha",
-                "path",
-            )
-        )
-        & set(
-            (
-                "name",
-                "path",
-            )
-        )
-    )
 
 
 def test_query_repository_directory_contents_rest_use_cached_wrapped_rpc():
@@ -30617,28 +34658,29 @@ def test_query_repository_directory_contents_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_repository_directory_contents._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseQueryRepositoryDirectoryContents,
+        "_BaseQueryRepositoryDirectoryContents__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_repository_directory_contents._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "commit_sha",
-            "page_size",
-            "page_token",
+            "commitSha",
+            "pageSize",
+            "pageToken",
             "path",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30686,27 +34728,6 @@ def test_query_repository_directory_contents_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_query_repository_directory_contents_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.query_repository_directory_contents._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "commitSha",
-                "pageSize",
-                "pageToken",
-                "path",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_query_repository_directory_contents_rest_pager(transport: str = "rest"):
@@ -30765,6 +34786,9 @@ def test_query_repository_directory_contents_rest_pager(transport: str = "rest")
         }
 
         pager = client.query_repository_directory_contents(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -30833,26 +34857,27 @@ def test_fetch_repository_history_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_repository_history._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchRepositoryHistory,
+        "_BaseFetchRepositoryHistory__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_repository_history._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30898,23 +34923,6 @@ def test_fetch_repository_history_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_fetch_repository_history_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_repository_history._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_fetch_repository_history_rest_pager(transport: str = "rest"):
@@ -30972,6 +34980,9 @@ def test_fetch_repository_history_rest_pager(transport: str = "rest"):
         }
 
         pager = client.fetch_repository_history(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -31038,23 +35049,19 @@ def test_compute_repository_access_token_status_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).compute_repository_access_token_status._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseComputeRepositoryAccessTokenStatus,
+        "_BaseComputeRepositoryAccessTokenStatus__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).compute_repository_access_token_status._get_unset_required_fields(
-        jsonified_request
-    )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -31102,17 +35109,6 @@ def test_compute_repository_access_token_status_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_compute_repository_access_token_status_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.compute_repository_access_token_status._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_fetch_remote_branches_rest_use_cached_wrapped_rpc():
@@ -31171,19 +35167,19 @@ def test_fetch_remote_branches_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_remote_branches._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchRemoteBranches,
+        "_BaseFetchRemoteBranches__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_remote_branches._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -31229,15 +35225,6 @@ def test_fetch_remote_branches_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_fetch_remote_branches_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_remote_branches._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_list_workspaces_rest_use_cached_wrapped_rpc():
@@ -31291,28 +35278,29 @@ def test_list_workspaces_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_workspaces._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListWorkspaces,
+        "_BaseListWorkspaces__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_workspaces._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31358,25 +35346,6 @@ def test_list_workspaces_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_workspaces_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_workspaces._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_workspaces_rest_flattened():
@@ -31493,6 +35462,9 @@ def test_list_workspaces_rest_pager(transport: str = "rest"):
 
         pager = client.list_workspaces(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.Workspace) for i in results)
@@ -31551,19 +35523,19 @@ def test_get_workspace_rest_required_fields(request_type=dataform.GetWorkspaceRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_workspace._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetWorkspace,
+        "_BaseGetWorkspace__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_workspace._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -31609,15 +35581,6 @@ def test_get_workspace_rest_required_fields(request_type=dataform.GetWorkspaceRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_workspace_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_workspace._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_workspace_rest_flattened():
@@ -31735,9 +35698,14 @@ def test_create_workspace_rest_required_fields(
     # verify fields with default values are dropped
     assert "workspaceId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_workspace._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateWorkspace,
+        "_BaseCreateWorkspace__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -31747,12 +35715,8 @@ def test_create_workspace_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["workspaceId"] = "workspace_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_workspace._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("workspace_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("workspaceId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31807,24 +35771,6 @@ def test_create_workspace_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_workspace_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_workspace._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("workspaceId",))
-        & set(
-            (
-                "parent",
-                "workspace",
-                "workspaceId",
-            )
-        )
-    )
 
 
 def test_create_workspace_rest_flattened():
@@ -31891,6 +35837,202 @@ def test_create_workspace_rest_flattened_error(transport: str = "rest"):
         )
 
 
+def test_create_workspace_long_running_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_workspace_long_running
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.create_workspace_long_running
+        ] = mock_rpc
+
+        request = {}
+        client.create_workspace_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.create_workspace_long_running(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_create_workspace_long_running_rest_required_fields(
+    request_type=dataform.CreateWorkspaceRequest,
+):
+    transport_class = transports.DataformRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request_init["workspace_id"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "workspaceId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseCreateWorkspaceLongRunning,
+        "_BaseCreateWorkspaceLongRunning__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "workspaceId" in jsonified_request
+    assert jsonified_request["workspaceId"] == request_init["workspace_id"]
+
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["workspaceId"] = "workspace_id_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("workspaceId",))
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "workspaceId" in jsonified_request
+    assert jsonified_request["workspaceId"] == "workspace_id_value"
+
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.create_workspace_long_running(request)
+
+            expected_params = [
+                (
+                    "workspaceId",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_create_workspace_long_running_rest_flattened():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "parent": "projects/sample1/locations/sample2/repositories/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+            workspace=dataform.Workspace(name="name_value"),
+            workspace_id="workspace_id_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.create_workspace_long_running(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1beta1/{parent=projects/*/locations/*/repositories/*}/workspaces:createLongRunning"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_create_workspace_long_running_rest_flattened_error(transport: str = "rest"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_workspace_long_running(
+            dataform.CreateWorkspaceRequest(),
+            parent="parent_value",
+            workspace=dataform.Workspace(name="name_value"),
+            workspace_id="workspace_id_value",
+        )
+
+
 def test_delete_workspace_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -31944,19 +36086,19 @@ def test_delete_workspace_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_workspace._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteWorkspace,
+        "_BaseDeleteWorkspace__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_workspace._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -31999,15 +36141,6 @@ def test_delete_workspace_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_workspace_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_workspace._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_workspace_rest_flattened():
@@ -32123,19 +36256,19 @@ def test_install_npm_packages_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).install_npm_packages._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseInstallNpmPackages,
+        "_BaseInstallNpmPackages__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["workspace"] = "workspace_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).install_npm_packages._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "workspace" in jsonified_request
@@ -32182,15 +36315,6 @@ def test_install_npm_packages_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_install_npm_packages_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.install_npm_packages._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("workspace",)))
 
 
 def test_pull_git_commits_rest_use_cached_wrapped_rpc():
@@ -32246,19 +36370,19 @@ def test_pull_git_commits_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).pull_git_commits._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePullGitCommits,
+        "_BasePullGitCommits__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).pull_git_commits._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32307,21 +36431,661 @@ def test_pull_git_commits_rest_required_fields(
             assert sorted(expected_params) == sorted(actual_params)
 
 
-def test_pull_git_commits_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
+def test_sync_workspace_refs_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.sync_workspace_refs in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.sync_workspace_refs] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.sync_workspace_refs(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.sync_workspace_refs(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_sync_workspace_refs_rest_required_fields(
+    request_type=dataform.SyncWorkspaceRefsRequest,
+):
+    transport_class = transports.DataformRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
     )
 
-    unset_fields = transport.pull_git_commits._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "author",
-            )
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseSyncWorkspaceRefs,
+        "_BaseSyncWorkspaceRefs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = dataform.SyncWorkspaceRefsResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = dataform.SyncWorkspaceRefsResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.sync_workspace_refs(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_fetch_workspace_branches_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_workspace_branches
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_workspace_branches
+        ] = mock_rpc
+
+        request = {}
+        client.fetch_workspace_branches(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_workspace_branches(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_fetch_workspace_branches_rest_required_fields(
+    request_type=dataform.FetchWorkspaceBranchesRequest,
+):
+    transport_class = transports.DataformRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseFetchWorkspaceBranches,
+        "_BaseFetchWorkspaceBranches__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "filter",
+            "pageSize",
+            "pageToken",
         )
     )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = dataform.FetchWorkspaceBranchesResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = dataform.FetchWorkspaceBranchesResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.fetch_workspace_branches(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_fetch_workspace_branches_rest_pager(transport: str = "rest"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                ],
+                next_page_token="abc",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[],
+                next_page_token="def",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                ],
+                next_page_token="ghi",
+            ),
+            dataform.FetchWorkspaceBranchesResponse(
+                branches=[
+                    dataform.BranchMetadata(),
+                    dataform.BranchMetadata(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            dataform.FetchWorkspaceBranchesResponse.to_json(x) for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/repositories/sample3/workspaces/sample4"
+        }
+
+        pager = client.fetch_workspace_branches(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, dataform.BranchMetadata) for i in results)
+
+        pages = list(client.fetch_workspace_branches(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_delete_branch_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.delete_branch in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.delete_branch] = mock_rpc
+
+        request = {}
+        client.delete_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.delete_branch(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_delete_branch_rest_required_fields(request_type=dataform.DeleteBranchRequest):
+    transport_class = transports.DataformRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["branch"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseDeleteBranch,
+        "_BaseDeleteBranch__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["branch"] = "branch_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "branch" in jsonified_request
+    assert jsonified_request["branch"] == "branch_value"
+
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = dataform.DeleteBranchResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = dataform.DeleteBranchResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.delete_branch(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_checkout_workspace_branch_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.checkout_workspace_branch
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.checkout_workspace_branch
+        ] = mock_rpc
+
+        request = {}
+        client.checkout_workspace_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.checkout_workspace_branch(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_checkout_workspace_branch_rest_required_fields(
+    request_type=dataform.CheckoutWorkspaceBranchRequest,
+):
+    transport_class = transports.DataformRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request_init["branch"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseCheckoutWorkspaceBranch,
+        "_BaseCheckoutWorkspaceBranch__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+    jsonified_request["branch"] = "branch_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+    assert "branch" in jsonified_request
+    assert jsonified_request["branch"] == "branch_value"
+
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = None
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = ""
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.checkout_workspace_branch(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_fetch_current_workspace_branch_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_current_workspace_branch
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_current_workspace_branch
+        ] = mock_rpc
+
+        request = {}
+        client.fetch_current_workspace_branch(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_current_workspace_branch(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_fetch_current_workspace_branch_rest_required_fields(
+    request_type=dataform.FetchCurrentWorkspaceBranchRequest,
+):
+    transport_class = transports.DataformRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseFetchCurrentWorkspaceBranch,
+        "_BaseFetchCurrentWorkspaceBranch__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = dataform.FetchCurrentWorkspaceBranchResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = dataform.FetchCurrentWorkspaceBranchResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.fetch_current_workspace_branch(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_push_git_commits_rest_use_cached_wrapped_rpc():
@@ -32377,19 +37141,19 @@ def test_push_git_commits_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).push_git_commits._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePushGitCommits,
+        "_BasePushGitCommits__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).push_git_commits._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32436,15 +37200,6 @@ def test_push_git_commits_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_push_git_commits_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.push_git_commits._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_fetch_file_git_statuses_rest_use_cached_wrapped_rpc():
@@ -32503,19 +37258,19 @@ def test_fetch_file_git_statuses_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_file_git_statuses._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchFileGitStatuses,
+        "_BaseFetchFileGitStatuses__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_file_git_statuses._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32561,15 +37316,6 @@ def test_fetch_file_git_statuses_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_fetch_file_git_statuses_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_file_git_statuses._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_fetch_git_ahead_behind_rest_use_cached_wrapped_rpc():
@@ -32628,21 +37374,22 @@ def test_fetch_git_ahead_behind_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_git_ahead_behind._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchGitAheadBehind,
+        "_BaseFetchGitAheadBehind__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_git_ahead_behind._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("remote_branch",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("remoteBranch",))
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32690,13 +37437,196 @@ def test_fetch_git_ahead_behind_rest_required_fields(
             assert sorted(expected_params) == sorted(actual_params)
 
 
-def test_fetch_git_ahead_behind_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
+def test_fetch_workspace_history_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.fetch_workspace_history
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.fetch_workspace_history
+        ] = mock_rpc
+
+        request = {}
+        client.fetch_workspace_history(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.fetch_workspace_history(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_fetch_workspace_history_rest_required_fields(
+    request_type=dataform.FetchWorkspaceHistoryRequest,
+):
+    transport_class = transports.DataformRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
     )
 
-    unset_fields = transport.fetch_git_ahead_behind._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("remoteBranch",)) & set(("name",)))
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseFetchWorkspaceHistory,
+        "_BaseFetchWorkspaceHistory__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = dataform.FetchWorkspaceHistoryResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = dataform.FetchWorkspaceHistoryResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.fetch_workspace_history(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_fetch_workspace_history_rest_pager(transport: str = "rest"):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                ],
+                next_page_token="abc",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[],
+                next_page_token="def",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                ],
+                next_page_token="ghi",
+            ),
+            dataform.FetchWorkspaceHistoryResponse(
+                commits=[
+                    dataform.CommitLogEntry(),
+                    dataform.CommitLogEntry(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            dataform.FetchWorkspaceHistoryResponse.to_json(x) for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/repositories/sample3/workspaces/sample4"
+        }
+
+        pager = client.fetch_workspace_history(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, dataform.CommitLogEntry) for i in results)
+
+        pages = list(client.fetch_workspace_history(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
 
 
 def test_commit_workspace_changes_rest_use_cached_wrapped_rpc():
@@ -32755,19 +37685,19 @@ def test_commit_workspace_changes_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).commit_workspace_changes._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCommitWorkspaceChanges,
+        "_BaseCommitWorkspaceChanges__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).commit_workspace_changes._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32814,23 +37744,6 @@ def test_commit_workspace_changes_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_commit_workspace_changes_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.commit_workspace_changes._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "author",
-            )
-        )
-    )
 
 
 def test_reset_workspace_changes_rest_use_cached_wrapped_rpc():
@@ -32889,19 +37802,19 @@ def test_reset_workspace_changes_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).reset_workspace_changes._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseResetWorkspaceChanges,
+        "_BaseResetWorkspaceChanges__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).reset_workspace_changes._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32948,15 +37861,6 @@ def test_reset_workspace_changes_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_reset_workspace_changes_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.reset_workspace_changes._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_fetch_file_diff_rest_use_cached_wrapped_rpc():
@@ -33012,9 +37916,14 @@ def test_fetch_file_diff_rest_required_fields(
     # verify fields with default values are dropped
     assert "path" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_file_diff._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchFileDiff,
+        "_BaseFetchFileDiff__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -33024,12 +37933,8 @@ def test_fetch_file_diff_rest_required_fields(
     jsonified_request["workspace"] = "workspace_value"
     jsonified_request["path"] = "path_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_file_diff._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("path",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "workspace" in jsonified_request
@@ -33083,23 +37988,6 @@ def test_fetch_file_diff_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_fetch_file_diff_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_file_diff._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("path",))
-        & set(
-            (
-                "workspace",
-                "path",
-            )
-        )
-    )
 
 
 def test_query_directory_contents_rest_use_cached_wrapped_rpc():
@@ -33158,27 +38046,29 @@ def test_query_directory_contents_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_directory_contents._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseQueryDirectoryContents,
+        "_BaseQueryDirectoryContents__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["workspace"] = "workspace_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_directory_contents._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
             "path",
+            "view",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "workspace" in jsonified_request
@@ -33224,24 +38114,6 @@ def test_query_directory_contents_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_query_directory_contents_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.query_directory_contents._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "path",
-            )
-        )
-        & set(("workspace",))
-    )
 
 
 def test_query_directory_contents_rest_pager(transport: str = "rest"):
@@ -33299,6 +38171,9 @@ def test_query_directory_contents_rest_pager(transport: str = "rest"):
         }
 
         pager = client.query_directory_contents(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -33358,27 +38233,28 @@ def test_search_files_rest_required_fields(request_type=dataform.SearchFilesRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_files._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSearchFiles,
+        "_BaseSearchFiles__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["workspace"] = "workspace_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_files._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "workspace" in jsonified_request
@@ -33424,24 +38300,6 @@ def test_search_files_rest_required_fields(request_type=dataform.SearchFilesRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_search_files_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.search_files._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("workspace",))
-    )
 
 
 def test_search_files_rest_pager(transport: str = "rest"):
@@ -33497,6 +38355,9 @@ def test_search_files_rest_pager(transport: str = "rest"):
         }
 
         pager = client.search_files(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -33559,20 +38420,20 @@ def test_make_directory_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).make_directory._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseMakeDirectory,
+        "_BaseMakeDirectory__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["workspace"] = "workspace_value"
     jsonified_request["path"] = "path_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).make_directory._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "workspace" in jsonified_request
@@ -33621,23 +38482,6 @@ def test_make_directory_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_make_directory_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.make_directory._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "workspace",
-                "path",
-            )
-        )
-    )
 
 
 def test_remove_directory_rest_use_cached_wrapped_rpc():
@@ -33694,20 +38538,20 @@ def test_remove_directory_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_directory._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRemoveDirectory,
+        "_BaseRemoveDirectory__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["workspace"] = "workspace_value"
     jsonified_request["path"] = "path_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_directory._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "workspace" in jsonified_request
@@ -33756,23 +38600,6 @@ def test_remove_directory_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_remove_directory_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.remove_directory._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "workspace",
-                "path",
-            )
-        )
-    )
 
 
 def test_move_directory_rest_use_cached_wrapped_rpc():
@@ -33828,9 +38655,14 @@ def test_move_directory_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move_directory._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseMoveDirectory,
+        "_BaseMoveDirectory__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -33838,11 +38670,6 @@ def test_move_directory_rest_required_fields(
     jsonified_request["workspace"] = "workspace_value"
     jsonified_request["path"] = "path_value"
     jsonified_request["newPath"] = "new_path_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move_directory._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "workspace" in jsonified_request
@@ -33893,24 +38720,6 @@ def test_move_directory_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_move_directory_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.move_directory._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "workspace",
-                "path",
-                "newPath",
-            )
-        )
-    )
 
 
 def test_read_file_rest_use_cached_wrapped_rpc():
@@ -33964,9 +38773,14 @@ def test_read_file_rest_required_fields(request_type=dataform.ReadFileRequest):
     # verify fields with default values are dropped
     assert "path" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).read_file._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseReadFile,
+        "_BaseReadFile__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -33976,9 +38790,6 @@ def test_read_file_rest_required_fields(request_type=dataform.ReadFileRequest):
     jsonified_request["workspace"] = "workspace_value"
     jsonified_request["path"] = "path_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).read_file._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
@@ -33986,7 +38797,6 @@ def test_read_file_rest_required_fields(request_type=dataform.ReadFileRequest):
             "revision",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "workspace" in jsonified_request
@@ -34042,28 +38852,6 @@ def test_read_file_rest_required_fields(request_type=dataform.ReadFileRequest):
             assert sorted(expected_params) == sorted(actual_params)
 
 
-def test_read_file_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.read_file._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "path",
-                "revision",
-            )
-        )
-        & set(
-            (
-                "workspace",
-                "path",
-            )
-        )
-    )
-
-
 def test_remove_file_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -34114,20 +38902,20 @@ def test_remove_file_rest_required_fields(request_type=dataform.RemoveFileReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_file._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRemoveFile,
+        "_BaseRemoveFile__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["workspace"] = "workspace_value"
     jsonified_request["path"] = "path_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).remove_file._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "workspace" in jsonified_request
@@ -34176,23 +38964,6 @@ def test_remove_file_rest_required_fields(request_type=dataform.RemoveFileReques
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_remove_file_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.remove_file._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "workspace",
-                "path",
-            )
-        )
-    )
 
 
 def test_move_file_rest_use_cached_wrapped_rpc():
@@ -34246,9 +39017,14 @@ def test_move_file_rest_required_fields(request_type=dataform.MoveFileRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move_file._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseMoveFile,
+        "_BaseMoveFile__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -34256,11 +39032,6 @@ def test_move_file_rest_required_fields(request_type=dataform.MoveFileRequest):
     jsonified_request["workspace"] = "workspace_value"
     jsonified_request["path"] = "path_value"
     jsonified_request["newPath"] = "new_path_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move_file._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "workspace" in jsonified_request
@@ -34311,24 +39082,6 @@ def test_move_file_rest_required_fields(request_type=dataform.MoveFileRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_move_file_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.move_file._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "workspace",
-                "path",
-                "newPath",
-            )
-        )
-    )
 
 
 def test_write_file_rest_use_cached_wrapped_rpc():
@@ -34382,9 +39135,14 @@ def test_write_file_rest_required_fields(request_type=dataform.WriteFileRequest)
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).write_file._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseWriteFile,
+        "_BaseWriteFile__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -34392,11 +39150,6 @@ def test_write_file_rest_required_fields(request_type=dataform.WriteFileRequest)
     jsonified_request["workspace"] = "workspace_value"
     jsonified_request["path"] = "path_value"
     jsonified_request["contents"] = b"contents_blob"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).write_file._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "workspace" in jsonified_request
@@ -34447,24 +39200,6 @@ def test_write_file_rest_required_fields(request_type=dataform.WriteFileRequest)
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_write_file_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.write_file._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "workspace",
-                "path",
-                "contents",
-            )
-        )
-    )
 
 
 def test_list_release_configs_rest_use_cached_wrapped_rpc():
@@ -34522,26 +39257,27 @@ def test_list_release_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_release_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListReleaseConfigs,
+        "_BaseListReleaseConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_release_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -34587,23 +39323,6 @@ def test_list_release_configs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_release_configs_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_release_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_release_configs_rest_flattened():
@@ -34722,6 +39441,9 @@ def test_list_release_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_release_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.ReleaseConfig) for i in results)
@@ -34786,19 +39508,19 @@ def test_get_release_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_release_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetReleaseConfig,
+        "_BaseGetReleaseConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_release_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -34844,15 +39566,6 @@ def test_get_release_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_release_config_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_release_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_release_config_rest_flattened():
@@ -34973,9 +39686,14 @@ def test_create_release_config_rest_required_fields(
     # verify fields with default values are dropped
     assert "releaseConfigId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_release_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateReleaseConfig,
+        "_BaseCreateReleaseConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -34985,12 +39703,8 @@ def test_create_release_config_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["releaseConfigId"] = "release_config_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_release_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("release_config_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("releaseConfigId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -35045,24 +39759,6 @@ def test_create_release_config_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_release_config_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_release_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("releaseConfigId",))
-        & set(
-            (
-                "parent",
-                "releaseConfig",
-                "releaseConfigId",
-            )
-        )
-    )
 
 
 def test_create_release_config_rest_flattened():
@@ -35184,19 +39880,20 @@ def test_update_release_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_release_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateReleaseConfig,
+        "_BaseUpdateReleaseConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_release_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -35241,15 +39938,6 @@ def test_update_release_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_release_config_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_release_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("releaseConfig",)))
 
 
 def test_update_release_config_rest_flattened():
@@ -35372,19 +40060,19 @@ def test_delete_release_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_release_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteReleaseConfig,
+        "_BaseDeleteReleaseConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_release_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -35427,15 +40115,6 @@ def test_delete_release_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_release_config_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_release_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_release_config_rest_flattened():
@@ -35552,28 +40231,29 @@ def test_list_compilation_results_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_compilation_results._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListCompilationResults,
+        "_BaseListCompilationResults__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_compilation_results._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -35619,25 +40299,6 @@ def test_list_compilation_results_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_compilation_results_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_compilation_results._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_compilation_results_rest_flattened():
@@ -35756,6 +40417,9 @@ def test_list_compilation_results_rest_pager(transport: str = "rest"):
 
         pager = client.list_compilation_results(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.CompilationResult) for i in results)
@@ -35821,19 +40485,19 @@ def test_get_compilation_result_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_compilation_result._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCompilationResult,
+        "_BaseGetCompilationResult__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_compilation_result._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -35879,15 +40543,6 @@ def test_get_compilation_result_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_compilation_result_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_compilation_result._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_compilation_result_rest_flattened():
@@ -36006,19 +40661,19 @@ def test_create_compilation_result_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_compilation_result._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCompilationResult,
+        "_BaseCreateCompilationResult__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_compilation_result._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -36065,23 +40720,6 @@ def test_create_compilation_result_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_compilation_result_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_compilation_result._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "compilationResult",
-            )
-        )
-    )
 
 
 def test_create_compilation_result_rest_flattened():
@@ -36150,6 +40788,190 @@ def test_create_compilation_result_rest_flattened_error(transport: str = "rest")
         )
 
 
+def test_create_compilation_result_long_running_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = DataformClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_compilation_result_long_running
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.create_compilation_result_long_running
+        ] = mock_rpc
+
+        request = {}
+        client.create_compilation_result_long_running(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.create_compilation_result_long_running(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_create_compilation_result_long_running_rest_required_fields(
+    request_type=dataform.CreateCompilationResultRequest,
+):
+    transport_class = transports.DataformRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseCreateCompilationResultLongRunning,
+        "_BaseCreateCompilationResultLongRunning__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.create_compilation_result_long_running(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_create_compilation_result_long_running_rest_flattened():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "parent": "projects/sample1/locations/sample2/repositories/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+            compilation_result=dataform.CompilationResult(
+                git_commitish="git_commitish_value"
+            ),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.create_compilation_result_long_running(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1beta1/{parent=projects/*/locations/*/repositories/*}/compilationResults:createLongRunning"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_create_compilation_result_long_running_rest_flattened_error(
+    transport: str = "rest",
+):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_compilation_result_long_running(
+            dataform.CreateCompilationResultRequest(),
+            parent="parent_value",
+            compilation_result=dataform.CompilationResult(
+                git_commitish="git_commitish_value"
+            ),
+        )
+
+
 def test_query_compilation_result_actions_rest_use_cached_wrapped_rpc():
     # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
     # instead of constructing them on each call
@@ -36206,27 +41028,28 @@ def test_query_compilation_result_actions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_compilation_result_actions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseQueryCompilationResultActions,
+        "_BaseQueryCompilationResultActions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_compilation_result_actions._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -36274,26 +41097,6 @@ def test_query_compilation_result_actions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_query_compilation_result_actions_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.query_compilation_result_actions._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_query_compilation_result_actions_rest_pager(transport: str = "rest"):
@@ -36351,6 +41154,9 @@ def test_query_compilation_result_actions_rest_pager(transport: str = "rest"):
         }
 
         pager = client.query_compilation_result_actions(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -36419,26 +41225,27 @@ def test_list_workflow_configs_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_workflow_configs._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListWorkflowConfigs,
+        "_BaseListWorkflowConfigs__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_workflow_configs._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -36484,23 +41291,6 @@ def test_list_workflow_configs_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_workflow_configs_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_workflow_configs._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_workflow_configs_rest_flattened():
@@ -36619,6 +41409,9 @@ def test_list_workflow_configs_rest_pager(transport: str = "rest"):
 
         pager = client.list_workflow_configs(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.WorkflowConfig) for i in results)
@@ -36683,19 +41476,19 @@ def test_get_workflow_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_workflow_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetWorkflowConfig,
+        "_BaseGetWorkflowConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_workflow_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -36741,15 +41534,6 @@ def test_get_workflow_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_workflow_config_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_workflow_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_workflow_config_rest_flattened():
@@ -36870,9 +41654,14 @@ def test_create_workflow_config_rest_required_fields(
     # verify fields with default values are dropped
     assert "workflowConfigId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_workflow_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateWorkflowConfig,
+        "_BaseCreateWorkflowConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -36882,12 +41671,8 @@ def test_create_workflow_config_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["workflowConfigId"] = "workflow_config_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_workflow_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("workflow_config_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("workflowConfigId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -36942,24 +41727,6 @@ def test_create_workflow_config_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_workflow_config_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_workflow_config._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("workflowConfigId",))
-        & set(
-            (
-                "parent",
-                "workflowConfig",
-                "workflowConfigId",
-            )
-        )
-    )
 
 
 def test_create_workflow_config_rest_flattened():
@@ -37081,19 +41848,20 @@ def test_update_workflow_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_workflow_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateWorkflowConfig,
+        "_BaseUpdateWorkflowConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_workflow_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -37138,15 +41906,6 @@ def test_update_workflow_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_workflow_config_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_workflow_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("workflowConfig",)))
 
 
 def test_update_workflow_config_rest_flattened():
@@ -37269,19 +42028,19 @@ def test_delete_workflow_config_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_workflow_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteWorkflowConfig,
+        "_BaseDeleteWorkflowConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_workflow_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -37324,15 +42083,6 @@ def test_delete_workflow_config_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_workflow_config_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_workflow_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_workflow_config_rest_flattened():
@@ -37449,28 +42199,29 @@ def test_list_workflow_invocations_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_workflow_invocations._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListWorkflowInvocations,
+        "_BaseListWorkflowInvocations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_workflow_invocations._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -37516,25 +42267,6 @@ def test_list_workflow_invocations_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_workflow_invocations_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_workflow_invocations._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_workflow_invocations_rest_flattened():
@@ -37653,6 +42385,9 @@ def test_list_workflow_invocations_rest_pager(transport: str = "rest"):
 
         pager = client.list_workflow_invocations(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, dataform.WorkflowInvocation) for i in results)
@@ -37718,19 +42453,19 @@ def test_get_workflow_invocation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_workflow_invocation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetWorkflowInvocation,
+        "_BaseGetWorkflowInvocation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_workflow_invocation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -37776,15 +42511,6 @@ def test_get_workflow_invocation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_workflow_invocation_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_workflow_invocation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_workflow_invocation_rest_flattened():
@@ -37903,19 +42629,19 @@ def test_create_workflow_invocation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_workflow_invocation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateWorkflowInvocation,
+        "_BaseCreateWorkflowInvocation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_workflow_invocation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -37962,23 +42688,6 @@ def test_create_workflow_invocation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_workflow_invocation_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_workflow_invocation._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "workflowInvocation",
-            )
-        )
-    )
 
 
 def test_create_workflow_invocation_rest_flattened():
@@ -38103,19 +42812,19 @@ def test_delete_workflow_invocation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_workflow_invocation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteWorkflowInvocation,
+        "_BaseDeleteWorkflowInvocation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_workflow_invocation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -38158,15 +42867,6 @@ def test_delete_workflow_invocation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_workflow_invocation_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_workflow_invocation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_workflow_invocation_rest_flattened():
@@ -38283,19 +42983,19 @@ def test_cancel_workflow_invocation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_workflow_invocation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCancelWorkflowInvocation,
+        "_BaseCancelWorkflowInvocation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).cancel_workflow_invocation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -38342,15 +43042,6 @@ def test_cancel_workflow_invocation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_cancel_workflow_invocation_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.cancel_workflow_invocation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_query_workflow_invocation_actions_rest_use_cached_wrapped_rpc():
@@ -38409,26 +43100,27 @@ def test_query_workflow_invocation_actions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_workflow_invocation_actions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseQueryWorkflowInvocationActions,
+        "_BaseQueryWorkflowInvocationActions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).query_workflow_invocation_actions._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -38476,25 +43168,6 @@ def test_query_workflow_invocation_actions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_query_workflow_invocation_actions_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.query_workflow_invocation_actions._get_unset_required_fields({})
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_query_workflow_invocation_actions_rest_pager(transport: str = "rest"):
@@ -38552,6 +43225,9 @@ def test_query_workflow_invocation_actions_rest_pager(transport: str = "rest"):
         }
 
         pager = client.query_workflow_invocation_actions(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -38613,19 +43289,19 @@ def test_get_config_rest_required_fields(request_type=dataform.GetConfigRequest)
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetConfig,
+        "_BaseGetConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_config._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -38671,15 +43347,6 @@ def test_get_config_rest_required_fields(request_type=dataform.GetConfigRequest)
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_config_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_config_rest_flattened():
@@ -38787,19 +43454,20 @@ def test_update_config_rest_required_fields(request_type=dataform.UpdateConfigRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_config._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateConfig,
+        "_BaseUpdateConfig__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_config._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -38844,15 +43512,6 @@ def test_update_config_rest_required_fields(request_type=dataform.UpdateConfigRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_config_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_config._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("config",)))
 
 
 def test_update_config_rest_flattened():
@@ -38968,21 +43627,22 @@ def test_get_iam_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_iam_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetIamPolicy,
+        "_BaseGetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_iam_policy._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("options",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -39026,15 +43686,6 @@ def test_get_iam_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_iam_policy_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_iam_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("options",)) & set(("resource",)))
 
 
 def test_get_iam_policy_rest_flattened():
@@ -39146,19 +43797,19 @@ def test_set_iam_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_iam_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSetIamPolicy,
+        "_BaseSetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_iam_policy._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -39203,23 +43854,6 @@ def test_set_iam_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_set_iam_policy_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.set_iam_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "resource",
-                "policy",
-            )
-        )
-    )
 
 
 def test_test_iam_permissions_rest_use_cached_wrapped_rpc():
@@ -39278,20 +43912,20 @@ def test_test_iam_permissions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).test_iam_permissions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseTestIamPermissions,
+        "_BaseTestIamPermissions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
     jsonified_request["permissions"] = "permissions_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).test_iam_permissions._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -39338,23 +43972,6 @@ def test_test_iam_permissions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_test_iam_permissions_rest_unset_required_fields():
-    transport = transports.DataformRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.test_iam_permissions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "resource",
-                "permissions",
-            )
-        )
-    )
 
 
 def test_credentials_transport_error():
@@ -39480,7 +44097,6 @@ def test_get_team_folder_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetTeamFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -39503,7 +44119,6 @@ def test_create_team_folder_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateTeamFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -39526,7 +44141,6 @@ def test_update_team_folder_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateTeamFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -39549,7 +44163,28 @@ def test_delete_team_folder_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteTeamFolderRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_team_folder_tree_empty_call_grpc():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_team_folder_tree), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.delete_team_folder_tree(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteTeamFolderTreeRequest()
         assert args[0] == request_msg
 
 
@@ -39572,7 +44207,6 @@ def test_query_team_folder_contents_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryTeamFolderContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -39595,7 +44229,6 @@ def test_search_team_folders_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.SearchTeamFoldersRequest()
-
         assert args[0] == request_msg
 
 
@@ -39616,7 +44249,6 @@ def test_get_folder_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -39637,7 +44269,6 @@ def test_create_folder_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -39658,7 +44289,6 @@ def test_update_folder_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -39679,7 +44309,28 @@ def test_delete_folder_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteFolderRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_folder_tree_empty_call_grpc():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_folder_tree), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.delete_folder_tree(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteFolderTreeRequest()
         assert args[0] == request_msg
 
 
@@ -39702,7 +44353,6 @@ def test_query_folder_contents_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryFolderContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -39725,7 +44375,6 @@ def test_query_user_root_contents_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryUserRootContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -39746,7 +44395,6 @@ def test_move_folder_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MoveFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -39769,7 +44417,6 @@ def test_list_repositories_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListRepositoriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -39790,7 +44437,6 @@ def test_get_repository_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetRepositoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -39813,7 +44459,6 @@ def test_create_repository_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateRepositoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -39836,7 +44481,6 @@ def test_update_repository_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateRepositoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -39859,7 +44503,28 @@ def test_delete_repository_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteRepositoryRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_repository_long_running_empty_call_grpc():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_repository_long_running), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.delete_repository_long_running(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteRepositoryLongRunningRequest()
         assert args[0] == request_msg
 
 
@@ -39880,7 +44545,6 @@ def test_move_repository_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MoveRepositoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -39903,7 +44567,6 @@ def test_commit_repository_changes_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CommitRepositoryChangesRequest()
-
         assert args[0] == request_msg
 
 
@@ -39926,7 +44589,6 @@ def test_read_repository_file_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ReadRepositoryFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -39949,7 +44611,6 @@ def test_query_repository_directory_contents_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryRepositoryDirectoryContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -39972,7 +44633,6 @@ def test_fetch_repository_history_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchRepositoryHistoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -39995,7 +44655,6 @@ def test_compute_repository_access_token_status_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ComputeRepositoryAccessTokenStatusRequest()
-
         assert args[0] == request_msg
 
 
@@ -40018,7 +44677,6 @@ def test_fetch_remote_branches_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchRemoteBranchesRequest()
-
         assert args[0] == request_msg
 
 
@@ -40039,7 +44697,6 @@ def test_list_workspaces_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListWorkspacesRequest()
-
         assert args[0] == request_msg
 
 
@@ -40060,7 +44717,6 @@ def test_get_workspace_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -40081,7 +44737,28 @@ def test_create_workspace_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateWorkspaceRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_workspace_long_running_empty_call_grpc():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_workspace_long_running), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.create_workspace_long_running(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.CreateWorkspaceRequest()
         assert args[0] == request_msg
 
 
@@ -40102,7 +44779,6 @@ def test_delete_workspace_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -40125,7 +44801,6 @@ def test_install_npm_packages_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.InstallNpmPackagesRequest()
-
         assert args[0] == request_msg
 
 
@@ -40146,7 +44821,114 @@ def test_pull_git_commits_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.PullGitCommitsRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_sync_workspace_refs_empty_call_grpc():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.sync_workspace_refs), "__call__"
+    ) as call:
+        call.return_value = dataform.SyncWorkspaceRefsResponse()
+        client.sync_workspace_refs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.SyncWorkspaceRefsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_workspace_branches_empty_call_grpc():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_branches), "__call__"
+    ) as call:
+        call.return_value = dataform.FetchWorkspaceBranchesResponse()
+        client.fetch_workspace_branches(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.FetchWorkspaceBranchesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_branch_empty_call_grpc():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.delete_branch), "__call__") as call:
+        call.return_value = dataform.DeleteBranchResponse()
+        client.delete_branch(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteBranchRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_checkout_workspace_branch_empty_call_grpc():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.checkout_workspace_branch), "__call__"
+    ) as call:
+        call.return_value = None
+        client.checkout_workspace_branch(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.CheckoutWorkspaceBranchRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_current_workspace_branch_empty_call_grpc():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_current_workspace_branch), "__call__"
+    ) as call:
+        call.return_value = dataform.FetchCurrentWorkspaceBranchResponse()
+        client.fetch_current_workspace_branch(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.FetchCurrentWorkspaceBranchRequest()
         assert args[0] == request_msg
 
 
@@ -40167,7 +44949,6 @@ def test_push_git_commits_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.PushGitCommitsRequest()
-
         assert args[0] == request_msg
 
 
@@ -40190,7 +44971,6 @@ def test_fetch_file_git_statuses_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchFileGitStatusesRequest()
-
         assert args[0] == request_msg
 
 
@@ -40213,7 +44993,28 @@ def test_fetch_git_ahead_behind_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchGitAheadBehindRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_workspace_history_empty_call_grpc():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_history), "__call__"
+    ) as call:
+        call.return_value = dataform.FetchWorkspaceHistoryResponse()
+        client.fetch_workspace_history(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.FetchWorkspaceHistoryRequest()
         assert args[0] == request_msg
 
 
@@ -40236,7 +45037,6 @@ def test_commit_workspace_changes_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CommitWorkspaceChangesRequest()
-
         assert args[0] == request_msg
 
 
@@ -40259,7 +45059,6 @@ def test_reset_workspace_changes_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ResetWorkspaceChangesRequest()
-
         assert args[0] == request_msg
 
 
@@ -40280,7 +45079,6 @@ def test_fetch_file_diff_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchFileDiffRequest()
-
         assert args[0] == request_msg
 
 
@@ -40303,7 +45101,6 @@ def test_query_directory_contents_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryDirectoryContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -40324,7 +45121,6 @@ def test_search_files_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.SearchFilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -40345,7 +45141,6 @@ def test_make_directory_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MakeDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -40366,7 +45161,6 @@ def test_remove_directory_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.RemoveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -40387,7 +45181,6 @@ def test_move_directory_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MoveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -40408,7 +45201,6 @@ def test_read_file_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ReadFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -40429,7 +45221,6 @@ def test_remove_file_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.RemoveFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -40450,7 +45241,6 @@ def test_move_file_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MoveFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -40471,7 +45261,6 @@ def test_write_file_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.WriteFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -40494,7 +45283,6 @@ def test_list_release_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListReleaseConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -40517,7 +45305,6 @@ def test_get_release_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetReleaseConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40540,7 +45327,6 @@ def test_create_release_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateReleaseConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40563,7 +45349,6 @@ def test_update_release_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateReleaseConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40586,7 +45371,6 @@ def test_delete_release_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteReleaseConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40609,7 +45393,6 @@ def test_list_compilation_results_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListCompilationResultsRequest()
-
         assert args[0] == request_msg
 
 
@@ -40632,7 +45415,6 @@ def test_get_compilation_result_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetCompilationResultRequest()
-
         assert args[0] == request_msg
 
 
@@ -40655,7 +45437,28 @@ def test_create_compilation_result_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateCompilationResultRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_compilation_result_long_running_empty_call_grpc():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_compilation_result_long_running), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.create_compilation_result_long_running(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.CreateCompilationResultRequest()
         assert args[0] == request_msg
 
 
@@ -40678,7 +45481,6 @@ def test_query_compilation_result_actions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryCompilationResultActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -40701,7 +45503,6 @@ def test_list_workflow_configs_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListWorkflowConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -40724,7 +45525,6 @@ def test_get_workflow_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetWorkflowConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40747,7 +45547,6 @@ def test_create_workflow_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateWorkflowConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40770,7 +45569,6 @@ def test_update_workflow_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateWorkflowConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40793,7 +45591,6 @@ def test_delete_workflow_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteWorkflowConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40816,7 +45613,6 @@ def test_list_workflow_invocations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListWorkflowInvocationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -40839,7 +45635,6 @@ def test_get_workflow_invocation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetWorkflowInvocationRequest()
-
         assert args[0] == request_msg
 
 
@@ -40862,7 +45657,6 @@ def test_create_workflow_invocation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateWorkflowInvocationRequest()
-
         assert args[0] == request_msg
 
 
@@ -40885,7 +45679,6 @@ def test_delete_workflow_invocation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteWorkflowInvocationRequest()
-
         assert args[0] == request_msg
 
 
@@ -40908,7 +45701,6 @@ def test_cancel_workflow_invocation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CancelWorkflowInvocationRequest()
-
         assert args[0] == request_msg
 
 
@@ -40931,7 +45723,6 @@ def test_query_workflow_invocation_actions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryWorkflowInvocationActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -40952,7 +45743,6 @@ def test_get_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40973,7 +45763,6 @@ def test_update_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -40994,7 +45783,6 @@ def test_get_iam_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -41015,7 +45803,6 @@ def test_set_iam_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -41038,7 +45825,6 @@ def test_test_iam_permissions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41082,7 +45868,6 @@ async def test_get_team_folder_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetTeamFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -41114,7 +45899,6 @@ async def test_create_team_folder_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateTeamFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -41146,7 +45930,6 @@ async def test_update_team_folder_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateTeamFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -41171,7 +45954,32 @@ async def test_delete_team_folder_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteTeamFolderRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_delete_team_folder_tree_empty_call_grpc_asyncio():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_team_folder_tree), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.delete_team_folder_tree(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteTeamFolderTreeRequest()
         assert args[0] == request_msg
 
 
@@ -41200,7 +46008,6 @@ async def test_query_team_folder_contents_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryTeamFolderContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41229,7 +46036,6 @@ async def test_search_team_folders_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.SearchTeamFoldersRequest()
-
         assert args[0] == request_msg
 
 
@@ -41261,7 +46067,6 @@ async def test_get_folder_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -41293,7 +46098,6 @@ async def test_create_folder_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -41325,7 +46129,6 @@ async def test_update_folder_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -41348,7 +46151,32 @@ async def test_delete_folder_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteFolderRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_delete_folder_tree_empty_call_grpc_asyncio():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_folder_tree), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.delete_folder_tree(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteFolderTreeRequest()
         assert args[0] == request_msg
 
 
@@ -41377,7 +46205,6 @@ async def test_query_folder_contents_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryFolderContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41406,7 +46233,6 @@ async def test_query_user_root_contents_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryUserRootContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41431,7 +46257,6 @@ async def test_move_folder_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MoveFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -41461,7 +46286,6 @@ async def test_list_repositories_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListRepositoriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -41496,7 +46320,6 @@ async def test_get_repository_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetRepositoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -41533,7 +46356,6 @@ async def test_create_repository_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateRepositoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -41570,7 +46392,6 @@ async def test_update_repository_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateRepositoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -41595,7 +46416,32 @@ async def test_delete_repository_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteRepositoryRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_delete_repository_long_running_empty_call_grpc_asyncio():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_repository_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.delete_repository_long_running(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteRepositoryLongRunningRequest()
         assert args[0] == request_msg
 
 
@@ -41620,7 +46466,6 @@ async def test_move_repository_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MoveRepositoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -41649,7 +46494,6 @@ async def test_commit_repository_changes_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CommitRepositoryChangesRequest()
-
         assert args[0] == request_msg
 
 
@@ -41678,7 +46522,6 @@ async def test_read_repository_file_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ReadRepositoryFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -41707,7 +46550,6 @@ async def test_query_repository_directory_contents_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryRepositoryDirectoryContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -41736,7 +46578,6 @@ async def test_fetch_repository_history_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchRepositoryHistoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -41765,7 +46606,6 @@ async def test_compute_repository_access_token_status_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ComputeRepositoryAccessTokenStatusRequest()
-
         assert args[0] == request_msg
 
 
@@ -41794,7 +46634,6 @@ async def test_fetch_remote_branches_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchRemoteBranchesRequest()
-
         assert args[0] == request_msg
 
 
@@ -41822,7 +46661,6 @@ async def test_list_workspaces_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListWorkspacesRequest()
-
         assert args[0] == request_msg
 
 
@@ -41843,6 +46681,10 @@ async def test_get_workspace_empty_call_grpc_asyncio():
                 name="name_value",
                 internal_metadata="internal_metadata_value",
                 disable_moves=True,
+                original_branch="original_branch_value",
+                enable_branch_management=True,
+                depth=533,
+                shallow=True,
             )
         )
         await client.get_workspace(request=None)
@@ -41851,7 +46693,6 @@ async def test_get_workspace_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -41872,6 +46713,10 @@ async def test_create_workspace_empty_call_grpc_asyncio():
                 name="name_value",
                 internal_metadata="internal_metadata_value",
                 disable_moves=True,
+                original_branch="original_branch_value",
+                enable_branch_management=True,
+                depth=533,
+                shallow=True,
             )
         )
         await client.create_workspace(request=None)
@@ -41880,7 +46725,32 @@ async def test_create_workspace_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateWorkspaceRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_create_workspace_long_running_empty_call_grpc_asyncio():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_workspace_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.create_workspace_long_running(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.CreateWorkspaceRequest()
         assert args[0] == request_msg
 
 
@@ -41903,7 +46773,6 @@ async def test_delete_workspace_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -41930,7 +46799,6 @@ async def test_install_npm_packages_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.InstallNpmPackagesRequest()
-
         assert args[0] == request_msg
 
 
@@ -41955,7 +46823,136 @@ async def test_pull_git_commits_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.PullGitCommitsRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_sync_workspace_refs_empty_call_grpc_asyncio():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.sync_workspace_refs), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.SyncWorkspaceRefsResponse()
+        )
+        await client.sync_workspace_refs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.SyncWorkspaceRefsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_fetch_workspace_branches_empty_call_grpc_asyncio():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_branches), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.FetchWorkspaceBranchesResponse(
+                next_page_token="next_page_token_value",
+            )
+        )
+        await client.fetch_workspace_branches(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.FetchWorkspaceBranchesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_delete_branch_empty_call_grpc_asyncio():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.delete_branch), "__call__") as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.DeleteBranchResponse()
+        )
+        await client.delete_branch(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteBranchRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_checkout_workspace_branch_empty_call_grpc_asyncio():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.checkout_workspace_branch), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(None)
+        await client.checkout_workspace_branch(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.CheckoutWorkspaceBranchRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_fetch_current_workspace_branch_empty_call_grpc_asyncio():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_current_workspace_branch), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.FetchCurrentWorkspaceBranchResponse(
+                branch_name="branch_name_value",
+            )
+        )
+        await client.fetch_current_workspace_branch(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.FetchCurrentWorkspaceBranchRequest()
         assert args[0] == request_msg
 
 
@@ -41980,7 +46977,6 @@ async def test_push_git_commits_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.PushGitCommitsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42007,7 +47003,6 @@ async def test_fetch_file_git_statuses_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchFileGitStatusesRequest()
-
         assert args[0] == request_msg
 
 
@@ -42037,7 +47032,35 @@ async def test_fetch_git_ahead_behind_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchGitAheadBehindRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_fetch_workspace_history_empty_call_grpc_asyncio():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_history), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            dataform.FetchWorkspaceHistoryResponse(
+                next_page_token="next_page_token_value",
+                reaches_shallow_boundary=True,
+            )
+        )
+        await client.fetch_workspace_history(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.FetchWorkspaceHistoryRequest()
         assert args[0] == request_msg
 
 
@@ -42064,7 +47087,6 @@ async def test_commit_workspace_changes_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CommitWorkspaceChangesRequest()
-
         assert args[0] == request_msg
 
 
@@ -42091,7 +47113,6 @@ async def test_reset_workspace_changes_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ResetWorkspaceChangesRequest()
-
         assert args[0] == request_msg
 
 
@@ -42118,7 +47139,6 @@ async def test_fetch_file_diff_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchFileDiffRequest()
-
         assert args[0] == request_msg
 
 
@@ -42147,7 +47167,6 @@ async def test_query_directory_contents_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryDirectoryContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42174,7 +47193,6 @@ async def test_search_files_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.SearchFilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -42199,7 +47217,6 @@ async def test_make_directory_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MakeDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -42224,7 +47241,6 @@ async def test_remove_directory_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.RemoveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -42249,7 +47265,6 @@ async def test_move_directory_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MoveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -42276,7 +47291,6 @@ async def test_read_file_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ReadFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -42301,7 +47315,6 @@ async def test_remove_file_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.RemoveFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -42326,7 +47339,6 @@ async def test_move_file_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MoveFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -42351,7 +47363,6 @@ async def test_write_file_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.WriteFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -42381,7 +47392,6 @@ async def test_list_release_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListReleaseConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42416,7 +47426,6 @@ async def test_get_release_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetReleaseConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42451,7 +47460,6 @@ async def test_create_release_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateReleaseConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42486,7 +47494,6 @@ async def test_update_release_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateReleaseConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42511,7 +47518,6 @@ async def test_delete_release_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteReleaseConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42541,7 +47547,6 @@ async def test_list_compilation_results_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListCompilationResultsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42573,7 +47578,6 @@ async def test_get_compilation_result_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetCompilationResultRequest()
-
         assert args[0] == request_msg
 
 
@@ -42605,7 +47609,32 @@ async def test_create_compilation_result_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateCompilationResultRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_create_compilation_result_long_running_empty_call_grpc_asyncio():
+    client = DataformAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_compilation_result_long_running), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.create_compilation_result_long_running(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.CreateCompilationResultRequest()
         assert args[0] == request_msg
 
 
@@ -42634,7 +47663,6 @@ async def test_query_compilation_result_actions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryCompilationResultActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42664,7 +47692,6 @@ async def test_list_workflow_configs_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListWorkflowConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42698,7 +47725,6 @@ async def test_get_workflow_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetWorkflowConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42732,7 +47758,6 @@ async def test_create_workflow_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateWorkflowConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42766,7 +47791,6 @@ async def test_update_workflow_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateWorkflowConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42791,7 +47815,6 @@ async def test_delete_workflow_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteWorkflowConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -42821,7 +47844,6 @@ async def test_list_workflow_invocations_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListWorkflowInvocationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42853,7 +47875,6 @@ async def test_get_workflow_invocation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetWorkflowInvocationRequest()
-
         assert args[0] == request_msg
 
 
@@ -42885,7 +47906,6 @@ async def test_create_workflow_invocation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateWorkflowInvocationRequest()
-
         assert args[0] == request_msg
 
 
@@ -42910,7 +47930,6 @@ async def test_delete_workflow_invocation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteWorkflowInvocationRequest()
-
         assert args[0] == request_msg
 
 
@@ -42937,7 +47956,6 @@ async def test_cancel_workflow_invocation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CancelWorkflowInvocationRequest()
-
         assert args[0] == request_msg
 
 
@@ -42966,7 +47984,6 @@ async def test_query_workflow_invocation_actions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryWorkflowInvocationActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -42995,7 +48012,6 @@ async def test_get_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -43024,7 +48040,6 @@ async def test_update_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -43052,7 +48067,6 @@ async def test_get_iam_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -43080,7 +48094,6 @@ async def test_set_iam_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -43109,7 +48122,6 @@ async def test_test_iam_permissions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -43782,6 +48794,130 @@ def test_delete_team_folder_rest_interceptors(null_interceptor):
         )
 
         pre.assert_called_once()
+
+
+def test_delete_team_folder_tree_rest_bad_request(
+    request_type=dataform.DeleteTeamFolderTreeRequest,
+):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/teamFolders/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.delete_team_folder_tree(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteTeamFolderTreeRequest,
+        dict,
+    ],
+)
+def test_delete_team_folder_tree_rest_call_success(request_type):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/teamFolders/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.delete_team_folder_tree(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_delete_team_folder_tree_rest_interceptors(null_interceptor):
+    transport = transports.DataformRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.DataformRestInterceptor(),
+    )
+    client = DataformClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.DataformRestInterceptor, "post_delete_team_folder_tree"
+        ) as post,
+        mock.patch.object(
+            transports.DataformRestInterceptor,
+            "post_delete_team_folder_tree_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "pre_delete_team_folder_tree"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = dataform.DeleteTeamFolderTreeRequest.pb(
+            dataform.DeleteTeamFolderTreeRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = dataform.DeleteTeamFolderTreeRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.delete_team_folder_tree(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
 
 
 def test_query_team_folder_contents_rest_bad_request(
@@ -44714,6 +49850,129 @@ def test_delete_folder_rest_interceptors(null_interceptor):
         pre.assert_called_once()
 
 
+def test_delete_folder_tree_rest_bad_request(
+    request_type=dataform.DeleteFolderTreeRequest,
+):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/folders/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.delete_folder_tree(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteFolderTreeRequest,
+        dict,
+    ],
+)
+def test_delete_folder_tree_rest_call_success(request_type):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/folders/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.delete_folder_tree(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_delete_folder_tree_rest_interceptors(null_interceptor):
+    transport = transports.DataformRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.DataformRestInterceptor(),
+    )
+    client = DataformClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.DataformRestInterceptor, "post_delete_folder_tree"
+        ) as post,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "post_delete_folder_tree_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "pre_delete_folder_tree"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = dataform.DeleteFolderTreeRequest.pb(
+            dataform.DeleteFolderTreeRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = dataform.DeleteFolderTreeRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.delete_folder_tree(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_query_folder_contents_rest_bad_request(
     request_type=dataform.QueryFolderContentsRequest,
 ):
@@ -45423,11 +50682,14 @@ def test_create_repository_rest_call_success(request_type):
         "git_remote_settings": {
             "url": "url_value",
             "default_branch": "default_branch_value",
+            "effective_default_branch": "effective_default_branch_value",
             "authentication_token_secret_version": "authentication_token_secret_version_value",
             "ssh_authentication_config": {
                 "user_private_key_secret_version": "user_private_key_secret_version_value",
                 "host_public_key": "host_public_key_value",
             },
+            "account_connector": "account_connector_value",
+            "git_repository_link": "git_repository_link_value",
             "token_status": 1,
         },
         "npmrc_environment_variables_secret_version": "npmrc_environment_variables_secret_version_value",
@@ -45442,6 +50704,14 @@ def test_create_repository_rest_call_success(request_type):
         "kms_key_name": "kms_key_name_value",
         "data_encryption_state": {"kms_key_version_name": "kms_key_version_name_value"},
         "internal_metadata": "internal_metadata_value",
+        "end_user_auth_config": {
+            "oauth_config": {
+                "additional_oauth_scopes": [
+                    "additional_oauth_scopes_value1",
+                    "additional_oauth_scopes_value2",
+                ]
+            }
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -45674,11 +50944,14 @@ def test_update_repository_rest_call_success(request_type):
         "git_remote_settings": {
             "url": "url_value",
             "default_branch": "default_branch_value",
+            "effective_default_branch": "effective_default_branch_value",
             "authentication_token_secret_version": "authentication_token_secret_version_value",
             "ssh_authentication_config": {
                 "user_private_key_secret_version": "user_private_key_secret_version_value",
                 "host_public_key": "host_public_key_value",
             },
+            "account_connector": "account_connector_value",
+            "git_repository_link": "git_repository_link_value",
             "token_status": 1,
         },
         "npmrc_environment_variables_secret_version": "npmrc_environment_variables_secret_version_value",
@@ -45693,6 +50966,14 @@ def test_update_repository_rest_call_success(request_type):
         "kms_key_name": "kms_key_name_value",
         "data_encryption_state": {"kms_key_version_name": "kms_key_version_name_value"},
         "internal_metadata": "internal_metadata_value",
+        "end_user_auth_config": {
+            "oauth_config": {
+                "additional_oauth_scopes": [
+                    "additional_oauth_scopes_value1",
+                    "additional_oauth_scopes_value2",
+                ]
+            }
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -45974,6 +51255,130 @@ def test_delete_repository_rest_interceptors(null_interceptor):
         )
 
         pre.assert_called_once()
+
+
+def test_delete_repository_long_running_rest_bad_request(
+    request_type=dataform.DeleteRepositoryLongRunningRequest,
+):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/repositories/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.delete_repository_long_running(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteRepositoryLongRunningRequest,
+        dict,
+    ],
+)
+def test_delete_repository_long_running_rest_call_success(request_type):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/repositories/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.delete_repository_long_running(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_delete_repository_long_running_rest_interceptors(null_interceptor):
+    transport = transports.DataformRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.DataformRestInterceptor(),
+    )
+    client = DataformClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.DataformRestInterceptor, "post_delete_repository_long_running"
+        ) as post,
+        mock.patch.object(
+            transports.DataformRestInterceptor,
+            "post_delete_repository_long_running_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "pre_delete_repository_long_running"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = dataform.DeleteRepositoryLongRunningRequest.pb(
+            dataform.DeleteRepositoryLongRunningRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = dataform.DeleteRepositoryLongRunningRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.delete_repository_long_running(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
 
 
 def test_move_repository_rest_bad_request(request_type=dataform.MoveRepositoryRequest):
@@ -47089,6 +52494,10 @@ def test_get_workspace_rest_call_success(request_type):
             name="name_value",
             internal_metadata="internal_metadata_value",
             disable_moves=True,
+            original_branch="original_branch_value",
+            enable_branch_management=True,
+            depth=533,
+            shallow=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -47108,6 +52517,10 @@ def test_get_workspace_rest_call_success(request_type):
     assert response.name == "name_value"
     assert response.internal_metadata == "internal_metadata_value"
     assert response.disable_moves is True
+    assert response.original_branch == "original_branch_value"
+    assert response.enable_branch_management is True
+    assert response.depth == 533
+    assert response.shallow is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -47216,7 +52629,11 @@ def test_create_workspace_rest_call_success(request_type):
         "data_encryption_state": {"kms_key_version_name": "kms_key_version_name_value"},
         "internal_metadata": "internal_metadata_value",
         "disable_moves": True,
+        "original_branch": "original_branch_value",
         "private_resource_metadata": {"user_scoped": True},
+        "enable_branch_management": True,
+        "depth": 533,
+        "shallow": True,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -47294,6 +52711,10 @@ def test_create_workspace_rest_call_success(request_type):
             name="name_value",
             internal_metadata="internal_metadata_value",
             disable_moves=True,
+            original_branch="original_branch_value",
+            enable_branch_management=True,
+            depth=533,
+            shallow=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -47313,6 +52734,10 @@ def test_create_workspace_rest_call_success(request_type):
     assert response.name == "name_value"
     assert response.internal_metadata == "internal_metadata_value"
     assert response.disable_moves is True
+    assert response.original_branch == "original_branch_value"
+    assert response.enable_branch_management is True
+    assert response.depth == 533
+    assert response.shallow is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -47365,6 +52790,209 @@ def test_create_workspace_rest_interceptors(null_interceptor):
         post_with_metadata.return_value = dataform.Workspace(), metadata
 
         client.create_workspace(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_create_workspace_long_running_rest_bad_request(
+    request_type=dataform.CreateWorkspaceRequest,
+):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2/repositories/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.create_workspace_long_running(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CreateWorkspaceRequest,
+        dict,
+    ],
+)
+def test_create_workspace_long_running_rest_call_success(request_type):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2/repositories/sample3"}
+    request_init["workspace"] = {
+        "name": "name_value",
+        "create_time": {"seconds": 751, "nanos": 543},
+        "data_encryption_state": {"kms_key_version_name": "kms_key_version_name_value"},
+        "internal_metadata": "internal_metadata_value",
+        "disable_moves": True,
+        "original_branch": "original_branch_value",
+        "private_resource_metadata": {"user_scoped": True},
+        "enable_branch_management": True,
+        "depth": 533,
+        "shallow": True,
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = dataform.CreateWorkspaceRequest.meta.fields["workspace"]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["workspace"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["workspace"][field])):
+                    del request_init["workspace"][field][i][subfield]
+            else:
+                del request_init["workspace"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.create_workspace_long_running(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_create_workspace_long_running_rest_interceptors(null_interceptor):
+    transport = transports.DataformRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.DataformRestInterceptor(),
+    )
+    client = DataformClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.DataformRestInterceptor, "post_create_workspace_long_running"
+        ) as post,
+        mock.patch.object(
+            transports.DataformRestInterceptor,
+            "post_create_workspace_long_running_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "pre_create_workspace_long_running"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = dataform.CreateWorkspaceRequest.pb(
+            dataform.CreateWorkspaceRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = dataform.CreateWorkspaceRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.create_workspace_long_running(
             request,
             metadata=[
                 ("key", "val"),
@@ -47739,6 +53367,652 @@ def test_pull_git_commits_rest_interceptors(null_interceptor):
         post_with_metadata.return_value = dataform.PullGitCommitsResponse(), metadata
 
         client.pull_git_commits(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_sync_workspace_refs_rest_bad_request(
+    request_type=dataform.SyncWorkspaceRefsRequest,
+):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/repositories/sample3/workspaces/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.sync_workspace_refs(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.SyncWorkspaceRefsRequest,
+        dict,
+    ],
+)
+def test_sync_workspace_refs_rest_call_success(request_type):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/repositories/sample3/workspaces/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = dataform.SyncWorkspaceRefsResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = dataform.SyncWorkspaceRefsResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.sync_workspace_refs(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dataform.SyncWorkspaceRefsResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_sync_workspace_refs_rest_interceptors(null_interceptor):
+    transport = transports.DataformRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.DataformRestInterceptor(),
+    )
+    client = DataformClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "post_sync_workspace_refs"
+        ) as post,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "post_sync_workspace_refs_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "pre_sync_workspace_refs"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = dataform.SyncWorkspaceRefsRequest.pb(
+            dataform.SyncWorkspaceRefsRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = dataform.SyncWorkspaceRefsResponse.to_json(
+            dataform.SyncWorkspaceRefsResponse()
+        )
+        req.return_value.content = return_value
+
+        request = dataform.SyncWorkspaceRefsRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = dataform.SyncWorkspaceRefsResponse()
+        post_with_metadata.return_value = dataform.SyncWorkspaceRefsResponse(), metadata
+
+        client.sync_workspace_refs(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_fetch_workspace_branches_rest_bad_request(
+    request_type=dataform.FetchWorkspaceBranchesRequest,
+):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/repositories/sample3/workspaces/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.fetch_workspace_branches(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.FetchWorkspaceBranchesRequest,
+        dict,
+    ],
+)
+def test_fetch_workspace_branches_rest_call_success(request_type):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/repositories/sample3/workspaces/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = dataform.FetchWorkspaceBranchesResponse(
+            next_page_token="next_page_token_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = dataform.FetchWorkspaceBranchesResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.fetch_workspace_branches(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FetchWorkspaceBranchesPager)
+    assert response.next_page_token == "next_page_token_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_fetch_workspace_branches_rest_interceptors(null_interceptor):
+    transport = transports.DataformRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.DataformRestInterceptor(),
+    )
+    client = DataformClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "post_fetch_workspace_branches"
+        ) as post,
+        mock.patch.object(
+            transports.DataformRestInterceptor,
+            "post_fetch_workspace_branches_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "pre_fetch_workspace_branches"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = dataform.FetchWorkspaceBranchesRequest.pb(
+            dataform.FetchWorkspaceBranchesRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = dataform.FetchWorkspaceBranchesResponse.to_json(
+            dataform.FetchWorkspaceBranchesResponse()
+        )
+        req.return_value.content = return_value
+
+        request = dataform.FetchWorkspaceBranchesRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = dataform.FetchWorkspaceBranchesResponse()
+        post_with_metadata.return_value = (
+            dataform.FetchWorkspaceBranchesResponse(),
+            metadata,
+        )
+
+        client.fetch_workspace_branches(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_delete_branch_rest_bad_request(request_type=dataform.DeleteBranchRequest):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/repositories/sample3/workspaces/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.delete_branch(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.DeleteBranchRequest,
+        dict,
+    ],
+)
+def test_delete_branch_rest_call_success(request_type):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/repositories/sample3/workspaces/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = dataform.DeleteBranchResponse()
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = dataform.DeleteBranchResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.delete_branch(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dataform.DeleteBranchResponse)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_delete_branch_rest_interceptors(null_interceptor):
+    transport = transports.DataformRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.DataformRestInterceptor(),
+    )
+    client = DataformClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "post_delete_branch"
+        ) as post,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "post_delete_branch_with_metadata"
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "pre_delete_branch"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = dataform.DeleteBranchRequest.pb(dataform.DeleteBranchRequest())
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = dataform.DeleteBranchResponse.to_json(
+            dataform.DeleteBranchResponse()
+        )
+        req.return_value.content = return_value
+
+        request = dataform.DeleteBranchRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = dataform.DeleteBranchResponse()
+        post_with_metadata.return_value = dataform.DeleteBranchResponse(), metadata
+
+        client.delete_branch(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_checkout_workspace_branch_rest_bad_request(
+    request_type=dataform.CheckoutWorkspaceBranchRequest,
+):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/repositories/sample3/workspaces/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.checkout_workspace_branch(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CheckoutWorkspaceBranchRequest,
+        dict,
+    ],
+)
+def test_checkout_workspace_branch_rest_call_success(request_type):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/repositories/sample3/workspaces/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = None
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = ""
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.checkout_workspace_branch(request)
+
+    # Establish that the response is the type that we expect.
+    assert response is None
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_checkout_workspace_branch_rest_interceptors(null_interceptor):
+    transport = transports.DataformRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.DataformRestInterceptor(),
+    )
+    client = DataformClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "pre_checkout_workspace_branch"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        pb_message = dataform.CheckoutWorkspaceBranchRequest.pb(
+            dataform.CheckoutWorkspaceBranchRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        request = dataform.CheckoutWorkspaceBranchRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+
+        client.checkout_workspace_branch(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+
+
+def test_fetch_current_workspace_branch_rest_bad_request(
+    request_type=dataform.FetchCurrentWorkspaceBranchRequest,
+):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/repositories/sample3/workspaces/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.fetch_current_workspace_branch(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.FetchCurrentWorkspaceBranchRequest,
+        dict,
+    ],
+)
+def test_fetch_current_workspace_branch_rest_call_success(request_type):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/repositories/sample3/workspaces/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = dataform.FetchCurrentWorkspaceBranchResponse(
+            branch_name="branch_name_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = dataform.FetchCurrentWorkspaceBranchResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.fetch_current_workspace_branch(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, dataform.FetchCurrentWorkspaceBranchResponse)
+    assert response.branch_name == "branch_name_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_fetch_current_workspace_branch_rest_interceptors(null_interceptor):
+    transport = transports.DataformRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.DataformRestInterceptor(),
+    )
+    client = DataformClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "post_fetch_current_workspace_branch"
+        ) as post,
+        mock.patch.object(
+            transports.DataformRestInterceptor,
+            "post_fetch_current_workspace_branch_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "pre_fetch_current_workspace_branch"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = dataform.FetchCurrentWorkspaceBranchRequest.pb(
+            dataform.FetchCurrentWorkspaceBranchRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = dataform.FetchCurrentWorkspaceBranchResponse.to_json(
+            dataform.FetchCurrentWorkspaceBranchResponse()
+        )
+        req.return_value.content = return_value
+
+        request = dataform.FetchCurrentWorkspaceBranchRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = dataform.FetchCurrentWorkspaceBranchResponse()
+        post_with_metadata.return_value = (
+            dataform.FetchCurrentWorkspaceBranchResponse(),
+            metadata,
+        )
+
+        client.fetch_current_workspace_branch(
             request,
             metadata=[
                 ("key", "val"),
@@ -48141,6 +54415,146 @@ def test_fetch_git_ahead_behind_rest_interceptors(null_interceptor):
         )
 
         client.fetch_git_ahead_behind(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_fetch_workspace_history_rest_bad_request(
+    request_type=dataform.FetchWorkspaceHistoryRequest,
+):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/repositories/sample3/workspaces/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.fetch_workspace_history(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.FetchWorkspaceHistoryRequest,
+        dict,
+    ],
+)
+def test_fetch_workspace_history_rest_call_success(request_type):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "name": "projects/sample1/locations/sample2/repositories/sample3/workspaces/sample4"
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = dataform.FetchWorkspaceHistoryResponse(
+            next_page_token="next_page_token_value",
+            reaches_shallow_boundary=True,
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = dataform.FetchWorkspaceHistoryResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.fetch_workspace_history(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.FetchWorkspaceHistoryPager)
+    assert response.next_page_token == "next_page_token_value"
+    assert response.reaches_shallow_boundary is True
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_fetch_workspace_history_rest_interceptors(null_interceptor):
+    transport = transports.DataformRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.DataformRestInterceptor(),
+    )
+    client = DataformClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "post_fetch_workspace_history"
+        ) as post,
+        mock.patch.object(
+            transports.DataformRestInterceptor,
+            "post_fetch_workspace_history_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DataformRestInterceptor, "pre_fetch_workspace_history"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = dataform.FetchWorkspaceHistoryRequest.pb(
+            dataform.FetchWorkspaceHistoryRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = dataform.FetchWorkspaceHistoryResponse.to_json(
+            dataform.FetchWorkspaceHistoryResponse()
+        )
+        req.return_value.content = return_value
+
+        request = dataform.FetchWorkspaceHistoryRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = dataform.FetchWorkspaceHistoryResponse()
+        post_with_metadata.return_value = (
+            dataform.FetchWorkspaceHistoryResponse(),
+            metadata,
+        )
+
+        client.fetch_workspace_history(
             request,
             metadata=[
                 ("key", "val"),
@@ -50034,8 +56448,13 @@ def test_create_release_config_rest_call_success(request_type):
             "builtin_assertion_name_prefix": "builtin_assertion_name_prefix_value",
             "default_notebook_runtime_options": {
                 "gcs_output_bucket": "gcs_output_bucket_value",
+                "gcs_repository_snapshot_destination": {
+                    "repository_snapshot_uri": "repository_snapshot_uri_value"
+                },
                 "ai_platform_notebook_runtime_template": "ai_platform_notebook_runtime_template_value",
             },
+            "pipeline_config": {"pipeline_type": 1, "path": "path_value"},
+            "lineage_enabled": True,
         },
         "cron_schedule": "cron_schedule_value",
         "time_zone": "time_zone_value",
@@ -50290,8 +56709,13 @@ def test_update_release_config_rest_call_success(request_type):
             "builtin_assertion_name_prefix": "builtin_assertion_name_prefix_value",
             "default_notebook_runtime_options": {
                 "gcs_output_bucket": "gcs_output_bucket_value",
+                "gcs_repository_snapshot_destination": {
+                    "repository_snapshot_uri": "repository_snapshot_uri_value"
+                },
                 "ai_platform_notebook_runtime_template": "ai_platform_notebook_runtime_template_value",
             },
+            "pipeline_config": {"pipeline_type": 1, "path": "path_value"},
+            "lineage_enabled": True,
         },
         "cron_schedule": "cron_schedule_value",
         "time_zone": "time_zone_value",
@@ -50928,8 +57352,13 @@ def test_create_compilation_result_rest_call_success(request_type):
             "builtin_assertion_name_prefix": "builtin_assertion_name_prefix_value",
             "default_notebook_runtime_options": {
                 "gcs_output_bucket": "gcs_output_bucket_value",
+                "gcs_repository_snapshot_destination": {
+                    "repository_snapshot_uri": "repository_snapshot_uri_value"
+                },
                 "ai_platform_notebook_runtime_template": "ai_platform_notebook_runtime_template_value",
             },
+            "pipeline_config": {"pipeline_type": 1, "path": "path_value"},
+            "lineage_enabled": True,
         },
         "resolved_git_commit_sha": "resolved_git_commit_sha_value",
         "dataform_core_version": "dataform_core_version_value",
@@ -50949,6 +57378,11 @@ def test_create_compilation_result_rest_call_success(request_type):
         "create_time": {"seconds": 751, "nanos": 543},
         "internal_metadata": "internal_metadata_value",
         "private_resource_metadata": {"user_scoped": True},
+        "gcs_repository_snapshot_metadata": {
+            "repository_snapshot_uri": "repository_snapshot_uri_value",
+            "crc32c_checksum": "crc32c_checksum_value",
+            "generation": 1068,
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -51103,6 +57537,250 @@ def test_create_compilation_result_rest_interceptors(null_interceptor):
         post_with_metadata.return_value = dataform.CompilationResult(), metadata
 
         client.create_compilation_result(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_create_compilation_result_long_running_rest_bad_request(
+    request_type=dataform.CreateCompilationResultRequest,
+):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2/repositories/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.create_compilation_result_long_running(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        dataform.CreateCompilationResultRequest,
+        dict,
+    ],
+)
+def test_create_compilation_result_long_running_rest_call_success(request_type):
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2/repositories/sample3"}
+    request_init["compilation_result"] = {
+        "git_commitish": "git_commitish_value",
+        "workspace": "workspace_value",
+        "release_config": "release_config_value",
+        "name": "name_value",
+        "code_compilation_config": {
+            "default_database": "default_database_value",
+            "default_schema": "default_schema_value",
+            "default_location": "default_location_value",
+            "assertion_schema": "assertion_schema_value",
+            "vars": {},
+            "database_suffix": "database_suffix_value",
+            "schema_suffix": "schema_suffix_value",
+            "table_prefix": "table_prefix_value",
+            "builtin_assertion_name_prefix": "builtin_assertion_name_prefix_value",
+            "default_notebook_runtime_options": {
+                "gcs_output_bucket": "gcs_output_bucket_value",
+                "gcs_repository_snapshot_destination": {
+                    "repository_snapshot_uri": "repository_snapshot_uri_value"
+                },
+                "ai_platform_notebook_runtime_template": "ai_platform_notebook_runtime_template_value",
+            },
+            "pipeline_config": {"pipeline_type": 1, "path": "path_value"},
+            "lineage_enabled": True,
+        },
+        "resolved_git_commit_sha": "resolved_git_commit_sha_value",
+        "dataform_core_version": "dataform_core_version_value",
+        "compilation_errors": [
+            {
+                "message": "message_value",
+                "stack": "stack_value",
+                "path": "path_value",
+                "action_target": {
+                    "database": "database_value",
+                    "schema": "schema_value",
+                    "name": "name_value",
+                },
+            }
+        ],
+        "data_encryption_state": {"kms_key_version_name": "kms_key_version_name_value"},
+        "create_time": {"seconds": 751, "nanos": 543},
+        "internal_metadata": "internal_metadata_value",
+        "private_resource_metadata": {"user_scoped": True},
+        "gcs_repository_snapshot_metadata": {
+            "repository_snapshot_uri": "repository_snapshot_uri_value",
+            "crc32c_checksum": "crc32c_checksum_value",
+            "generation": 1068,
+        },
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = dataform.CreateCompilationResultRequest.meta.fields[
+        "compilation_result"
+    ]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["compilation_result"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["compilation_result"][field])):
+                    del request_init["compilation_result"][field][i][subfield]
+            else:
+                del request_init["compilation_result"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.create_compilation_result_long_running(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_create_compilation_result_long_running_rest_interceptors(null_interceptor):
+    transport = transports.DataformRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None if null_interceptor else transports.DataformRestInterceptor(),
+    )
+    client = DataformClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.DataformRestInterceptor,
+            "post_create_compilation_result_long_running",
+        ) as post,
+        mock.patch.object(
+            transports.DataformRestInterceptor,
+            "post_create_compilation_result_long_running_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.DataformRestInterceptor,
+            "pre_create_compilation_result_long_running",
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = dataform.CreateCompilationResultRequest.pb(
+            dataform.CreateCompilationResultRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = dataform.CreateCompilationResultRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.create_compilation_result_long_running(
             request,
             metadata=[
                 ("key", "val"),
@@ -51587,7 +58265,20 @@ def test_create_workflow_config_rest_call_success(request_type):
             "transitive_dependents_included": True,
             "fully_refresh_incremental_tables_enabled": True,
             "service_account": "service_account_value",
+            "end_user_auth_config": {
+                "user_email": "user_email_value",
+                "oauth_config": {
+                    "additional_oauth_scopes": [
+                        "additional_oauth_scopes_value1",
+                        "additional_oauth_scopes_value2",
+                    ]
+                },
+            },
             "query_priority": 1,
+            "concurrent_actions_limit": 2577,
+            "lineage_emission_mode": 1,
+            "effective_lineage_emission_mode": 1,
+            "execution_mode": 1,
         },
         "cron_schedule": "cron_schedule_value",
         "time_zone": "time_zone_value",
@@ -51611,6 +58302,18 @@ def test_create_workflow_config_rest_call_success(request_type):
         "create_time": {},
         "update_time": {},
         "internal_metadata": "internal_metadata_value",
+        "workflow_trigger_config": {
+            "condition": 1,
+            "workflow_triggers": [
+                {"table_update_trigger": {"table": {}, "trigger_update_time": {}}}
+            ],
+            "min_execution_duration": {"seconds": 751, "nanos": 543},
+            "max_wait_duration": {},
+            "recent_trigger_evaluation_records": [
+                {"evaluation_time": {}, "status": {}}
+            ],
+            "last_successful_evaluation_time": {},
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -51842,7 +58545,20 @@ def test_update_workflow_config_rest_call_success(request_type):
             "transitive_dependents_included": True,
             "fully_refresh_incremental_tables_enabled": True,
             "service_account": "service_account_value",
+            "end_user_auth_config": {
+                "user_email": "user_email_value",
+                "oauth_config": {
+                    "additional_oauth_scopes": [
+                        "additional_oauth_scopes_value1",
+                        "additional_oauth_scopes_value2",
+                    ]
+                },
+            },
             "query_priority": 1,
+            "concurrent_actions_limit": 2577,
+            "lineage_emission_mode": 1,
+            "effective_lineage_emission_mode": 1,
+            "execution_mode": 1,
         },
         "cron_schedule": "cron_schedule_value",
         "time_zone": "time_zone_value",
@@ -51866,6 +58582,18 @@ def test_update_workflow_config_rest_call_success(request_type):
         "create_time": {},
         "update_time": {},
         "internal_metadata": "internal_metadata_value",
+        "workflow_trigger_config": {
+            "condition": 1,
+            "workflow_triggers": [
+                {"table_update_trigger": {"table": {}, "trigger_update_time": {}}}
+            ],
+            "min_execution_duration": {"seconds": 751, "nanos": 543},
+            "max_wait_duration": {},
+            "recent_trigger_evaluation_records": [
+                {"evaluation_time": {}, "status": {}}
+            ],
+            "last_successful_evaluation_time": {},
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -52480,7 +59208,20 @@ def test_create_workflow_invocation_rest_call_success(request_type):
             "transitive_dependents_included": True,
             "fully_refresh_incremental_tables_enabled": True,
             "service_account": "service_account_value",
+            "end_user_auth_config": {
+                "user_email": "user_email_value",
+                "oauth_config": {
+                    "additional_oauth_scopes": [
+                        "additional_oauth_scopes_value1",
+                        "additional_oauth_scopes_value2",
+                    ]
+                },
+            },
             "query_priority": 1,
+            "concurrent_actions_limit": 2577,
+            "lineage_emission_mode": 1,
+            "effective_lineage_emission_mode": 1,
+            "execution_mode": 1,
         },
         "state": 1,
         "invocation_timing": {
@@ -52491,6 +59232,7 @@ def test_create_workflow_invocation_rest_call_success(request_type):
         "data_encryption_state": {"kms_key_version_name": "kms_key_version_name_value"},
         "internal_metadata": "internal_metadata_value",
         "private_resource_metadata": {"user_scoped": True},
+        "pipeline_config": {"pipeline_type": 1, "path": "path_value"},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -54158,7 +60900,6 @@ def test_get_team_folder_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetTeamFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -54180,7 +60921,6 @@ def test_create_team_folder_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateTeamFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -54202,7 +60942,6 @@ def test_update_team_folder_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateTeamFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -54224,7 +60963,27 @@ def test_delete_team_folder_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteTeamFolderRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_team_folder_tree_empty_call_rest():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_team_folder_tree), "__call__"
+    ) as call:
+        client.delete_team_folder_tree(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteTeamFolderTreeRequest()
         assert args[0] == request_msg
 
 
@@ -54246,7 +61005,6 @@ def test_query_team_folder_contents_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryTeamFolderContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -54268,7 +61026,6 @@ def test_search_team_folders_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.SearchTeamFoldersRequest()
-
         assert args[0] == request_msg
 
 
@@ -54288,7 +61045,6 @@ def test_get_folder_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -54308,7 +61064,6 @@ def test_create_folder_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -54328,7 +61083,6 @@ def test_update_folder_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -54348,7 +61102,27 @@ def test_delete_folder_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteFolderRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_folder_tree_empty_call_rest():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_folder_tree), "__call__"
+    ) as call:
+        client.delete_folder_tree(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteFolderTreeRequest()
         assert args[0] == request_msg
 
 
@@ -54370,7 +61144,6 @@ def test_query_folder_contents_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryFolderContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -54392,7 +61165,6 @@ def test_query_user_root_contents_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryUserRootContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -54412,7 +61184,6 @@ def test_move_folder_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MoveFolderRequest()
-
         assert args[0] == request_msg
 
 
@@ -54434,7 +61205,6 @@ def test_list_repositories_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListRepositoriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -54454,7 +61224,6 @@ def test_get_repository_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetRepositoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -54476,7 +61245,6 @@ def test_create_repository_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateRepositoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -54498,7 +61266,6 @@ def test_update_repository_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateRepositoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -54520,7 +61287,27 @@ def test_delete_repository_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteRepositoryRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_repository_long_running_empty_call_rest():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_repository_long_running), "__call__"
+    ) as call:
+        client.delete_repository_long_running(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteRepositoryLongRunningRequest()
         assert args[0] == request_msg
 
 
@@ -54540,7 +61327,6 @@ def test_move_repository_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MoveRepositoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -54562,7 +61348,6 @@ def test_commit_repository_changes_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CommitRepositoryChangesRequest()
-
         assert args[0] == request_msg
 
 
@@ -54584,7 +61369,6 @@ def test_read_repository_file_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ReadRepositoryFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -54606,7 +61390,6 @@ def test_query_repository_directory_contents_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryRepositoryDirectoryContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -54628,7 +61411,6 @@ def test_fetch_repository_history_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchRepositoryHistoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -54650,7 +61432,6 @@ def test_compute_repository_access_token_status_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ComputeRepositoryAccessTokenStatusRequest()
-
         assert args[0] == request_msg
 
 
@@ -54672,7 +61453,6 @@ def test_fetch_remote_branches_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchRemoteBranchesRequest()
-
         assert args[0] == request_msg
 
 
@@ -54692,7 +61472,6 @@ def test_list_workspaces_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListWorkspacesRequest()
-
         assert args[0] == request_msg
 
 
@@ -54712,7 +61491,6 @@ def test_get_workspace_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -54732,7 +61510,27 @@ def test_create_workspace_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateWorkspaceRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_workspace_long_running_empty_call_rest():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_workspace_long_running), "__call__"
+    ) as call:
+        client.create_workspace_long_running(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.CreateWorkspaceRequest()
         assert args[0] == request_msg
 
 
@@ -54752,7 +61550,6 @@ def test_delete_workspace_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteWorkspaceRequest()
-
         assert args[0] == request_msg
 
 
@@ -54774,7 +61571,6 @@ def test_install_npm_packages_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.InstallNpmPackagesRequest()
-
         assert args[0] == request_msg
 
 
@@ -54794,7 +61590,109 @@ def test_pull_git_commits_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.PullGitCommitsRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_sync_workspace_refs_empty_call_rest():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.sync_workspace_refs), "__call__"
+    ) as call:
+        client.sync_workspace_refs(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.SyncWorkspaceRefsRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_workspace_branches_empty_call_rest():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_branches), "__call__"
+    ) as call:
+        client.fetch_workspace_branches(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.FetchWorkspaceBranchesRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_branch_empty_call_rest():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(type(client.transport.delete_branch), "__call__") as call:
+        client.delete_branch(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.DeleteBranchRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_checkout_workspace_branch_empty_call_rest():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.checkout_workspace_branch), "__call__"
+    ) as call:
+        client.checkout_workspace_branch(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.CheckoutWorkspaceBranchRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_current_workspace_branch_empty_call_rest():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_current_workspace_branch), "__call__"
+    ) as call:
+        client.fetch_current_workspace_branch(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.FetchCurrentWorkspaceBranchRequest()
         assert args[0] == request_msg
 
 
@@ -54814,7 +61712,6 @@ def test_push_git_commits_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.PushGitCommitsRequest()
-
         assert args[0] == request_msg
 
 
@@ -54836,7 +61733,6 @@ def test_fetch_file_git_statuses_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchFileGitStatusesRequest()
-
         assert args[0] == request_msg
 
 
@@ -54858,7 +61754,27 @@ def test_fetch_git_ahead_behind_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchGitAheadBehindRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_fetch_workspace_history_empty_call_rest():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.fetch_workspace_history), "__call__"
+    ) as call:
+        client.fetch_workspace_history(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.FetchWorkspaceHistoryRequest()
         assert args[0] == request_msg
 
 
@@ -54880,7 +61796,6 @@ def test_commit_workspace_changes_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CommitWorkspaceChangesRequest()
-
         assert args[0] == request_msg
 
 
@@ -54902,7 +61817,6 @@ def test_reset_workspace_changes_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ResetWorkspaceChangesRequest()
-
         assert args[0] == request_msg
 
 
@@ -54922,7 +61836,6 @@ def test_fetch_file_diff_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.FetchFileDiffRequest()
-
         assert args[0] == request_msg
 
 
@@ -54944,7 +61857,6 @@ def test_query_directory_contents_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryDirectoryContentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -54964,7 +61876,6 @@ def test_search_files_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.SearchFilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -54984,7 +61895,6 @@ def test_make_directory_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MakeDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -55004,7 +61914,6 @@ def test_remove_directory_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.RemoveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -55024,7 +61933,6 @@ def test_move_directory_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MoveDirectoryRequest()
-
         assert args[0] == request_msg
 
 
@@ -55044,7 +61952,6 @@ def test_read_file_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ReadFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -55064,7 +61971,6 @@ def test_remove_file_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.RemoveFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -55084,7 +61990,6 @@ def test_move_file_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.MoveFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -55104,7 +62009,6 @@ def test_write_file_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.WriteFileRequest()
-
         assert args[0] == request_msg
 
 
@@ -55126,7 +62030,6 @@ def test_list_release_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListReleaseConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -55148,7 +62051,6 @@ def test_get_release_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetReleaseConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55170,7 +62072,6 @@ def test_create_release_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateReleaseConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55192,7 +62093,6 @@ def test_update_release_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateReleaseConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55214,7 +62114,6 @@ def test_delete_release_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteReleaseConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55236,7 +62135,6 @@ def test_list_compilation_results_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListCompilationResultsRequest()
-
         assert args[0] == request_msg
 
 
@@ -55258,7 +62156,6 @@ def test_get_compilation_result_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetCompilationResultRequest()
-
         assert args[0] == request_msg
 
 
@@ -55280,7 +62177,27 @@ def test_create_compilation_result_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateCompilationResultRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_compilation_result_long_running_empty_call_rest():
+    client = DataformClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_compilation_result_long_running), "__call__"
+    ) as call:
+        client.create_compilation_result_long_running(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = dataform.CreateCompilationResultRequest()
         assert args[0] == request_msg
 
 
@@ -55302,7 +62219,6 @@ def test_query_compilation_result_actions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryCompilationResultActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -55324,7 +62240,6 @@ def test_list_workflow_configs_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListWorkflowConfigsRequest()
-
         assert args[0] == request_msg
 
 
@@ -55346,7 +62261,6 @@ def test_get_workflow_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetWorkflowConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55368,7 +62282,6 @@ def test_create_workflow_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateWorkflowConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55390,7 +62303,6 @@ def test_update_workflow_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateWorkflowConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55412,7 +62324,6 @@ def test_delete_workflow_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteWorkflowConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55434,7 +62345,6 @@ def test_list_workflow_invocations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.ListWorkflowInvocationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -55456,7 +62366,6 @@ def test_get_workflow_invocation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetWorkflowInvocationRequest()
-
         assert args[0] == request_msg
 
 
@@ -55478,7 +62387,6 @@ def test_create_workflow_invocation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CreateWorkflowInvocationRequest()
-
         assert args[0] == request_msg
 
 
@@ -55500,7 +62408,6 @@ def test_delete_workflow_invocation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.DeleteWorkflowInvocationRequest()
-
         assert args[0] == request_msg
 
 
@@ -55522,7 +62429,6 @@ def test_cancel_workflow_invocation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.CancelWorkflowInvocationRequest()
-
         assert args[0] == request_msg
 
 
@@ -55544,7 +62450,6 @@ def test_query_workflow_invocation_actions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.QueryWorkflowInvocationActionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -55564,7 +62469,6 @@ def test_get_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.GetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55584,7 +62488,6 @@ def test_update_config_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = dataform.UpdateConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -55604,7 +62507,6 @@ def test_get_iam_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -55624,7 +62526,6 @@ def test_set_iam_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -55646,7 +62547,6 @@ def test_test_iam_permissions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -55704,12 +62604,14 @@ def test_dataform_base_transport():
         "create_team_folder",
         "update_team_folder",
         "delete_team_folder",
+        "delete_team_folder_tree",
         "query_team_folder_contents",
         "search_team_folders",
         "get_folder",
         "create_folder",
         "update_folder",
         "delete_folder",
+        "delete_folder_tree",
         "query_folder_contents",
         "query_user_root_contents",
         "move_folder",
@@ -55718,6 +62620,7 @@ def test_dataform_base_transport():
         "create_repository",
         "update_repository",
         "delete_repository",
+        "delete_repository_long_running",
         "move_repository",
         "commit_repository_changes",
         "read_repository_file",
@@ -55728,12 +62631,19 @@ def test_dataform_base_transport():
         "list_workspaces",
         "get_workspace",
         "create_workspace",
+        "create_workspace_long_running",
         "delete_workspace",
         "install_npm_packages",
         "pull_git_commits",
+        "sync_workspace_refs",
+        "fetch_workspace_branches",
+        "delete_branch",
+        "checkout_workspace_branch",
+        "fetch_current_workspace_branch",
         "push_git_commits",
         "fetch_file_git_statuses",
         "fetch_git_ahead_behind",
+        "fetch_workspace_history",
         "commit_workspace_changes",
         "reset_workspace_changes",
         "fetch_file_diff",
@@ -55754,6 +62664,7 @@ def test_dataform_base_transport():
         "list_compilation_results",
         "get_compilation_result",
         "create_compilation_result",
+        "create_compilation_result_long_running",
         "query_compilation_result_actions",
         "list_workflow_configs",
         "get_workflow_config",
@@ -56068,6 +62979,9 @@ def test_dataform_client_transport_session_collision(transport_name):
     session1 = client1.transport.delete_team_folder._session
     session2 = client2.transport.delete_team_folder._session
     assert session1 != session2
+    session1 = client1.transport.delete_team_folder_tree._session
+    session2 = client2.transport.delete_team_folder_tree._session
+    assert session1 != session2
     session1 = client1.transport.query_team_folder_contents._session
     session2 = client2.transport.query_team_folder_contents._session
     assert session1 != session2
@@ -56085,6 +62999,9 @@ def test_dataform_client_transport_session_collision(transport_name):
     assert session1 != session2
     session1 = client1.transport.delete_folder._session
     session2 = client2.transport.delete_folder._session
+    assert session1 != session2
+    session1 = client1.transport.delete_folder_tree._session
+    session2 = client2.transport.delete_folder_tree._session
     assert session1 != session2
     session1 = client1.transport.query_folder_contents._session
     session2 = client2.transport.query_folder_contents._session
@@ -56109,6 +63026,9 @@ def test_dataform_client_transport_session_collision(transport_name):
     assert session1 != session2
     session1 = client1.transport.delete_repository._session
     session2 = client2.transport.delete_repository._session
+    assert session1 != session2
+    session1 = client1.transport.delete_repository_long_running._session
+    session2 = client2.transport.delete_repository_long_running._session
     assert session1 != session2
     session1 = client1.transport.move_repository._session
     session2 = client2.transport.move_repository._session
@@ -56140,6 +63060,9 @@ def test_dataform_client_transport_session_collision(transport_name):
     session1 = client1.transport.create_workspace._session
     session2 = client2.transport.create_workspace._session
     assert session1 != session2
+    session1 = client1.transport.create_workspace_long_running._session
+    session2 = client2.transport.create_workspace_long_running._session
+    assert session1 != session2
     session1 = client1.transport.delete_workspace._session
     session2 = client2.transport.delete_workspace._session
     assert session1 != session2
@@ -56149,6 +63072,21 @@ def test_dataform_client_transport_session_collision(transport_name):
     session1 = client1.transport.pull_git_commits._session
     session2 = client2.transport.pull_git_commits._session
     assert session1 != session2
+    session1 = client1.transport.sync_workspace_refs._session
+    session2 = client2.transport.sync_workspace_refs._session
+    assert session1 != session2
+    session1 = client1.transport.fetch_workspace_branches._session
+    session2 = client2.transport.fetch_workspace_branches._session
+    assert session1 != session2
+    session1 = client1.transport.delete_branch._session
+    session2 = client2.transport.delete_branch._session
+    assert session1 != session2
+    session1 = client1.transport.checkout_workspace_branch._session
+    session2 = client2.transport.checkout_workspace_branch._session
+    assert session1 != session2
+    session1 = client1.transport.fetch_current_workspace_branch._session
+    session2 = client2.transport.fetch_current_workspace_branch._session
+    assert session1 != session2
     session1 = client1.transport.push_git_commits._session
     session2 = client2.transport.push_git_commits._session
     assert session1 != session2
@@ -56157,6 +63095,9 @@ def test_dataform_client_transport_session_collision(transport_name):
     assert session1 != session2
     session1 = client1.transport.fetch_git_ahead_behind._session
     session2 = client2.transport.fetch_git_ahead_behind._session
+    assert session1 != session2
+    session1 = client1.transport.fetch_workspace_history._session
+    session2 = client2.transport.fetch_workspace_history._session
     assert session1 != session2
     session1 = client1.transport.commit_workspace_changes._session
     session2 = client2.transport.commit_workspace_changes._session
@@ -56217,6 +63158,9 @@ def test_dataform_client_transport_session_collision(transport_name):
     assert session1 != session2
     session1 = client1.transport.create_compilation_result._session
     session2 = client2.transport.create_compilation_result._session
+    assert session1 != session2
+    session1 = client1.transport.create_compilation_result_long_running._session
+    session2 = client2.transport.create_compilation_result_long_running._session
     assert session1 != session2
     session1 = client1.transport.query_compilation_result_actions._session
     session2 = client2.transport.query_compilation_result_actions._session
@@ -56424,11 +63368,37 @@ def test_dataform_grpc_lro_async_client():
     assert transport.operations_client is transport.operations_client
 
 
-def test_compilation_result_path():
+def test_account_connector_path():
     project = "squid"
     location = "clam"
-    repository = "whelk"
-    compilation_result = "octopus"
+    account_connector = "whelk"
+    expected = "projects/{project}/locations/{location}/accountConnectors/{account_connector}".format(
+        project=project,
+        location=location,
+        account_connector=account_connector,
+    )
+    actual = DataformClient.account_connector_path(project, location, account_connector)
+    assert expected == actual
+
+
+def test_parse_account_connector_path():
+    expected = {
+        "project": "octopus",
+        "location": "oyster",
+        "account_connector": "nudibranch",
+    }
+    path = DataformClient.account_connector_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = DataformClient.parse_account_connector_path(path)
+    assert expected == actual
+
+
+def test_compilation_result_path():
+    project = "cuttlefish"
+    location = "mussel"
+    repository = "winkle"
+    compilation_result = "nautilus"
     expected = "projects/{project}/locations/{location}/repositories/{repository}/compilationResults/{compilation_result}".format(
         project=project,
         location=location,
@@ -56443,10 +63413,10 @@ def test_compilation_result_path():
 
 def test_parse_compilation_result_path():
     expected = {
-        "project": "oyster",
-        "location": "nudibranch",
-        "repository": "cuttlefish",
-        "compilation_result": "mussel",
+        "project": "scallop",
+        "location": "abalone",
+        "repository": "squid",
+        "compilation_result": "clam",
     }
     path = DataformClient.compilation_result_path(**expected)
 
@@ -56456,8 +63426,8 @@ def test_parse_compilation_result_path():
 
 
 def test_config_path():
-    project = "winkle"
-    location = "nautilus"
+    project = "whelk"
+    location = "octopus"
     expected = "projects/{project}/locations/{location}/config".format(
         project=project,
         location=location,
@@ -56468,8 +63438,8 @@ def test_config_path():
 
 def test_parse_config_path():
     expected = {
-        "project": "scallop",
-        "location": "abalone",
+        "project": "oyster",
+        "location": "nudibranch",
     }
     path = DataformClient.config_path(**expected)
 
@@ -56479,10 +63449,10 @@ def test_parse_config_path():
 
 
 def test_crypto_key_path():
-    project = "squid"
-    location = "clam"
-    key_ring = "whelk"
-    crypto_key = "octopus"
+    project = "cuttlefish"
+    location = "mussel"
+    key_ring = "winkle"
+    crypto_key = "nautilus"
     expected = "projects/{project}/locations/{location}/keyRings/{key_ring}/cryptoKeys/{crypto_key}".format(
         project=project,
         location=location,
@@ -56495,10 +63465,10 @@ def test_crypto_key_path():
 
 def test_parse_crypto_key_path():
     expected = {
-        "project": "oyster",
-        "location": "nudibranch",
-        "key_ring": "cuttlefish",
-        "crypto_key": "mussel",
+        "project": "scallop",
+        "location": "abalone",
+        "key_ring": "squid",
+        "crypto_key": "clam",
     }
     path = DataformClient.crypto_key_path(**expected)
 
@@ -56508,11 +63478,11 @@ def test_parse_crypto_key_path():
 
 
 def test_crypto_key_version_path():
-    project = "winkle"
-    location = "nautilus"
-    key_ring = "scallop"
-    crypto_key = "abalone"
-    crypto_key_version = "squid"
+    project = "whelk"
+    location = "octopus"
+    key_ring = "oyster"
+    crypto_key = "nudibranch"
+    crypto_key_version = "cuttlefish"
     expected = "projects/{project}/locations/{location}/keyRings/{key_ring}/cryptoKeys/{crypto_key}/cryptoKeyVersions/{crypto_key_version}".format(
         project=project,
         location=location,
@@ -56528,11 +63498,11 @@ def test_crypto_key_version_path():
 
 def test_parse_crypto_key_version_path():
     expected = {
-        "project": "clam",
-        "location": "whelk",
-        "key_ring": "octopus",
-        "crypto_key": "oyster",
-        "crypto_key_version": "nudibranch",
+        "project": "mussel",
+        "location": "winkle",
+        "key_ring": "nautilus",
+        "crypto_key": "scallop",
+        "crypto_key_version": "abalone",
     }
     path = DataformClient.crypto_key_version_path(**expected)
 
@@ -56542,9 +63512,9 @@ def test_parse_crypto_key_version_path():
 
 
 def test_folder_path():
-    project = "cuttlefish"
-    location = "mussel"
-    folder = "winkle"
+    project = "squid"
+    location = "clam"
+    folder = "whelk"
     expected = "projects/{project}/locations/{location}/folders/{folder}".format(
         project=project,
         location=location,
@@ -56556,9 +63526,9 @@ def test_folder_path():
 
 def test_parse_folder_path():
     expected = {
-        "project": "nautilus",
-        "location": "scallop",
-        "folder": "abalone",
+        "project": "octopus",
+        "location": "oyster",
+        "folder": "nudibranch",
     }
     path = DataformClient.folder_path(**expected)
 
@@ -56567,10 +63537,41 @@ def test_parse_folder_path():
     assert expected == actual
 
 
+def test_git_repository_link_path():
+    project = "cuttlefish"
+    location = "mussel"
+    connection = "winkle"
+    git_repository_link = "nautilus"
+    expected = "projects/{project}/locations/{location}/connections/{connection}/gitRepositoryLinks/{git_repository_link}".format(
+        project=project,
+        location=location,
+        connection=connection,
+        git_repository_link=git_repository_link,
+    )
+    actual = DataformClient.git_repository_link_path(
+        project, location, connection, git_repository_link
+    )
+    assert expected == actual
+
+
+def test_parse_git_repository_link_path():
+    expected = {
+        "project": "scallop",
+        "location": "abalone",
+        "connection": "squid",
+        "git_repository_link": "clam",
+    }
+    path = DataformClient.git_repository_link_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = DataformClient.parse_git_repository_link_path(path)
+    assert expected == actual
+
+
 def test_notebook_runtime_template_path():
-    project = "squid"
-    location = "clam"
-    notebook_runtime_template = "whelk"
+    project = "whelk"
+    location = "octopus"
+    notebook_runtime_template = "oyster"
     expected = "projects/{project}/locations/{location}/notebookRuntimeTemplates/{notebook_runtime_template}".format(
         project=project,
         location=location,
@@ -56584,9 +63585,9 @@ def test_notebook_runtime_template_path():
 
 def test_parse_notebook_runtime_template_path():
     expected = {
-        "project": "octopus",
-        "location": "oyster",
-        "notebook_runtime_template": "nudibranch",
+        "project": "nudibranch",
+        "location": "cuttlefish",
+        "notebook_runtime_template": "mussel",
     }
     path = DataformClient.notebook_runtime_template_path(**expected)
 
@@ -56596,10 +63597,10 @@ def test_parse_notebook_runtime_template_path():
 
 
 def test_release_config_path():
-    project = "cuttlefish"
-    location = "mussel"
-    repository = "winkle"
-    release_config = "nautilus"
+    project = "winkle"
+    location = "nautilus"
+    repository = "scallop"
+    release_config = "abalone"
     expected = "projects/{project}/locations/{location}/repositories/{repository}/releaseConfigs/{release_config}".format(
         project=project,
         location=location,
@@ -56614,10 +63615,10 @@ def test_release_config_path():
 
 def test_parse_release_config_path():
     expected = {
-        "project": "scallop",
-        "location": "abalone",
-        "repository": "squid",
-        "release_config": "clam",
+        "project": "squid",
+        "location": "clam",
+        "repository": "whelk",
+        "release_config": "octopus",
     }
     path = DataformClient.release_config_path(**expected)
 
@@ -56627,9 +63628,9 @@ def test_parse_release_config_path():
 
 
 def test_repository_path():
-    project = "whelk"
-    location = "octopus"
-    repository = "oyster"
+    project = "oyster"
+    location = "nudibranch"
+    repository = "cuttlefish"
     expected = (
         "projects/{project}/locations/{location}/repositories/{repository}".format(
             project=project,
@@ -56643,9 +63644,9 @@ def test_repository_path():
 
 def test_parse_repository_path():
     expected = {
-        "project": "nudibranch",
-        "location": "cuttlefish",
-        "repository": "mussel",
+        "project": "mussel",
+        "location": "winkle",
+        "repository": "nautilus",
     }
     path = DataformClient.repository_path(**expected)
 
@@ -56655,9 +63656,9 @@ def test_parse_repository_path():
 
 
 def test_secret_version_path():
-    project = "winkle"
-    secret = "nautilus"
-    version = "scallop"
+    project = "scallop"
+    secret = "abalone"
+    version = "squid"
     expected = "projects/{project}/secrets/{secret}/versions/{version}".format(
         project=project,
         secret=secret,
@@ -56669,9 +63670,9 @@ def test_secret_version_path():
 
 def test_parse_secret_version_path():
     expected = {
-        "project": "abalone",
-        "secret": "squid",
-        "version": "clam",
+        "project": "clam",
+        "secret": "whelk",
+        "version": "octopus",
     }
     path = DataformClient.secret_version_path(**expected)
 
@@ -56681,9 +63682,9 @@ def test_parse_secret_version_path():
 
 
 def test_team_folder_path():
-    project = "whelk"
-    location = "octopus"
-    team_folder = "oyster"
+    project = "oyster"
+    location = "nudibranch"
+    team_folder = "cuttlefish"
     expected = (
         "projects/{project}/locations/{location}/teamFolders/{team_folder}".format(
             project=project,
@@ -56697,9 +63698,9 @@ def test_team_folder_path():
 
 def test_parse_team_folder_path():
     expected = {
-        "project": "nudibranch",
-        "location": "cuttlefish",
-        "team_folder": "mussel",
+        "project": "mussel",
+        "location": "winkle",
+        "team_folder": "nautilus",
     }
     path = DataformClient.team_folder_path(**expected)
 
@@ -56709,10 +63710,10 @@ def test_parse_team_folder_path():
 
 
 def test_workflow_config_path():
-    project = "winkle"
-    location = "nautilus"
-    repository = "scallop"
-    workflow_config = "abalone"
+    project = "scallop"
+    location = "abalone"
+    repository = "squid"
+    workflow_config = "clam"
     expected = "projects/{project}/locations/{location}/repositories/{repository}/workflowConfigs/{workflow_config}".format(
         project=project,
         location=location,
@@ -56727,10 +63728,10 @@ def test_workflow_config_path():
 
 def test_parse_workflow_config_path():
     expected = {
-        "project": "squid",
-        "location": "clam",
-        "repository": "whelk",
-        "workflow_config": "octopus",
+        "project": "whelk",
+        "location": "octopus",
+        "repository": "oyster",
+        "workflow_config": "nudibranch",
     }
     path = DataformClient.workflow_config_path(**expected)
 
@@ -56740,10 +63741,10 @@ def test_parse_workflow_config_path():
 
 
 def test_workflow_invocation_path():
-    project = "oyster"
-    location = "nudibranch"
-    repository = "cuttlefish"
-    workflow_invocation = "mussel"
+    project = "cuttlefish"
+    location = "mussel"
+    repository = "winkle"
+    workflow_invocation = "nautilus"
     expected = "projects/{project}/locations/{location}/repositories/{repository}/workflowInvocations/{workflow_invocation}".format(
         project=project,
         location=location,
@@ -56758,10 +63759,10 @@ def test_workflow_invocation_path():
 
 def test_parse_workflow_invocation_path():
     expected = {
-        "project": "winkle",
-        "location": "nautilus",
-        "repository": "scallop",
-        "workflow_invocation": "abalone",
+        "project": "scallop",
+        "location": "abalone",
+        "repository": "squid",
+        "workflow_invocation": "clam",
     }
     path = DataformClient.workflow_invocation_path(**expected)
 
@@ -56771,10 +63772,10 @@ def test_parse_workflow_invocation_path():
 
 
 def test_workspace_path():
-    project = "squid"
-    location = "clam"
-    repository = "whelk"
-    workspace = "octopus"
+    project = "whelk"
+    location = "octopus"
+    repository = "oyster"
+    workspace = "nudibranch"
     expected = "projects/{project}/locations/{location}/repositories/{repository}/workspaces/{workspace}".format(
         project=project,
         location=location,
@@ -56787,10 +63788,10 @@ def test_workspace_path():
 
 def test_parse_workspace_path():
     expected = {
-        "project": "oyster",
-        "location": "nudibranch",
-        "repository": "cuttlefish",
-        "workspace": "mussel",
+        "project": "cuttlefish",
+        "location": "mussel",
+        "repository": "winkle",
+        "workspace": "nautilus",
     }
     path = DataformClient.workspace_path(**expected)
 
@@ -56800,7 +63801,7 @@ def test_parse_workspace_path():
 
 
 def test_common_billing_account_path():
-    billing_account = "winkle"
+    billing_account = "scallop"
     expected = "billingAccounts/{billing_account}".format(
         billing_account=billing_account,
     )
@@ -56810,7 +63811,7 @@ def test_common_billing_account_path():
 
 def test_parse_common_billing_account_path():
     expected = {
-        "billing_account": "nautilus",
+        "billing_account": "abalone",
     }
     path = DataformClient.common_billing_account_path(**expected)
 
@@ -56820,7 +63821,7 @@ def test_parse_common_billing_account_path():
 
 
 def test_common_folder_path():
-    folder = "scallop"
+    folder = "squid"
     expected = "folders/{folder}".format(
         folder=folder,
     )
@@ -56830,7 +63831,7 @@ def test_common_folder_path():
 
 def test_parse_common_folder_path():
     expected = {
-        "folder": "abalone",
+        "folder": "clam",
     }
     path = DataformClient.common_folder_path(**expected)
 
@@ -56840,7 +63841,7 @@ def test_parse_common_folder_path():
 
 
 def test_common_organization_path():
-    organization = "squid"
+    organization = "whelk"
     expected = "organizations/{organization}".format(
         organization=organization,
     )
@@ -56850,7 +63851,7 @@ def test_common_organization_path():
 
 def test_parse_common_organization_path():
     expected = {
-        "organization": "clam",
+        "organization": "octopus",
     }
     path = DataformClient.common_organization_path(**expected)
 
@@ -56860,7 +63861,7 @@ def test_parse_common_organization_path():
 
 
 def test_common_project_path():
-    project = "whelk"
+    project = "oyster"
     expected = "projects/{project}".format(
         project=project,
     )
@@ -56870,7 +63871,7 @@ def test_common_project_path():
 
 def test_parse_common_project_path():
     expected = {
-        "project": "octopus",
+        "project": "nudibranch",
     }
     path = DataformClient.common_project_path(**expected)
 
@@ -56880,8 +63881,8 @@ def test_parse_common_project_path():
 
 
 def test_common_location_path():
-    project = "oyster"
-    location = "nudibranch"
+    project = "cuttlefish"
+    location = "mussel"
     expected = "projects/{project}/locations/{location}".format(
         project=project,
         location=location,
@@ -56892,8 +63893,8 @@ def test_common_location_path():
 
 def test_parse_common_location_path():
     expected = {
-        "project": "cuttlefish",
-        "location": "mussel",
+        "project": "winkle",
+        "location": "nautilus",
     }
     path = DataformClient.common_location_path(**expected)
 

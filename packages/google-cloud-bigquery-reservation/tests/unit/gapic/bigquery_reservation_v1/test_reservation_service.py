@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -76,6 +77,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -116,213 +129,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert ReservationServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        ReservationServiceClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ReservationServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        ReservationServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ReservationServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ReservationServiceClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        ReservationServiceClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert ReservationServiceClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert ReservationServiceClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert ReservationServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                ReservationServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert ReservationServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert ReservationServiceClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert ReservationServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert ReservationServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            ReservationServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert ReservationServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert ReservationServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert ReservationServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert ReservationServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert ReservationServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert ReservationServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert ReservationServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert ReservationServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert ReservationServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert ReservationServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                ReservationServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert ReservationServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert ReservationServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -360,101 +179,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    ReservationServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ReservationServiceClient),
-)
-@mock.patch.object(
-    ReservationServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ReservationServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = ReservationServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = ReservationServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = ReservationServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        ReservationServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        ReservationServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == ReservationServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ReservationServiceClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        ReservationServiceClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == ReservationServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ReservationServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == ReservationServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ReservationServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        ReservationServiceClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        ReservationServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        ReservationServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        ReservationServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        ReservationServiceClient._get_universe_domain(None, None)
-        == ReservationServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        ReservationServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -982,11 +706,19 @@ def test_reservation_service_client_get_mtls_endpoint_and_cert_source(client_cla
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1029,11 +761,19 @@ def test_reservation_service_client_get_mtls_endpoint_and_cert_source(client_cla
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1364,8 +1104,8 @@ def test_reservation_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcbr_reservation.CreateReservationRequest,
-        dict,
+        gcbr_reservation.CreateReservationRequest(),
+        {},
     ],
 )
 def test_create_reservation(request_type, transport: str = "grpc"):
@@ -1376,7 +1116,7 @@ def test_create_reservation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1396,6 +1136,7 @@ def test_create_reservation(request_type, transport: str = "grpc"):
             max_slots=986,
             scaling_mode=gcbr_reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
             reservation_group="reservation_group_value",
+            reservation_group_path=["reservation_group_path_value"],
         )
         response = client.create_reservation(request)
 
@@ -1421,6 +1162,7 @@ def test_create_reservation(request_type, transport: str = "grpc"):
         response.scaling_mode == gcbr_reservation.Reservation.ScalingMode.AUTOSCALE_ONLY
     )
     assert response.reservation_group == "reservation_group_value"
+    assert response.reservation_group_path == ["reservation_group_path_value"]
 
 
 def test_create_reservation_non_empty_request_with_auto_populated_field():
@@ -1449,10 +1191,11 @@ def test_create_reservation_non_empty_request_with_auto_populated_field():
         client.create_reservation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcbr_reservation.CreateReservationRequest(
+        request_msg = gcbr_reservation.CreateReservationRequest(
             parent="parent_value",
             reservation_id="reservation_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_reservation_use_cached_wrapped_rpc():
@@ -1537,10 +1280,14 @@ async def test_create_reservation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_reservation_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcbr_reservation.CreateReservationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcbr_reservation.CreateReservationRequest(),
+        {},
+    ],
+)
+async def test_create_reservation_async(request_type, transport: str = "grpc_asyncio"):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1548,7 +1295,7 @@ async def test_create_reservation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1569,6 +1316,7 @@ async def test_create_reservation_async(
                 max_slots=986,
                 scaling_mode=gcbr_reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
                 reservation_group="reservation_group_value",
+                reservation_group_path=["reservation_group_path_value"],
             )
         )
         response = await client.create_reservation(request)
@@ -1595,11 +1343,7 @@ async def test_create_reservation_async(
         response.scaling_mode == gcbr_reservation.Reservation.ScalingMode.AUTOSCALE_ONLY
     )
     assert response.reservation_group == "reservation_group_value"
-
-
-@pytest.mark.asyncio
-async def test_create_reservation_async_from_dict():
-    await test_create_reservation_async(request_type=dict)
+    assert response.reservation_group_path == ["reservation_group_path_value"]
 
 
 def test_create_reservation_field_headers():
@@ -1776,8 +1520,8 @@ async def test_create_reservation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.ListReservationsRequest,
-        dict,
+        reservation.ListReservationsRequest(),
+        {},
     ],
 )
 def test_list_reservations(request_type, transport: str = "grpc"):
@@ -1788,7 +1532,7 @@ def test_list_reservations(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1837,10 +1581,11 @@ def test_list_reservations_non_empty_request_with_auto_populated_field():
         client.list_reservations(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.ListReservationsRequest(
+        request_msg = reservation.ListReservationsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_reservations_use_cached_wrapped_rpc():
@@ -1923,9 +1668,14 @@ async def test_list_reservations_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_reservations_async(
-    transport: str = "grpc_asyncio", request_type=reservation.ListReservationsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.ListReservationsRequest(),
+        {},
+    ],
+)
+async def test_list_reservations_async(request_type, transport: str = "grpc_asyncio"):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1933,7 +1683,7 @@ async def test_list_reservations_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1956,11 +1706,6 @@ async def test_list_reservations_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListReservationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_reservations_async_from_dict():
-    await test_list_reservations_async(request_type=dict)
 
 
 def test_list_reservations_field_headers():
@@ -2165,6 +1910,9 @@ def test_list_reservations_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reservation.Reservation) for i in results)
@@ -2257,6 +2005,8 @@ async def test_list_reservations_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2315,8 +2065,8 @@ async def test_list_reservations_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.GetReservationRequest,
-        dict,
+        reservation.GetReservationRequest(),
+        {},
     ],
 )
 def test_get_reservation(request_type, transport: str = "grpc"):
@@ -2327,7 +2077,7 @@ def test_get_reservation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_reservation), "__call__") as call:
@@ -2345,6 +2095,7 @@ def test_get_reservation(request_type, transport: str = "grpc"):
             max_slots=986,
             scaling_mode=reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
             reservation_group="reservation_group_value",
+            reservation_group_path=["reservation_group_path_value"],
         )
         response = client.get_reservation(request)
 
@@ -2368,6 +2119,7 @@ def test_get_reservation(request_type, transport: str = "grpc"):
     assert response.max_slots == 986
     assert response.scaling_mode == reservation.Reservation.ScalingMode.AUTOSCALE_ONLY
     assert response.reservation_group == "reservation_group_value"
+    assert response.reservation_group_path == ["reservation_group_path_value"]
 
 
 def test_get_reservation_non_empty_request_with_auto_populated_field():
@@ -2393,9 +2145,10 @@ def test_get_reservation_non_empty_request_with_auto_populated_field():
         client.get_reservation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.GetReservationRequest(
+        request_msg = reservation.GetReservationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_reservation_use_cached_wrapped_rpc():
@@ -2476,9 +2229,14 @@ async def test_get_reservation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_reservation_async(
-    transport: str = "grpc_asyncio", request_type=reservation.GetReservationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.GetReservationRequest(),
+        {},
+    ],
+)
+async def test_get_reservation_async(request_type, transport: str = "grpc_asyncio"):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2486,7 +2244,7 @@ async def test_get_reservation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_reservation), "__call__") as call:
@@ -2505,6 +2263,7 @@ async def test_get_reservation_async(
                 max_slots=986,
                 scaling_mode=reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
                 reservation_group="reservation_group_value",
+                reservation_group_path=["reservation_group_path_value"],
             )
         )
         response = await client.get_reservation(request)
@@ -2529,11 +2288,7 @@ async def test_get_reservation_async(
     assert response.max_slots == 986
     assert response.scaling_mode == reservation.Reservation.ScalingMode.AUTOSCALE_ONLY
     assert response.reservation_group == "reservation_group_value"
-
-
-@pytest.mark.asyncio
-async def test_get_reservation_async_from_dict():
-    await test_get_reservation_async(request_type=dict)
+    assert response.reservation_group_path == ["reservation_group_path_value"]
 
 
 def test_get_reservation_field_headers():
@@ -2682,8 +2437,8 @@ async def test_get_reservation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.DeleteReservationRequest,
-        dict,
+        reservation.DeleteReservationRequest(),
+        {},
     ],
 )
 def test_delete_reservation(request_type, transport: str = "grpc"):
@@ -2694,7 +2449,7 @@ def test_delete_reservation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2739,9 +2494,10 @@ def test_delete_reservation_non_empty_request_with_auto_populated_field():
         client.delete_reservation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.DeleteReservationRequest(
+        request_msg = reservation.DeleteReservationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_reservation_use_cached_wrapped_rpc():
@@ -2826,9 +2582,14 @@ async def test_delete_reservation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_reservation_async(
-    transport: str = "grpc_asyncio", request_type=reservation.DeleteReservationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.DeleteReservationRequest(),
+        {},
+    ],
+)
+async def test_delete_reservation_async(request_type, transport: str = "grpc_asyncio"):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2836,7 +2597,7 @@ async def test_delete_reservation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2854,11 +2615,6 @@ async def test_delete_reservation_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_reservation_async_from_dict():
-    await test_delete_reservation_async(request_type=dict)
 
 
 def test_delete_reservation_field_headers():
@@ -3011,8 +2767,8 @@ async def test_delete_reservation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcbr_reservation.UpdateReservationRequest,
-        dict,
+        gcbr_reservation.UpdateReservationRequest(),
+        {},
     ],
 )
 def test_update_reservation(request_type, transport: str = "grpc"):
@@ -3023,7 +2779,7 @@ def test_update_reservation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3043,6 +2799,7 @@ def test_update_reservation(request_type, transport: str = "grpc"):
             max_slots=986,
             scaling_mode=gcbr_reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
             reservation_group="reservation_group_value",
+            reservation_group_path=["reservation_group_path_value"],
         )
         response = client.update_reservation(request)
 
@@ -3068,6 +2825,7 @@ def test_update_reservation(request_type, transport: str = "grpc"):
         response.scaling_mode == gcbr_reservation.Reservation.ScalingMode.AUTOSCALE_ONLY
     )
     assert response.reservation_group == "reservation_group_value"
+    assert response.reservation_group_path == ["reservation_group_path_value"]
 
 
 def test_update_reservation_non_empty_request_with_auto_populated_field():
@@ -3093,7 +2851,8 @@ def test_update_reservation_non_empty_request_with_auto_populated_field():
         client.update_reservation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcbr_reservation.UpdateReservationRequest()
+        request_msg = gcbr_reservation.UpdateReservationRequest()
+        assert args[0] == request_msg
 
 
 def test_update_reservation_use_cached_wrapped_rpc():
@@ -3178,10 +2937,14 @@ async def test_update_reservation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_reservation_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcbr_reservation.UpdateReservationRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcbr_reservation.UpdateReservationRequest(),
+        {},
+    ],
+)
+async def test_update_reservation_async(request_type, transport: str = "grpc_asyncio"):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3189,7 +2952,7 @@ async def test_update_reservation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3210,6 +2973,7 @@ async def test_update_reservation_async(
                 max_slots=986,
                 scaling_mode=gcbr_reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
                 reservation_group="reservation_group_value",
+                reservation_group_path=["reservation_group_path_value"],
             )
         )
         response = await client.update_reservation(request)
@@ -3236,11 +3000,7 @@ async def test_update_reservation_async(
         response.scaling_mode == gcbr_reservation.Reservation.ScalingMode.AUTOSCALE_ONLY
     )
     assert response.reservation_group == "reservation_group_value"
-
-
-@pytest.mark.asyncio
-async def test_update_reservation_async_from_dict():
-    await test_update_reservation_async(request_type=dict)
+    assert response.reservation_group_path == ["reservation_group_path_value"]
 
 
 def test_update_reservation_field_headers():
@@ -3407,8 +3167,8 @@ async def test_update_reservation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.FailoverReservationRequest,
-        dict,
+        reservation.FailoverReservationRequest(),
+        {},
     ],
 )
 def test_failover_reservation(request_type, transport: str = "grpc"):
@@ -3419,7 +3179,7 @@ def test_failover_reservation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3439,6 +3199,7 @@ def test_failover_reservation(request_type, transport: str = "grpc"):
             max_slots=986,
             scaling_mode=reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
             reservation_group="reservation_group_value",
+            reservation_group_path=["reservation_group_path_value"],
         )
         response = client.failover_reservation(request)
 
@@ -3462,6 +3223,7 @@ def test_failover_reservation(request_type, transport: str = "grpc"):
     assert response.max_slots == 986
     assert response.scaling_mode == reservation.Reservation.ScalingMode.AUTOSCALE_ONLY
     assert response.reservation_group == "reservation_group_value"
+    assert response.reservation_group_path == ["reservation_group_path_value"]
 
 
 def test_failover_reservation_non_empty_request_with_auto_populated_field():
@@ -3489,9 +3251,10 @@ def test_failover_reservation_non_empty_request_with_auto_populated_field():
         client.failover_reservation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.FailoverReservationRequest(
+        request_msg = reservation.FailoverReservationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_failover_reservation_use_cached_wrapped_rpc():
@@ -3576,8 +3339,15 @@ async def test_failover_reservation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.FailoverReservationRequest(),
+        {},
+    ],
+)
 async def test_failover_reservation_async(
-    transport: str = "grpc_asyncio", request_type=reservation.FailoverReservationRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3586,7 +3356,7 @@ async def test_failover_reservation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3607,6 +3377,7 @@ async def test_failover_reservation_async(
                 max_slots=986,
                 scaling_mode=reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
                 reservation_group="reservation_group_value",
+                reservation_group_path=["reservation_group_path_value"],
             )
         )
         response = await client.failover_reservation(request)
@@ -3631,11 +3402,7 @@ async def test_failover_reservation_async(
     assert response.max_slots == 986
     assert response.scaling_mode == reservation.Reservation.ScalingMode.AUTOSCALE_ONLY
     assert response.reservation_group == "reservation_group_value"
-
-
-@pytest.mark.asyncio
-async def test_failover_reservation_async_from_dict():
-    await test_failover_reservation_async(request_type=dict)
+    assert response.reservation_group_path == ["reservation_group_path_value"]
 
 
 def test_failover_reservation_field_headers():
@@ -3706,8 +3473,8 @@ async def test_failover_reservation_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.CreateCapacityCommitmentRequest,
-        dict,
+        reservation.CreateCapacityCommitmentRequest(),
+        {},
     ],
 )
 def test_create_capacity_commitment(request_type, transport: str = "grpc"):
@@ -3718,7 +3485,7 @@ def test_create_capacity_commitment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3781,10 +3548,11 @@ def test_create_capacity_commitment_non_empty_request_with_auto_populated_field(
         client.create_capacity_commitment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.CreateCapacityCommitmentRequest(
+        request_msg = reservation.CreateCapacityCommitmentRequest(
             parent="parent_value",
             capacity_commitment_id="capacity_commitment_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_capacity_commitment_use_cached_wrapped_rpc():
@@ -3870,9 +3638,15 @@ async def test_create_capacity_commitment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.CreateCapacityCommitmentRequest(),
+        {},
+    ],
+)
 async def test_create_capacity_commitment_async(
-    transport: str = "grpc_asyncio",
-    request_type=reservation.CreateCapacityCommitmentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3881,7 +3655,7 @@ async def test_create_capacity_commitment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3918,11 +3692,6 @@ async def test_create_capacity_commitment_async(
     assert response.multi_region_auxiliary is True
     assert response.edition == reservation.Edition.STANDARD
     assert response.is_flat_rate is True
-
-
-@pytest.mark.asyncio
-async def test_create_capacity_commitment_async_from_dict():
-    await test_create_capacity_commitment_async(request_type=dict)
 
 
 def test_create_capacity_commitment_field_headers():
@@ -4089,8 +3858,8 @@ async def test_create_capacity_commitment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.ListCapacityCommitmentsRequest,
-        dict,
+        reservation.ListCapacityCommitmentsRequest(),
+        {},
     ],
 )
 def test_list_capacity_commitments(request_type, transport: str = "grpc"):
@@ -4101,7 +3870,7 @@ def test_list_capacity_commitments(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4150,10 +3919,11 @@ def test_list_capacity_commitments_non_empty_request_with_auto_populated_field()
         client.list_capacity_commitments(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.ListCapacityCommitmentsRequest(
+        request_msg = reservation.ListCapacityCommitmentsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_capacity_commitments_use_cached_wrapped_rpc():
@@ -4239,9 +4009,15 @@ async def test_list_capacity_commitments_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.ListCapacityCommitmentsRequest(),
+        {},
+    ],
+)
 async def test_list_capacity_commitments_async(
-    transport: str = "grpc_asyncio",
-    request_type=reservation.ListCapacityCommitmentsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4250,7 +4026,7 @@ async def test_list_capacity_commitments_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4273,11 +4049,6 @@ async def test_list_capacity_commitments_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListCapacityCommitmentsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_capacity_commitments_async_from_dict():
-    await test_list_capacity_commitments_async(request_type=dict)
 
 
 def test_list_capacity_commitments_field_headers():
@@ -4484,6 +4255,9 @@ def test_list_capacity_commitments_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reservation.CapacityCommitment) for i in results)
@@ -4576,6 +4350,8 @@ async def test_list_capacity_commitments_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4634,8 +4410,8 @@ async def test_list_capacity_commitments_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.GetCapacityCommitmentRequest,
-        dict,
+        reservation.GetCapacityCommitmentRequest(),
+        {},
     ],
 )
 def test_get_capacity_commitment(request_type, transport: str = "grpc"):
@@ -4646,7 +4422,7 @@ def test_get_capacity_commitment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4708,9 +4484,10 @@ def test_get_capacity_commitment_non_empty_request_with_auto_populated_field():
         client.get_capacity_commitment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.GetCapacityCommitmentRequest(
+        request_msg = reservation.GetCapacityCommitmentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_capacity_commitment_use_cached_wrapped_rpc():
@@ -4796,9 +4573,15 @@ async def test_get_capacity_commitment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.GetCapacityCommitmentRequest(),
+        {},
+    ],
+)
 async def test_get_capacity_commitment_async(
-    transport: str = "grpc_asyncio",
-    request_type=reservation.GetCapacityCommitmentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4807,7 +4590,7 @@ async def test_get_capacity_commitment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4844,11 +4627,6 @@ async def test_get_capacity_commitment_async(
     assert response.multi_region_auxiliary is True
     assert response.edition == reservation.Edition.STANDARD
     assert response.is_flat_rate is True
-
-
-@pytest.mark.asyncio
-async def test_get_capacity_commitment_async_from_dict():
-    await test_get_capacity_commitment_async(request_type=dict)
 
 
 def test_get_capacity_commitment_field_headers():
@@ -5005,8 +4783,8 @@ async def test_get_capacity_commitment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.DeleteCapacityCommitmentRequest,
-        dict,
+        reservation.DeleteCapacityCommitmentRequest(),
+        {},
     ],
 )
 def test_delete_capacity_commitment(request_type, transport: str = "grpc"):
@@ -5017,7 +4795,7 @@ def test_delete_capacity_commitment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5062,9 +4840,10 @@ def test_delete_capacity_commitment_non_empty_request_with_auto_populated_field(
         client.delete_capacity_commitment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.DeleteCapacityCommitmentRequest(
+        request_msg = reservation.DeleteCapacityCommitmentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_capacity_commitment_use_cached_wrapped_rpc():
@@ -5150,9 +4929,15 @@ async def test_delete_capacity_commitment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.DeleteCapacityCommitmentRequest(),
+        {},
+    ],
+)
 async def test_delete_capacity_commitment_async(
-    transport: str = "grpc_asyncio",
-    request_type=reservation.DeleteCapacityCommitmentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5161,7 +4946,7 @@ async def test_delete_capacity_commitment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5179,11 +4964,6 @@ async def test_delete_capacity_commitment_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_capacity_commitment_async_from_dict():
-    await test_delete_capacity_commitment_async(request_type=dict)
 
 
 def test_delete_capacity_commitment_field_headers():
@@ -5336,8 +5116,8 @@ async def test_delete_capacity_commitment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.UpdateCapacityCommitmentRequest,
-        dict,
+        reservation.UpdateCapacityCommitmentRequest(),
+        {},
     ],
 )
 def test_update_capacity_commitment(request_type, transport: str = "grpc"):
@@ -5348,7 +5128,7 @@ def test_update_capacity_commitment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5408,7 +5188,8 @@ def test_update_capacity_commitment_non_empty_request_with_auto_populated_field(
         client.update_capacity_commitment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.UpdateCapacityCommitmentRequest()
+        request_msg = reservation.UpdateCapacityCommitmentRequest()
+        assert args[0] == request_msg
 
 
 def test_update_capacity_commitment_use_cached_wrapped_rpc():
@@ -5494,9 +5275,15 @@ async def test_update_capacity_commitment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.UpdateCapacityCommitmentRequest(),
+        {},
+    ],
+)
 async def test_update_capacity_commitment_async(
-    transport: str = "grpc_asyncio",
-    request_type=reservation.UpdateCapacityCommitmentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5505,7 +5292,7 @@ async def test_update_capacity_commitment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5542,11 +5329,6 @@ async def test_update_capacity_commitment_async(
     assert response.multi_region_auxiliary is True
     assert response.edition == reservation.Edition.STANDARD
     assert response.is_flat_rate is True
-
-
-@pytest.mark.asyncio
-async def test_update_capacity_commitment_async_from_dict():
-    await test_update_capacity_commitment_async(request_type=dict)
 
 
 def test_update_capacity_commitment_field_headers():
@@ -5713,8 +5495,8 @@ async def test_update_capacity_commitment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.SplitCapacityCommitmentRequest,
-        dict,
+        reservation.SplitCapacityCommitmentRequest(),
+        {},
     ],
 )
 def test_split_capacity_commitment(request_type, transport: str = "grpc"):
@@ -5725,7 +5507,7 @@ def test_split_capacity_commitment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5770,9 +5552,10 @@ def test_split_capacity_commitment_non_empty_request_with_auto_populated_field()
         client.split_capacity_commitment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.SplitCapacityCommitmentRequest(
+        request_msg = reservation.SplitCapacityCommitmentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_split_capacity_commitment_use_cached_wrapped_rpc():
@@ -5858,9 +5641,15 @@ async def test_split_capacity_commitment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.SplitCapacityCommitmentRequest(),
+        {},
+    ],
+)
 async def test_split_capacity_commitment_async(
-    transport: str = "grpc_asyncio",
-    request_type=reservation.SplitCapacityCommitmentRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5869,7 +5658,7 @@ async def test_split_capacity_commitment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5889,11 +5678,6 @@ async def test_split_capacity_commitment_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, reservation.SplitCapacityCommitmentResponse)
-
-
-@pytest.mark.asyncio
-async def test_split_capacity_commitment_async_from_dict():
-    await test_split_capacity_commitment_async(request_type=dict)
 
 
 def test_split_capacity_commitment_field_headers():
@@ -6060,8 +5844,8 @@ async def test_split_capacity_commitment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.MergeCapacityCommitmentsRequest,
-        dict,
+        reservation.MergeCapacityCommitmentsRequest(),
+        {},
     ],
 )
 def test_merge_capacity_commitments(request_type, transport: str = "grpc"):
@@ -6072,7 +5856,7 @@ def test_merge_capacity_commitments(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6135,10 +5919,11 @@ def test_merge_capacity_commitments_non_empty_request_with_auto_populated_field(
         client.merge_capacity_commitments(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.MergeCapacityCommitmentsRequest(
+        request_msg = reservation.MergeCapacityCommitmentsRequest(
             parent="parent_value",
             capacity_commitment_id="capacity_commitment_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_merge_capacity_commitments_use_cached_wrapped_rpc():
@@ -6224,9 +6009,15 @@ async def test_merge_capacity_commitments_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.MergeCapacityCommitmentsRequest(),
+        {},
+    ],
+)
 async def test_merge_capacity_commitments_async(
-    transport: str = "grpc_asyncio",
-    request_type=reservation.MergeCapacityCommitmentsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6235,7 +6026,7 @@ async def test_merge_capacity_commitments_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6272,11 +6063,6 @@ async def test_merge_capacity_commitments_async(
     assert response.multi_region_auxiliary is True
     assert response.edition == reservation.Edition.STANDARD
     assert response.is_flat_rate is True
-
-
-@pytest.mark.asyncio
-async def test_merge_capacity_commitments_async_from_dict():
-    await test_merge_capacity_commitments_async(request_type=dict)
 
 
 def test_merge_capacity_commitments_field_headers():
@@ -6443,8 +6229,8 @@ async def test_merge_capacity_commitments_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.CreateAssignmentRequest,
-        dict,
+        reservation.CreateAssignmentRequest(),
+        {},
     ],
 )
 def test_create_assignment(request_type, transport: str = "grpc"):
@@ -6455,7 +6241,7 @@ def test_create_assignment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6469,6 +6255,7 @@ def test_create_assignment(request_type, transport: str = "grpc"):
             state=reservation.Assignment.State.PENDING,
             enable_gemini_in_bigquery=True,
             principal="principal_value",
+            precedence=1038,
         )
         response = client.create_assignment(request)
 
@@ -6486,6 +6273,7 @@ def test_create_assignment(request_type, transport: str = "grpc"):
     assert response.state == reservation.Assignment.State.PENDING
     assert response.enable_gemini_in_bigquery is True
     assert response.principal == "principal_value"
+    assert response.precedence == 1038
 
 
 def test_create_assignment_non_empty_request_with_auto_populated_field():
@@ -6514,10 +6302,11 @@ def test_create_assignment_non_empty_request_with_auto_populated_field():
         client.create_assignment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.CreateAssignmentRequest(
+        request_msg = reservation.CreateAssignmentRequest(
             parent="parent_value",
             assignment_id="assignment_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_assignment_use_cached_wrapped_rpc():
@@ -6600,9 +6389,14 @@ async def test_create_assignment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_assignment_async(
-    transport: str = "grpc_asyncio", request_type=reservation.CreateAssignmentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.CreateAssignmentRequest(),
+        {},
+    ],
+)
+async def test_create_assignment_async(request_type, transport: str = "grpc_asyncio"):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6610,7 +6404,7 @@ async def test_create_assignment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6625,6 +6419,7 @@ async def test_create_assignment_async(
                 state=reservation.Assignment.State.PENDING,
                 enable_gemini_in_bigquery=True,
                 principal="principal_value",
+                precedence=1038,
             )
         )
         response = await client.create_assignment(request)
@@ -6643,11 +6438,7 @@ async def test_create_assignment_async(
     assert response.state == reservation.Assignment.State.PENDING
     assert response.enable_gemini_in_bigquery is True
     assert response.principal == "principal_value"
-
-
-@pytest.mark.asyncio
-async def test_create_assignment_async_from_dict():
-    await test_create_assignment_async(request_type=dict)
+    assert response.precedence == 1038
 
 
 def test_create_assignment_field_headers():
@@ -6814,8 +6605,8 @@ async def test_create_assignment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.ListAssignmentsRequest,
-        dict,
+        reservation.ListAssignmentsRequest(),
+        {},
     ],
 )
 def test_list_assignments(request_type, transport: str = "grpc"):
@@ -6826,7 +6617,7 @@ def test_list_assignments(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_assignments), "__call__") as call:
@@ -6871,10 +6662,11 @@ def test_list_assignments_non_empty_request_with_auto_populated_field():
         client.list_assignments(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.ListAssignmentsRequest(
+        request_msg = reservation.ListAssignmentsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_assignments_use_cached_wrapped_rpc():
@@ -6957,9 +6749,14 @@ async def test_list_assignments_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_assignments_async(
-    transport: str = "grpc_asyncio", request_type=reservation.ListAssignmentsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.ListAssignmentsRequest(),
+        {},
+    ],
+)
+async def test_list_assignments_async(request_type, transport: str = "grpc_asyncio"):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6967,7 +6764,7 @@ async def test_list_assignments_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_assignments), "__call__") as call:
@@ -6988,11 +6785,6 @@ async def test_list_assignments_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListAssignmentsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_assignments_async_from_dict():
-    await test_list_assignments_async(request_type=dict)
 
 
 def test_list_assignments_field_headers():
@@ -7187,6 +6979,9 @@ def test_list_assignments_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reservation.Assignment) for i in results)
@@ -7275,6 +7070,8 @@ async def test_list_assignments_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7331,8 +7128,8 @@ async def test_list_assignments_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.DeleteAssignmentRequest,
-        dict,
+        reservation.DeleteAssignmentRequest(),
+        {},
     ],
 )
 def test_delete_assignment(request_type, transport: str = "grpc"):
@@ -7343,7 +7140,7 @@ def test_delete_assignment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7388,9 +7185,10 @@ def test_delete_assignment_non_empty_request_with_auto_populated_field():
         client.delete_assignment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.DeleteAssignmentRequest(
+        request_msg = reservation.DeleteAssignmentRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_assignment_use_cached_wrapped_rpc():
@@ -7473,9 +7271,14 @@ async def test_delete_assignment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_assignment_async(
-    transport: str = "grpc_asyncio", request_type=reservation.DeleteAssignmentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.DeleteAssignmentRequest(),
+        {},
+    ],
+)
+async def test_delete_assignment_async(request_type, transport: str = "grpc_asyncio"):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7483,7 +7286,7 @@ async def test_delete_assignment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7501,11 +7304,6 @@ async def test_delete_assignment_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_assignment_async_from_dict():
-    await test_delete_assignment_async(request_type=dict)
 
 
 def test_delete_assignment_field_headers():
@@ -7658,8 +7456,8 @@ async def test_delete_assignment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.SearchAssignmentsRequest,
-        dict,
+        reservation.SearchAssignmentsRequest(),
+        {},
     ],
 )
 def test_search_assignments(request_type, transport: str = "grpc"):
@@ -7670,7 +7468,7 @@ def test_search_assignments(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7720,11 +7518,12 @@ def test_search_assignments_non_empty_request_with_auto_populated_field():
         client.search_assignments(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.SearchAssignmentsRequest(
+        request_msg = reservation.SearchAssignmentsRequest(
             parent="parent_value",
             query="query_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_assignments_use_cached_wrapped_rpc():
@@ -7809,9 +7608,14 @@ async def test_search_assignments_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_search_assignments_async(
-    transport: str = "grpc_asyncio", request_type=reservation.SearchAssignmentsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.SearchAssignmentsRequest(),
+        {},
+    ],
+)
+async def test_search_assignments_async(request_type, transport: str = "grpc_asyncio"):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7819,7 +7623,7 @@ async def test_search_assignments_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7842,11 +7646,6 @@ async def test_search_assignments_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchAssignmentsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_search_assignments_async_from_dict():
-    await test_search_assignments_async(request_type=dict)
 
 
 def test_search_assignments_field_headers():
@@ -8061,6 +7860,9 @@ def test_search_assignments_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reservation.Assignment) for i in results)
@@ -8153,6 +7955,8 @@ async def test_search_assignments_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -8211,8 +8015,8 @@ async def test_search_assignments_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.SearchAllAssignmentsRequest,
-        dict,
+        reservation.SearchAllAssignmentsRequest(),
+        {},
     ],
 )
 def test_search_all_assignments(request_type, transport: str = "grpc"):
@@ -8223,7 +8027,7 @@ def test_search_all_assignments(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8273,11 +8077,12 @@ def test_search_all_assignments_non_empty_request_with_auto_populated_field():
         client.search_all_assignments(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.SearchAllAssignmentsRequest(
+        request_msg = reservation.SearchAllAssignmentsRequest(
             parent="parent_value",
             query="query_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_all_assignments_use_cached_wrapped_rpc():
@@ -8363,9 +8168,15 @@ async def test_search_all_assignments_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.SearchAllAssignmentsRequest(),
+        {},
+    ],
+)
 async def test_search_all_assignments_async(
-    transport: str = "grpc_asyncio",
-    request_type=reservation.SearchAllAssignmentsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8374,7 +8185,7 @@ async def test_search_all_assignments_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8397,11 +8208,6 @@ async def test_search_all_assignments_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchAllAssignmentsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_search_all_assignments_async_from_dict():
-    await test_search_all_assignments_async(request_type=dict)
 
 
 def test_search_all_assignments_field_headers():
@@ -8616,6 +8422,9 @@ def test_search_all_assignments_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reservation.Assignment) for i in results)
@@ -8708,6 +8517,8 @@ async def test_search_all_assignments_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -8766,8 +8577,8 @@ async def test_search_all_assignments_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.MoveAssignmentRequest,
-        dict,
+        reservation.MoveAssignmentRequest(),
+        {},
     ],
 )
 def test_move_assignment(request_type, transport: str = "grpc"):
@@ -8778,7 +8589,7 @@ def test_move_assignment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.move_assignment), "__call__") as call:
@@ -8790,6 +8601,7 @@ def test_move_assignment(request_type, transport: str = "grpc"):
             state=reservation.Assignment.State.PENDING,
             enable_gemini_in_bigquery=True,
             principal="principal_value",
+            precedence=1038,
         )
         response = client.move_assignment(request)
 
@@ -8807,6 +8619,7 @@ def test_move_assignment(request_type, transport: str = "grpc"):
     assert response.state == reservation.Assignment.State.PENDING
     assert response.enable_gemini_in_bigquery is True
     assert response.principal == "principal_value"
+    assert response.precedence == 1038
 
 
 def test_move_assignment_non_empty_request_with_auto_populated_field():
@@ -8834,11 +8647,12 @@ def test_move_assignment_non_empty_request_with_auto_populated_field():
         client.move_assignment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.MoveAssignmentRequest(
+        request_msg = reservation.MoveAssignmentRequest(
             name="name_value",
             destination_id="destination_id_value",
             assignment_id="assignment_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_move_assignment_use_cached_wrapped_rpc():
@@ -8919,9 +8733,14 @@ async def test_move_assignment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_move_assignment_async(
-    transport: str = "grpc_asyncio", request_type=reservation.MoveAssignmentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.MoveAssignmentRequest(),
+        {},
+    ],
+)
+async def test_move_assignment_async(request_type, transport: str = "grpc_asyncio"):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8929,7 +8748,7 @@ async def test_move_assignment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.move_assignment), "__call__") as call:
@@ -8942,6 +8761,7 @@ async def test_move_assignment_async(
                 state=reservation.Assignment.State.PENDING,
                 enable_gemini_in_bigquery=True,
                 principal="principal_value",
+                precedence=1038,
             )
         )
         response = await client.move_assignment(request)
@@ -8960,11 +8780,7 @@ async def test_move_assignment_async(
     assert response.state == reservation.Assignment.State.PENDING
     assert response.enable_gemini_in_bigquery is True
     assert response.principal == "principal_value"
-
-
-@pytest.mark.asyncio
-async def test_move_assignment_async_from_dict():
-    await test_move_assignment_async(request_type=dict)
+    assert response.precedence == 1038
 
 
 def test_move_assignment_field_headers():
@@ -9123,8 +8939,8 @@ async def test_move_assignment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.UpdateAssignmentRequest,
-        dict,
+        reservation.UpdateAssignmentRequest(),
+        {},
     ],
 )
 def test_update_assignment(request_type, transport: str = "grpc"):
@@ -9135,7 +8951,7 @@ def test_update_assignment(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9149,6 +8965,7 @@ def test_update_assignment(request_type, transport: str = "grpc"):
             state=reservation.Assignment.State.PENDING,
             enable_gemini_in_bigquery=True,
             principal="principal_value",
+            precedence=1038,
         )
         response = client.update_assignment(request)
 
@@ -9166,6 +8983,7 @@ def test_update_assignment(request_type, transport: str = "grpc"):
     assert response.state == reservation.Assignment.State.PENDING
     assert response.enable_gemini_in_bigquery is True
     assert response.principal == "principal_value"
+    assert response.precedence == 1038
 
 
 def test_update_assignment_non_empty_request_with_auto_populated_field():
@@ -9191,7 +9009,8 @@ def test_update_assignment_non_empty_request_with_auto_populated_field():
         client.update_assignment(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.UpdateAssignmentRequest()
+        request_msg = reservation.UpdateAssignmentRequest()
+        assert args[0] == request_msg
 
 
 def test_update_assignment_use_cached_wrapped_rpc():
@@ -9274,9 +9093,14 @@ async def test_update_assignment_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_assignment_async(
-    transport: str = "grpc_asyncio", request_type=reservation.UpdateAssignmentRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.UpdateAssignmentRequest(),
+        {},
+    ],
+)
+async def test_update_assignment_async(request_type, transport: str = "grpc_asyncio"):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9284,7 +9108,7 @@ async def test_update_assignment_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9299,6 +9123,7 @@ async def test_update_assignment_async(
                 state=reservation.Assignment.State.PENDING,
                 enable_gemini_in_bigquery=True,
                 principal="principal_value",
+                precedence=1038,
             )
         )
         response = await client.update_assignment(request)
@@ -9317,11 +9142,7 @@ async def test_update_assignment_async(
     assert response.state == reservation.Assignment.State.PENDING
     assert response.enable_gemini_in_bigquery is True
     assert response.principal == "principal_value"
-
-
-@pytest.mark.asyncio
-async def test_update_assignment_async_from_dict():
-    await test_update_assignment_async(request_type=dict)
+    assert response.precedence == 1038
 
 
 def test_update_assignment_field_headers():
@@ -9488,8 +9309,8 @@ async def test_update_assignment_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.GetBiReservationRequest,
-        dict,
+        reservation.GetBiReservationRequest(),
+        {},
     ],
 )
 def test_get_bi_reservation(request_type, transport: str = "grpc"):
@@ -9500,7 +9321,7 @@ def test_get_bi_reservation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9550,9 +9371,10 @@ def test_get_bi_reservation_non_empty_request_with_auto_populated_field():
         client.get_bi_reservation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.GetBiReservationRequest(
+        request_msg = reservation.GetBiReservationRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_bi_reservation_use_cached_wrapped_rpc():
@@ -9637,9 +9459,14 @@ async def test_get_bi_reservation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_bi_reservation_async(
-    transport: str = "grpc_asyncio", request_type=reservation.GetBiReservationRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.GetBiReservationRequest(),
+        {},
+    ],
+)
+async def test_get_bi_reservation_async(request_type, transport: str = "grpc_asyncio"):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9647,7 +9474,7 @@ async def test_get_bi_reservation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9672,11 +9499,6 @@ async def test_get_bi_reservation_async(
     assert isinstance(response, reservation.BiReservation)
     assert response.name == "name_value"
     assert response.size == 443
-
-
-@pytest.mark.asyncio
-async def test_get_bi_reservation_async_from_dict():
-    await test_get_bi_reservation_async(request_type=dict)
 
 
 def test_get_bi_reservation_field_headers():
@@ -9833,8 +9655,8 @@ async def test_get_bi_reservation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.UpdateBiReservationRequest,
-        dict,
+        reservation.UpdateBiReservationRequest(),
+        {},
     ],
 )
 def test_update_bi_reservation(request_type, transport: str = "grpc"):
@@ -9845,7 +9667,7 @@ def test_update_bi_reservation(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9893,7 +9715,8 @@ def test_update_bi_reservation_non_empty_request_with_auto_populated_field():
         client.update_bi_reservation(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.UpdateBiReservationRequest()
+        request_msg = reservation.UpdateBiReservationRequest()
+        assert args[0] == request_msg
 
 
 def test_update_bi_reservation_use_cached_wrapped_rpc():
@@ -9979,8 +9802,15 @@ async def test_update_bi_reservation_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.UpdateBiReservationRequest(),
+        {},
+    ],
+)
 async def test_update_bi_reservation_async(
-    transport: str = "grpc_asyncio", request_type=reservation.UpdateBiReservationRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9989,7 +9819,7 @@ async def test_update_bi_reservation_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10014,11 +9844,6 @@ async def test_update_bi_reservation_async(
     assert isinstance(response, reservation.BiReservation)
     assert response.name == "name_value"
     assert response.size == 443
-
-
-@pytest.mark.asyncio
-async def test_update_bi_reservation_async_from_dict():
-    await test_update_bi_reservation_async(request_type=dict)
 
 
 def test_update_bi_reservation_field_headers():
@@ -10185,8 +10010,8 @@ async def test_update_bi_reservation_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.GetIamPolicyRequest,
-        dict,
+        iam_policy_pb2.GetIamPolicyRequest(),
+        {},
     ],
 )
 def test_get_iam_policy(request_type, transport: str = "grpc"):
@@ -10197,7 +10022,7 @@ def test_get_iam_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_iam_policy), "__call__") as call:
@@ -10243,9 +10068,10 @@ def test_get_iam_policy_non_empty_request_with_auto_populated_field():
         client.get_iam_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.GetIamPolicyRequest(
+        request_msg = iam_policy_pb2.GetIamPolicyRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_iam_policy_use_cached_wrapped_rpc():
@@ -10326,9 +10152,14 @@ async def test_get_iam_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_iam_policy_async(
-    transport: str = "grpc_asyncio", request_type=iam_policy_pb2.GetIamPolicyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.GetIamPolicyRequest(),
+        {},
+    ],
+)
+async def test_get_iam_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10336,7 +10167,7 @@ async def test_get_iam_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_iam_policy), "__call__") as call:
@@ -10359,11 +10190,6 @@ async def test_get_iam_policy_async(
     assert isinstance(response, policy_pb2.Policy)
     assert response.version == 774
     assert response.etag == b"etag_blob"
-
-
-@pytest.mark.asyncio
-async def test_get_iam_policy_async_from_dict():
-    await test_get_iam_policy_async(request_type=dict)
 
 
 def test_get_iam_policy_field_headers():
@@ -10525,8 +10351,8 @@ async def test_get_iam_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.SetIamPolicyRequest,
-        dict,
+        iam_policy_pb2.SetIamPolicyRequest(),
+        {},
     ],
 )
 def test_set_iam_policy(request_type, transport: str = "grpc"):
@@ -10537,7 +10363,7 @@ def test_set_iam_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_iam_policy), "__call__") as call:
@@ -10583,9 +10409,10 @@ def test_set_iam_policy_non_empty_request_with_auto_populated_field():
         client.set_iam_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.SetIamPolicyRequest(
+        request_msg = iam_policy_pb2.SetIamPolicyRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_set_iam_policy_use_cached_wrapped_rpc():
@@ -10666,9 +10493,14 @@ async def test_set_iam_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_set_iam_policy_async(
-    transport: str = "grpc_asyncio", request_type=iam_policy_pb2.SetIamPolicyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.SetIamPolicyRequest(),
+        {},
+    ],
+)
+async def test_set_iam_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10676,7 +10508,7 @@ async def test_set_iam_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_iam_policy), "__call__") as call:
@@ -10699,11 +10531,6 @@ async def test_set_iam_policy_async(
     assert isinstance(response, policy_pb2.Policy)
     assert response.version == 774
     assert response.etag == b"etag_blob"
-
-
-@pytest.mark.asyncio
-async def test_set_iam_policy_async_from_dict():
-    await test_set_iam_policy_async(request_type=dict)
 
 
 def test_set_iam_policy_field_headers():
@@ -10866,8 +10693,8 @@ async def test_set_iam_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.TestIamPermissionsRequest,
-        dict,
+        iam_policy_pb2.TestIamPermissionsRequest(),
+        {},
     ],
 )
 def test_test_iam_permissions(request_type, transport: str = "grpc"):
@@ -10878,7 +10705,7 @@ def test_test_iam_permissions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10926,9 +10753,10 @@ def test_test_iam_permissions_non_empty_request_with_auto_populated_field():
         client.test_iam_permissions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.TestIamPermissionsRequest(
+        request_msg = iam_policy_pb2.TestIamPermissionsRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_test_iam_permissions_use_cached_wrapped_rpc():
@@ -11013,9 +10841,15 @@ async def test_test_iam_permissions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.TestIamPermissionsRequest(),
+        {},
+    ],
+)
 async def test_test_iam_permissions_async(
-    transport: str = "grpc_asyncio",
-    request_type=iam_policy_pb2.TestIamPermissionsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11024,7 +10858,7 @@ async def test_test_iam_permissions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11047,11 +10881,6 @@ async def test_test_iam_permissions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, iam_policy_pb2.TestIamPermissionsResponse)
     assert response.permissions == ["permissions_value"]
-
-
-@pytest.mark.asyncio
-async def test_test_iam_permissions_async_from_dict():
-    await test_test_iam_permissions_async(request_type=dict)
 
 
 def test_test_iam_permissions_field_headers():
@@ -11141,8 +10970,8 @@ def test_test_iam_permissions_from_dict_foreign():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.CreateReservationGroupRequest,
-        dict,
+        reservation.CreateReservationGroupRequest(),
+        {},
     ],
 )
 def test_create_reservation_group(request_type, transport: str = "grpc"):
@@ -11153,7 +10982,7 @@ def test_create_reservation_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11162,6 +10991,7 @@ def test_create_reservation_group(request_type, transport: str = "grpc"):
         # Designate an appropriate return value for the call.
         call.return_value = reservation.ReservationGroup(
             name="name_value",
+            parent_group="parent_group_value",
         )
         response = client.create_reservation_group(request)
 
@@ -11174,6 +11004,7 @@ def test_create_reservation_group(request_type, transport: str = "grpc"):
     # Establish that the response is the type that we expect.
     assert isinstance(response, reservation.ReservationGroup)
     assert response.name == "name_value"
+    assert response.parent_group == "parent_group_value"
 
 
 def test_create_reservation_group_non_empty_request_with_auto_populated_field():
@@ -11202,10 +11033,11 @@ def test_create_reservation_group_non_empty_request_with_auto_populated_field():
         client.create_reservation_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.CreateReservationGroupRequest(
+        request_msg = reservation.CreateReservationGroupRequest(
             parent="parent_value",
             reservation_group_id="reservation_group_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_reservation_group_use_cached_wrapped_rpc():
@@ -11291,9 +11123,15 @@ async def test_create_reservation_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.CreateReservationGroupRequest(),
+        {},
+    ],
+)
 async def test_create_reservation_group_async(
-    transport: str = "grpc_asyncio",
-    request_type=reservation.CreateReservationGroupRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11302,7 +11140,7 @@ async def test_create_reservation_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11312,6 +11150,7 @@ async def test_create_reservation_group_async(
         call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
             reservation.ReservationGroup(
                 name="name_value",
+                parent_group="parent_group_value",
             )
         )
         response = await client.create_reservation_group(request)
@@ -11325,11 +11164,7 @@ async def test_create_reservation_group_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, reservation.ReservationGroup)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_create_reservation_group_async_from_dict():
-    await test_create_reservation_group_async(request_type=dict)
+    assert response.parent_group == "parent_group_value"
 
 
 def test_create_reservation_group_field_headers():
@@ -11400,8 +11235,8 @@ async def test_create_reservation_group_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.GetReservationGroupRequest,
-        dict,
+        reservation.GetReservationGroupRequest(),
+        {},
     ],
 )
 def test_get_reservation_group(request_type, transport: str = "grpc"):
@@ -11412,7 +11247,7 @@ def test_get_reservation_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11421,6 +11256,7 @@ def test_get_reservation_group(request_type, transport: str = "grpc"):
         # Designate an appropriate return value for the call.
         call.return_value = reservation.ReservationGroup(
             name="name_value",
+            parent_group="parent_group_value",
         )
         response = client.get_reservation_group(request)
 
@@ -11433,6 +11269,7 @@ def test_get_reservation_group(request_type, transport: str = "grpc"):
     # Establish that the response is the type that we expect.
     assert isinstance(response, reservation.ReservationGroup)
     assert response.name == "name_value"
+    assert response.parent_group == "parent_group_value"
 
 
 def test_get_reservation_group_non_empty_request_with_auto_populated_field():
@@ -11460,9 +11297,10 @@ def test_get_reservation_group_non_empty_request_with_auto_populated_field():
         client.get_reservation_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.GetReservationGroupRequest(
+        request_msg = reservation.GetReservationGroupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_reservation_group_use_cached_wrapped_rpc():
@@ -11548,8 +11386,15 @@ async def test_get_reservation_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.GetReservationGroupRequest(),
+        {},
+    ],
+)
 async def test_get_reservation_group_async(
-    transport: str = "grpc_asyncio", request_type=reservation.GetReservationGroupRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11558,7 +11403,7 @@ async def test_get_reservation_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11568,6 +11413,7 @@ async def test_get_reservation_group_async(
         call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
             reservation.ReservationGroup(
                 name="name_value",
+                parent_group="parent_group_value",
             )
         )
         response = await client.get_reservation_group(request)
@@ -11581,11 +11427,7 @@ async def test_get_reservation_group_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, reservation.ReservationGroup)
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_get_reservation_group_async_from_dict():
-    await test_get_reservation_group_async(request_type=dict)
+    assert response.parent_group == "parent_group_value"
 
 
 def test_get_reservation_group_field_headers():
@@ -11742,8 +11584,8 @@ async def test_get_reservation_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.DeleteReservationGroupRequest,
-        dict,
+        reservation.DeleteReservationGroupRequest(),
+        {},
     ],
 )
 def test_delete_reservation_group(request_type, transport: str = "grpc"):
@@ -11754,7 +11596,7 @@ def test_delete_reservation_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11799,9 +11641,10 @@ def test_delete_reservation_group_non_empty_request_with_auto_populated_field():
         client.delete_reservation_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.DeleteReservationGroupRequest(
+        request_msg = reservation.DeleteReservationGroupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_reservation_group_use_cached_wrapped_rpc():
@@ -11887,9 +11730,15 @@ async def test_delete_reservation_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.DeleteReservationGroupRequest(),
+        {},
+    ],
+)
 async def test_delete_reservation_group_async(
-    transport: str = "grpc_asyncio",
-    request_type=reservation.DeleteReservationGroupRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11898,7 +11747,7 @@ async def test_delete_reservation_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11916,11 +11765,6 @@ async def test_delete_reservation_group_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_reservation_group_async_from_dict():
-    await test_delete_reservation_group_async(request_type=dict)
 
 
 def test_delete_reservation_group_field_headers():
@@ -12073,8 +11917,8 @@ async def test_delete_reservation_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        reservation.ListReservationGroupsRequest,
-        dict,
+        reservation.ListReservationGroupsRequest(),
+        {},
     ],
 )
 def test_list_reservation_groups(request_type, transport: str = "grpc"):
@@ -12085,7 +11929,7 @@ def test_list_reservation_groups(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12134,10 +11978,11 @@ def test_list_reservation_groups_non_empty_request_with_auto_populated_field():
         client.list_reservation_groups(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == reservation.ListReservationGroupsRequest(
+        request_msg = reservation.ListReservationGroupsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_reservation_groups_use_cached_wrapped_rpc():
@@ -12223,9 +12068,15 @@ async def test_list_reservation_groups_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.ListReservationGroupsRequest(),
+        {},
+    ],
+)
 async def test_list_reservation_groups_async(
-    transport: str = "grpc_asyncio",
-    request_type=reservation.ListReservationGroupsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = ReservationServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -12234,7 +12085,7 @@ async def test_list_reservation_groups_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12257,11 +12108,6 @@ async def test_list_reservation_groups_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListReservationGroupsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_reservation_groups_async_from_dict():
-    await test_list_reservation_groups_async(request_type=dict)
 
 
 def test_list_reservation_groups_field_headers():
@@ -12466,6 +12312,9 @@ def test_list_reservation_groups_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reservation.ReservationGroup) for i in results)
@@ -12558,6 +12407,8 @@ async def test_list_reservation_groups_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -12611,6 +12462,361 @@ async def test_list_reservation_groups_async_pages():
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.UpdateReservationGroupRequest(),
+        {},
+    ],
+)
+def test_update_reservation_group(request_type, transport: str = "grpc"):
+    client = ReservationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_reservation_group), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = reservation.ReservationGroup(
+            name="name_value",
+            parent_group="parent_group_value",
+        )
+        response = client.update_reservation_group(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = reservation.UpdateReservationGroupRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, reservation.ReservationGroup)
+    assert response.name == "name_value"
+    assert response.parent_group == "parent_group_value"
+
+
+def test_update_reservation_group_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = ReservationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = reservation.UpdateReservationGroupRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_reservation_group), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.update_reservation_group(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = reservation.UpdateReservationGroupRequest()
+        assert args[0] == request_msg
+
+
+def test_update_reservation_group_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ReservationServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_reservation_group
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.update_reservation_group
+        ] = mock_rpc
+        request = {}
+        client.update_reservation_group(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.update_reservation_group(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_reservation_group_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = ReservationServiceAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.update_reservation_group
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.update_reservation_group
+        ] = mock_rpc
+
+        request = {}
+        await client.update_reservation_group(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.update_reservation_group(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.UpdateReservationGroupRequest(),
+        {},
+    ],
+)
+async def test_update_reservation_group_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = ReservationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_reservation_group), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            reservation.ReservationGroup(
+                name="name_value",
+                parent_group="parent_group_value",
+            )
+        )
+        response = await client.update_reservation_group(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = reservation.UpdateReservationGroupRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, reservation.ReservationGroup)
+    assert response.name == "name_value"
+    assert response.parent_group == "parent_group_value"
+
+
+def test_update_reservation_group_field_headers():
+    client = ReservationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = reservation.UpdateReservationGroupRequest()
+
+    request.reservation_group.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_reservation_group), "__call__"
+    ) as call:
+        call.return_value = reservation.ReservationGroup()
+        client.update_reservation_group(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "reservation_group.name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_update_reservation_group_field_headers_async():
+    client = ReservationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = reservation.UpdateReservationGroupRequest()
+
+    request.reservation_group.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_reservation_group), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            reservation.ReservationGroup()
+        )
+        await client.update_reservation_group(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "reservation_group.name=name_value",
+    ) in kw["metadata"]
+
+
+def test_update_reservation_group_flattened():
+    client = ReservationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_reservation_group), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = reservation.ReservationGroup()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.update_reservation_group(
+            reservation_group=reservation.ReservationGroup(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].reservation_group
+        mock_val = reservation.ReservationGroup(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+def test_update_reservation_group_flattened_error():
+    client = ReservationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_reservation_group(
+            reservation.UpdateReservationGroupRequest(),
+            reservation_group=reservation.ReservationGroup(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_reservation_group_flattened_async():
+    client = ReservationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_reservation_group), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = reservation.ReservationGroup()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            reservation.ReservationGroup()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.update_reservation_group(
+            reservation_group=reservation.ReservationGroup(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].reservation_group
+        mock_val = reservation.ReservationGroup(name="name_value")
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_update_reservation_group_flattened_error_async():
+    client = ReservationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.update_reservation_group(
+            reservation.UpdateReservationGroupRequest(),
+            reservation_group=reservation.ReservationGroup(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
 
 
 def test_create_reservation_rest_use_cached_wrapped_rpc():
@@ -12668,21 +12874,22 @@ def test_create_reservation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_reservation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateReservation,
+        "_BaseCreateReservation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_reservation._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("reservation_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("reservationId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -12729,15 +12936,6 @@ def test_create_reservation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_reservation_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_reservation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("reservationId",)) & set(("parent",)))
 
 
 def test_create_reservation_rest_flattened():
@@ -12855,26 +13053,27 @@ def test_list_reservations_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_reservations._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListReservations,
+        "_BaseListReservations__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_reservations._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -12920,23 +13119,6 @@ def test_list_reservations_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_reservations_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_reservations._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_reservations_rest_flattened():
@@ -13051,6 +13233,9 @@ def test_list_reservations_rest_pager(transport: str = "rest"):
 
         pager = client.list_reservations(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reservation.Reservation) for i in results)
@@ -13111,19 +13296,19 @@ def test_get_reservation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_reservation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetReservation,
+        "_BaseGetReservation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_reservation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13169,15 +13354,6 @@ def test_get_reservation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_reservation_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_reservation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_reservation_rest_flattened():
@@ -13295,19 +13471,19 @@ def test_delete_reservation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_reservation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteReservation,
+        "_BaseDeleteReservation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_reservation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13350,15 +13526,6 @@ def test_delete_reservation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_reservation_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_reservation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_reservation_rest_flattened():
@@ -13578,19 +13745,19 @@ def test_failover_reservation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).failover_reservation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFailoverReservation,
+        "_BaseFailoverReservation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).failover_reservation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -13637,15 +13804,6 @@ def test_failover_reservation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_failover_reservation_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.failover_reservation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_create_capacity_commitment_rest_use_cached_wrapped_rpc():
@@ -13704,26 +13862,27 @@ def test_create_capacity_commitment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_capacity_commitment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCapacityCommitment,
+        "_BaseCreateCapacityCommitment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_capacity_commitment._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "capacity_commitment_id",
-            "enforce_single_admin_project_per_org",
+            "capacityCommitmentId",
+            "enforceSingleAdminProjectPerOrg",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -13770,23 +13929,6 @@ def test_create_capacity_commitment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_capacity_commitment_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_capacity_commitment._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "capacityCommitmentId",
-                "enforceSingleAdminProjectPerOrg",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_create_capacity_commitment_rest_flattened():
@@ -13905,26 +14047,27 @@ def test_list_capacity_commitments_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_capacity_commitments._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListCapacityCommitments,
+        "_BaseListCapacityCommitments__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_capacity_commitments._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -13970,23 +14113,6 @@ def test_list_capacity_commitments_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_capacity_commitments_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_capacity_commitments._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_capacity_commitments_rest_flattened():
@@ -14101,6 +14227,9 @@ def test_list_capacity_commitments_rest_pager(transport: str = "rest"):
 
         pager = client.list_capacity_commitments(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reservation.CapacityCommitment) for i in results)
@@ -14166,19 +14295,19 @@ def test_get_capacity_commitment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_capacity_commitment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCapacityCommitment,
+        "_BaseGetCapacityCommitment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_capacity_commitment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -14224,15 +14353,6 @@ def test_get_capacity_commitment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_capacity_commitment_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_capacity_commitment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_capacity_commitment_rest_flattened():
@@ -14351,21 +14471,22 @@ def test_delete_capacity_commitment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_capacity_commitment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCapacityCommitment,
+        "_BaseDeleteCapacityCommitment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_capacity_commitment._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("force",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -14408,15 +14529,6 @@ def test_delete_capacity_commitment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_capacity_commitment_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_capacity_commitment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("force",)) & set(("name",)))
 
 
 def test_delete_capacity_commitment_rest_flattened():
@@ -14638,19 +14750,19 @@ def test_split_capacity_commitment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).split_capacity_commitment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSplitCapacityCommitment,
+        "_BaseSplitCapacityCommitment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).split_capacity_commitment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -14697,15 +14809,6 @@ def test_split_capacity_commitment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_split_capacity_commitment_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.split_capacity_commitment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_split_capacity_commitment_rest_flattened():
@@ -14924,21 +15027,22 @@ def test_create_assignment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_assignment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateAssignment,
+        "_BaseCreateAssignment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_assignment._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("assignment_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("assignmentId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -14985,15 +15089,6 @@ def test_create_assignment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_assignment_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_assignment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("assignmentId",)) & set(("parent",)))
 
 
 def test_create_assignment_rest_flattened():
@@ -15111,26 +15206,27 @@ def test_list_assignments_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_assignments._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListAssignments,
+        "_BaseListAssignments__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_assignments._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15176,23 +15272,6 @@ def test_list_assignments_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_assignments_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_assignments._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_assignments_rest_flattened():
@@ -15311,6 +15390,9 @@ def test_list_assignments_rest_pager(transport: str = "rest"):
 
         pager = client.list_assignments(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reservation.Assignment) for i in results)
@@ -15373,19 +15455,19 @@ def test_delete_assignment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_assignment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteAssignment,
+        "_BaseDeleteAssignment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_assignment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15428,15 +15510,6 @@ def test_delete_assignment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_assignment_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_assignment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_assignment_rest_flattened():
@@ -15552,27 +15625,28 @@ def test_search_assignments_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_assignments._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSearchAssignments,
+        "_BaseSearchAssignments__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_assignments._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
             "query",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15618,24 +15692,6 @@ def test_search_assignments_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_search_assignments_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.search_assignments._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "query",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_search_assignments_rest_flattened():
@@ -15752,6 +15808,9 @@ def test_search_assignments_rest_pager(transport: str = "rest"):
 
         pager = client.search_assignments(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reservation.Assignment) for i in results)
@@ -15817,27 +15876,28 @@ def test_search_all_assignments_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_all_assignments._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSearchAllAssignments,
+        "_BaseSearchAllAssignments__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).search_all_assignments._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
             "query",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15883,24 +15943,6 @@ def test_search_all_assignments_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_search_all_assignments_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.search_all_assignments._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "query",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_search_all_assignments_rest_flattened():
@@ -16017,6 +16059,9 @@ def test_search_all_assignments_rest_pager(transport: str = "rest"):
 
         pager = client.search_all_assignments(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reservation.Assignment) for i in results)
@@ -16077,19 +16122,19 @@ def test_move_assignment_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move_assignment._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseMoveAssignment,
+        "_BaseMoveAssignment__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).move_assignment._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16136,15 +16181,6 @@ def test_move_assignment_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_move_assignment_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.move_assignment._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_move_assignment_rest_flattened():
@@ -16366,19 +16402,19 @@ def test_get_bi_reservation_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_bi_reservation._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBiReservation,
+        "_BaseGetBiReservation__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_bi_reservation._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16424,15 +16460,6 @@ def test_get_bi_reservation_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_bi_reservation_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_bi_reservation._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_bi_reservation_rest_flattened():
@@ -16649,21 +16676,22 @@ def test_get_iam_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_iam_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetIamPolicy,
+        "_BaseGetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_iam_policy._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("options",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -16707,15 +16735,6 @@ def test_get_iam_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_iam_policy_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_iam_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("options",)) & set(("resource",)))
 
 
 def test_get_iam_policy_rest_flattened():
@@ -16827,19 +16846,19 @@ def test_set_iam_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_iam_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSetIamPolicy,
+        "_BaseSetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).set_iam_policy._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -16884,23 +16903,6 @@ def test_set_iam_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_set_iam_policy_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.set_iam_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "resource",
-                "policy",
-            )
-        )
-    )
 
 
 def test_set_iam_policy_rest_flattened():
@@ -17017,20 +17019,20 @@ def test_test_iam_permissions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).test_iam_permissions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseTestIamPermissions,
+        "_BaseTestIamPermissions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["resource"] = "resource_value"
     jsonified_request["permissions"] = "permissions_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).test_iam_permissions._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "resource" in jsonified_request
@@ -17077,23 +17079,6 @@ def test_test_iam_permissions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_test_iam_permissions_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.test_iam_permissions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "resource",
-                "permissions",
-            )
-        )
-    )
 
 
 def test_create_reservation_group_rest_use_cached_wrapped_rpc():
@@ -17154,9 +17139,14 @@ def test_create_reservation_group_rest_required_fields(
     # verify fields with default values are dropped
     assert "reservationGroupId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_reservation_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateReservationGroup,
+        "_BaseCreateReservationGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -17168,12 +17158,8 @@ def test_create_reservation_group_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["reservationGroupId"] = "reservation_group_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_reservation_group._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("reservation_group_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("reservationGroupId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17228,24 +17214,6 @@ def test_create_reservation_group_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_reservation_group_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_reservation_group._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("reservationGroupId",))
-        & set(
-            (
-                "parent",
-                "reservationGroupId",
-                "reservationGroup",
-            )
-        )
-    )
 
 
 def test_get_reservation_group_rest_use_cached_wrapped_rpc():
@@ -17304,19 +17272,19 @@ def test_get_reservation_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_reservation_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetReservationGroup,
+        "_BaseGetReservationGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_reservation_group._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17362,15 +17330,6 @@ def test_get_reservation_group_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_reservation_group_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_reservation_group._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_reservation_group_rest_flattened():
@@ -17489,19 +17448,19 @@ def test_delete_reservation_group_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_reservation_group._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteReservationGroup,
+        "_BaseDeleteReservationGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_reservation_group._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17544,15 +17503,6 @@ def test_delete_reservation_group_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_reservation_group_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_reservation_group._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_reservation_group_rest_flattened():
@@ -17669,26 +17619,27 @@ def test_list_reservation_groups_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_reservation_groups._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListReservationGroups,
+        "_BaseListReservationGroups__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_reservation_groups._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17734,23 +17685,6 @@ def test_list_reservation_groups_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_reservation_groups_rest_unset_required_fields():
-    transport = transports.ReservationServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_reservation_groups._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_reservation_groups_rest_flattened():
@@ -17865,6 +17799,9 @@ def test_list_reservation_groups_rest_pager(transport: str = "rest"):
 
         pager = client.list_reservation_groups(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, reservation.ReservationGroup) for i in results)
@@ -17872,6 +17809,185 @@ def test_list_reservation_groups_rest_pager(transport: str = "rest"):
         pages = list(client.list_reservation_groups(request=sample_request).pages)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
+
+
+def test_update_reservation_group_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = ReservationServiceClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_reservation_group
+            in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[
+            client._transport.update_reservation_group
+        ] = mock_rpc
+
+        request = {}
+        client.update_reservation_group(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.update_reservation_group(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_update_reservation_group_rest_required_fields(
+    request_type=reservation.UpdateReservationGroupRequest,
+):
+    transport_class = transports.ReservationServiceRestTransport
+
+    request_init = {}
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseUpdateReservationGroup,
+        "_BaseUpdateReservationGroup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("updateMask",))
+
+    # verify required fields with non-default values are left alone
+
+    client = ReservationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = reservation.ReservationGroup()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "patch",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = reservation.ReservationGroup.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.update_reservation_group(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_update_reservation_group_rest_flattened():
+    client = ReservationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = reservation.ReservationGroup()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "reservation_group": {
+                "name": "projects/sample1/locations/sample2/reservationGroups/sample3"
+            }
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            reservation_group=reservation.ReservationGroup(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = reservation.ReservationGroup.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.update_reservation_group(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{reservation_group.name=projects/*/locations/*/reservationGroups/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_update_reservation_group_rest_flattened_error(transport: str = "rest"):
+    client = ReservationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_reservation_group(
+            reservation.UpdateReservationGroupRequest(),
+            reservation_group=reservation.ReservationGroup(name="name_value"),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
 
 
 def test_credentials_transport_error():
@@ -17999,7 +18115,6 @@ def test_create_reservation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcbr_reservation.CreateReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18022,7 +18137,6 @@ def test_list_reservations_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.ListReservationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18043,7 +18157,6 @@ def test_get_reservation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.GetReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18066,7 +18179,6 @@ def test_delete_reservation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.DeleteReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18089,7 +18201,6 @@ def test_update_reservation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcbr_reservation.UpdateReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18112,7 +18223,6 @@ def test_failover_reservation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.FailoverReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18135,7 +18245,6 @@ def test_create_capacity_commitment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.CreateCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -18158,7 +18267,6 @@ def test_list_capacity_commitments_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.ListCapacityCommitmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18181,7 +18289,6 @@ def test_get_capacity_commitment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.GetCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -18204,7 +18311,6 @@ def test_delete_capacity_commitment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.DeleteCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -18227,7 +18333,6 @@ def test_update_capacity_commitment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.UpdateCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -18250,7 +18355,6 @@ def test_split_capacity_commitment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.SplitCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -18273,7 +18377,6 @@ def test_merge_capacity_commitments_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.MergeCapacityCommitmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18296,7 +18399,6 @@ def test_create_assignment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.CreateAssignmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -18317,7 +18419,6 @@ def test_list_assignments_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.ListAssignmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18340,7 +18441,6 @@ def test_delete_assignment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.DeleteAssignmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -18363,7 +18463,6 @@ def test_search_assignments_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.SearchAssignmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18386,7 +18485,6 @@ def test_search_all_assignments_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.SearchAllAssignmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18407,7 +18505,6 @@ def test_move_assignment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.MoveAssignmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -18430,7 +18527,6 @@ def test_update_assignment_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.UpdateAssignmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -18453,7 +18549,6 @@ def test_get_bi_reservation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.GetBiReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18476,7 +18571,6 @@ def test_update_bi_reservation_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.UpdateBiReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18497,7 +18591,6 @@ def test_get_iam_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -18518,7 +18611,6 @@ def test_set_iam_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -18541,7 +18633,6 @@ def test_test_iam_permissions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18564,7 +18655,6 @@ def test_create_reservation_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.CreateReservationGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -18587,7 +18677,6 @@ def test_get_reservation_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.GetReservationGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -18610,7 +18699,6 @@ def test_delete_reservation_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.DeleteReservationGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -18633,7 +18721,28 @@ def test_list_reservation_groups_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.ListReservationGroupsRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_reservation_group_empty_call_grpc():
+    client = ReservationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_reservation_group), "__call__"
+    ) as call:
+        call.return_value = reservation.ReservationGroup()
+        client.update_reservation_group(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = reservation.UpdateReservationGroupRequest()
         assert args[0] == request_msg
 
 
@@ -18679,6 +18788,7 @@ async def test_create_reservation_empty_call_grpc_asyncio():
                 max_slots=986,
                 scaling_mode=gcbr_reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
                 reservation_group="reservation_group_value",
+                reservation_group_path=["reservation_group_path_value"],
             )
         )
         await client.create_reservation(request=None)
@@ -18687,7 +18797,6 @@ async def test_create_reservation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcbr_reservation.CreateReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18716,7 +18825,6 @@ async def test_list_reservations_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.ListReservationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18746,6 +18854,7 @@ async def test_get_reservation_empty_call_grpc_asyncio():
                 max_slots=986,
                 scaling_mode=reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
                 reservation_group="reservation_group_value",
+                reservation_group_path=["reservation_group_path_value"],
             )
         )
         await client.get_reservation(request=None)
@@ -18754,7 +18863,6 @@ async def test_get_reservation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.GetReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18779,7 +18887,6 @@ async def test_delete_reservation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.DeleteReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18811,6 +18918,7 @@ async def test_update_reservation_empty_call_grpc_asyncio():
                 max_slots=986,
                 scaling_mode=gcbr_reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
                 reservation_group="reservation_group_value",
+                reservation_group_path=["reservation_group_path_value"],
             )
         )
         await client.update_reservation(request=None)
@@ -18819,7 +18927,6 @@ async def test_update_reservation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcbr_reservation.UpdateReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18851,6 +18958,7 @@ async def test_failover_reservation_empty_call_grpc_asyncio():
                 max_slots=986,
                 scaling_mode=reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
                 reservation_group="reservation_group_value",
+                reservation_group_path=["reservation_group_path_value"],
             )
         )
         await client.failover_reservation(request=None)
@@ -18859,7 +18967,6 @@ async def test_failover_reservation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.FailoverReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -18895,7 +19002,6 @@ async def test_create_capacity_commitment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.CreateCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -18924,7 +19030,6 @@ async def test_list_capacity_commitments_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.ListCapacityCommitmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -18960,7 +19065,6 @@ async def test_get_capacity_commitment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.GetCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -18985,7 +19089,6 @@ async def test_delete_capacity_commitment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.DeleteCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -19021,7 +19124,6 @@ async def test_update_capacity_commitment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.UpdateCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -19048,7 +19150,6 @@ async def test_split_capacity_commitment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.SplitCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -19084,7 +19185,6 @@ async def test_merge_capacity_commitments_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.MergeCapacityCommitmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19110,6 +19210,7 @@ async def test_create_assignment_empty_call_grpc_asyncio():
                 state=reservation.Assignment.State.PENDING,
                 enable_gemini_in_bigquery=True,
                 principal="principal_value",
+                precedence=1038,
             )
         )
         await client.create_assignment(request=None)
@@ -19118,7 +19219,6 @@ async def test_create_assignment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.CreateAssignmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -19145,7 +19245,6 @@ async def test_list_assignments_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.ListAssignmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19170,7 +19269,6 @@ async def test_delete_assignment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.DeleteAssignmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -19199,7 +19297,6 @@ async def test_search_assignments_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.SearchAssignmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19228,7 +19325,6 @@ async def test_search_all_assignments_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.SearchAllAssignmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19252,6 +19348,7 @@ async def test_move_assignment_empty_call_grpc_asyncio():
                 state=reservation.Assignment.State.PENDING,
                 enable_gemini_in_bigquery=True,
                 principal="principal_value",
+                precedence=1038,
             )
         )
         await client.move_assignment(request=None)
@@ -19260,7 +19357,6 @@ async def test_move_assignment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.MoveAssignmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -19286,6 +19382,7 @@ async def test_update_assignment_empty_call_grpc_asyncio():
                 state=reservation.Assignment.State.PENDING,
                 enable_gemini_in_bigquery=True,
                 principal="principal_value",
+                precedence=1038,
             )
         )
         await client.update_assignment(request=None)
@@ -19294,7 +19391,6 @@ async def test_update_assignment_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.UpdateAssignmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -19324,7 +19420,6 @@ async def test_get_bi_reservation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.GetBiReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -19354,7 +19449,6 @@ async def test_update_bi_reservation_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.UpdateBiReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -19382,7 +19476,6 @@ async def test_get_iam_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -19410,7 +19503,6 @@ async def test_set_iam_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -19439,7 +19531,6 @@ async def test_test_iam_permissions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -19460,6 +19551,7 @@ async def test_create_reservation_group_empty_call_grpc_asyncio():
         call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
             reservation.ReservationGroup(
                 name="name_value",
+                parent_group="parent_group_value",
             )
         )
         await client.create_reservation_group(request=None)
@@ -19468,7 +19560,6 @@ async def test_create_reservation_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.CreateReservationGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -19489,6 +19580,7 @@ async def test_get_reservation_group_empty_call_grpc_asyncio():
         call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
             reservation.ReservationGroup(
                 name="name_value",
+                parent_group="parent_group_value",
             )
         )
         await client.get_reservation_group(request=None)
@@ -19497,7 +19589,6 @@ async def test_get_reservation_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.GetReservationGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -19522,7 +19613,6 @@ async def test_delete_reservation_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.DeleteReservationGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -19551,7 +19641,35 @@ async def test_list_reservation_groups_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.ListReservationGroupsRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_update_reservation_group_empty_call_grpc_asyncio():
+    client = ReservationServiceAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_reservation_group), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            reservation.ReservationGroup(
+                name="name_value",
+                parent_group="parent_group_value",
+            )
+        )
+        await client.update_reservation_group(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = reservation.UpdateReservationGroupRequest()
         assert args[0] == request_msg
 
 
@@ -19635,6 +19753,10 @@ def test_create_reservation_rest_call_success(request_type):
             "soft_failover_start_time": {},
         },
         "scheduling_policy": {"concurrency": 1195, "max_slots": 986},
+        "reservation_group_path": [
+            "reservation_group_path_value1",
+            "reservation_group_path_value2",
+        ],
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -19721,6 +19843,7 @@ def test_create_reservation_rest_call_success(request_type):
             max_slots=986,
             scaling_mode=gcbr_reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
             reservation_group="reservation_group_value",
+            reservation_group_path=["reservation_group_path_value"],
         )
 
         # Wrap the value into a proper Response obj
@@ -19751,6 +19874,7 @@ def test_create_reservation_rest_call_success(request_type):
         response.scaling_mode == gcbr_reservation.Reservation.ScalingMode.AUTOSCALE_ONLY
     )
     assert response.reservation_group == "reservation_group_value"
+    assert response.reservation_group_path == ["reservation_group_path_value"]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -20014,6 +20138,7 @@ def test_get_reservation_rest_call_success(request_type):
             max_slots=986,
             scaling_mode=reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
             reservation_group="reservation_group_value",
+            reservation_group_path=["reservation_group_path_value"],
         )
 
         # Wrap the value into a proper Response obj
@@ -20042,6 +20167,7 @@ def test_get_reservation_rest_call_success(request_type):
     assert response.max_slots == 986
     assert response.scaling_mode == reservation.Reservation.ScalingMode.AUTOSCALE_ONLY
     assert response.reservation_group == "reservation_group_value"
+    assert response.reservation_group_path == ["reservation_group_path_value"]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -20300,6 +20426,10 @@ def test_update_reservation_rest_call_success(request_type):
             "soft_failover_start_time": {},
         },
         "scheduling_policy": {"concurrency": 1195, "max_slots": 986},
+        "reservation_group_path": [
+            "reservation_group_path_value1",
+            "reservation_group_path_value2",
+        ],
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -20386,6 +20516,7 @@ def test_update_reservation_rest_call_success(request_type):
             max_slots=986,
             scaling_mode=gcbr_reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
             reservation_group="reservation_group_value",
+            reservation_group_path=["reservation_group_path_value"],
         )
 
         # Wrap the value into a proper Response obj
@@ -20416,6 +20547,7 @@ def test_update_reservation_rest_call_success(request_type):
         response.scaling_mode == gcbr_reservation.Reservation.ScalingMode.AUTOSCALE_ONLY
     )
     assert response.reservation_group == "reservation_group_value"
+    assert response.reservation_group_path == ["reservation_group_path_value"]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -20543,6 +20675,7 @@ def test_failover_reservation_rest_call_success(request_type):
             max_slots=986,
             scaling_mode=reservation.Reservation.ScalingMode.AUTOSCALE_ONLY,
             reservation_group="reservation_group_value",
+            reservation_group_path=["reservation_group_path_value"],
         )
 
         # Wrap the value into a proper Response obj
@@ -20571,6 +20704,7 @@ def test_failover_reservation_rest_call_success(request_type):
     assert response.max_slots == 986
     assert response.scaling_mode == reservation.Reservation.ScalingMode.AUTOSCALE_ONLY
     assert response.reservation_group == "reservation_group_value"
+    assert response.reservation_group_path == ["reservation_group_path_value"]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -21866,6 +22000,13 @@ def test_create_assignment_rest_call_success(request_type):
         "enable_gemini_in_bigquery": True,
         "scheduling_policy": {"concurrency": 1195, "max_slots": 986},
         "principal": "principal_value",
+        "precedence": 1038,
+        "condition": {
+            "expression": "expression_value",
+            "title": "title_value",
+            "description": "description_value",
+            "location": "location_value",
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -21946,6 +22087,7 @@ def test_create_assignment_rest_call_success(request_type):
             state=reservation.Assignment.State.PENDING,
             enable_gemini_in_bigquery=True,
             principal="principal_value",
+            precedence=1038,
         )
 
         # Wrap the value into a proper Response obj
@@ -21968,6 +22110,7 @@ def test_create_assignment_rest_call_success(request_type):
     assert response.state == reservation.Assignment.State.PENDING
     assert response.enable_gemini_in_bigquery is True
     assert response.principal == "principal_value"
+    assert response.precedence == 1038
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -22613,6 +22756,7 @@ def test_move_assignment_rest_call_success(request_type):
             state=reservation.Assignment.State.PENDING,
             enable_gemini_in_bigquery=True,
             principal="principal_value",
+            precedence=1038,
         )
 
         # Wrap the value into a proper Response obj
@@ -22635,6 +22779,7 @@ def test_move_assignment_rest_call_success(request_type):
     assert response.state == reservation.Assignment.State.PENDING
     assert response.enable_gemini_in_bigquery is True
     assert response.principal == "principal_value"
+    assert response.precedence == 1038
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -22758,6 +22903,13 @@ def test_update_assignment_rest_call_success(request_type):
         "enable_gemini_in_bigquery": True,
         "scheduling_policy": {"concurrency": 1195, "max_slots": 986},
         "principal": "principal_value",
+        "precedence": 1038,
+        "condition": {
+            "expression": "expression_value",
+            "title": "title_value",
+            "description": "description_value",
+            "location": "location_value",
+        },
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -22838,6 +22990,7 @@ def test_update_assignment_rest_call_success(request_type):
             state=reservation.Assignment.State.PENDING,
             enable_gemini_in_bigquery=True,
             principal="principal_value",
+            precedence=1038,
         )
 
         # Wrap the value into a proper Response obj
@@ -22860,6 +23013,7 @@ def test_update_assignment_rest_call_success(request_type):
     assert response.state == reservation.Assignment.State.PENDING
     assert response.enable_gemini_in_bigquery is True
     assert response.principal == "principal_value"
+    assert response.precedence == 1038
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -23715,7 +23869,12 @@ def test_create_reservation_group_rest_call_success(request_type):
 
     # send a request that will satisfy transcoding
     request_init = {"parent": "projects/sample1/locations/sample2"}
-    request_init["reservation_group"] = {"name": "name_value"}
+    request_init["reservation_group"] = {
+        "name": "name_value",
+        "parent_group": "parent_group_value",
+        "creation_time": {"seconds": 751, "nanos": 543},
+        "update_time": {},
+    }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
     # See https://github.com/googleapis/gapic-generator-python/issues/1748
@@ -23792,6 +23951,7 @@ def test_create_reservation_group_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = reservation.ReservationGroup(
             name="name_value",
+            parent_group="parent_group_value",
         )
 
         # Wrap the value into a proper Response obj
@@ -23809,6 +23969,7 @@ def test_create_reservation_group_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, reservation.ReservationGroup)
     assert response.name == "name_value"
+    assert response.parent_group == "parent_group_value"
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -23930,6 +24091,7 @@ def test_get_reservation_group_rest_call_success(request_type):
         # Designate an appropriate value for the returned response.
         return_value = reservation.ReservationGroup(
             name="name_value",
+            parent_group="parent_group_value",
         )
 
         # Wrap the value into a proper Response obj
@@ -23947,6 +24109,7 @@ def test_get_reservation_group_rest_call_success(request_type):
     # Establish that the response is the type that we expect.
     assert isinstance(response, reservation.ReservationGroup)
     assert response.name == "name_value"
+    assert response.parent_group == "parent_group_value"
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -24266,6 +24429,225 @@ def test_list_reservation_groups_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_update_reservation_group_rest_bad_request(
+    request_type=reservation.UpdateReservationGroupRequest,
+):
+    client = ReservationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "reservation_group": {
+            "name": "projects/sample1/locations/sample2/reservationGroups/sample3"
+        }
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.update_reservation_group(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        reservation.UpdateReservationGroupRequest,
+        dict,
+    ],
+)
+def test_update_reservation_group_rest_call_success(request_type):
+    client = ReservationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "reservation_group": {
+            "name": "projects/sample1/locations/sample2/reservationGroups/sample3"
+        }
+    }
+    request_init["reservation_group"] = {
+        "name": "projects/sample1/locations/sample2/reservationGroups/sample3",
+        "parent_group": "parent_group_value",
+        "creation_time": {"seconds": 751, "nanos": 543},
+        "update_time": {},
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = reservation.UpdateReservationGroupRequest.meta.fields[
+        "reservation_group"
+    ]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["reservation_group"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["reservation_group"][field])):
+                    del request_init["reservation_group"][field][i][subfield]
+            else:
+                del request_init["reservation_group"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = reservation.ReservationGroup(
+            name="name_value",
+            parent_group="parent_group_value",
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = reservation.ReservationGroup.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.update_reservation_group(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, reservation.ReservationGroup)
+    assert response.name == "name_value"
+    assert response.parent_group == "parent_group_value"
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_update_reservation_group_rest_interceptors(null_interceptor):
+    transport = transports.ReservationServiceRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.ReservationServiceRestInterceptor(),
+    )
+    client = ReservationServiceClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.ReservationServiceRestInterceptor,
+            "post_update_reservation_group",
+        ) as post,
+        mock.patch.object(
+            transports.ReservationServiceRestInterceptor,
+            "post_update_reservation_group_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.ReservationServiceRestInterceptor, "pre_update_reservation_group"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = reservation.UpdateReservationGroupRequest.pb(
+            reservation.UpdateReservationGroupRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = reservation.ReservationGroup.to_json(
+            reservation.ReservationGroup()
+        )
+        req.return_value.content = return_value
+
+        request = reservation.UpdateReservationGroupRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = reservation.ReservationGroup()
+        post_with_metadata.return_value = reservation.ReservationGroup(), metadata
+
+        client.update_reservation_group(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_initialize_client_w_rest():
     client = ReservationServiceClient(
         credentials=ga_credentials.AnonymousCredentials(), transport="rest"
@@ -24291,7 +24673,6 @@ def test_create_reservation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcbr_reservation.CreateReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -24313,7 +24694,6 @@ def test_list_reservations_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.ListReservationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24333,7 +24713,6 @@ def test_get_reservation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.GetReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -24355,7 +24734,6 @@ def test_delete_reservation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.DeleteReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -24377,7 +24755,6 @@ def test_update_reservation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcbr_reservation.UpdateReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -24399,7 +24776,6 @@ def test_failover_reservation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.FailoverReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -24421,7 +24797,6 @@ def test_create_capacity_commitment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.CreateCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -24443,7 +24818,6 @@ def test_list_capacity_commitments_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.ListCapacityCommitmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24465,7 +24839,6 @@ def test_get_capacity_commitment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.GetCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -24487,7 +24860,6 @@ def test_delete_capacity_commitment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.DeleteCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -24509,7 +24881,6 @@ def test_update_capacity_commitment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.UpdateCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -24531,7 +24902,6 @@ def test_split_capacity_commitment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.SplitCapacityCommitmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -24553,7 +24923,6 @@ def test_merge_capacity_commitments_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.MergeCapacityCommitmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24575,7 +24944,6 @@ def test_create_assignment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.CreateAssignmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -24595,7 +24963,6 @@ def test_list_assignments_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.ListAssignmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24617,7 +24984,6 @@ def test_delete_assignment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.DeleteAssignmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -24639,7 +25005,6 @@ def test_search_assignments_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.SearchAssignmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24661,7 +25026,6 @@ def test_search_all_assignments_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.SearchAllAssignmentsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24681,7 +25045,6 @@ def test_move_assignment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.MoveAssignmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -24703,7 +25066,6 @@ def test_update_assignment_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.UpdateAssignmentRequest()
-
         assert args[0] == request_msg
 
 
@@ -24725,7 +25087,6 @@ def test_get_bi_reservation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.GetBiReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -24747,7 +25108,6 @@ def test_update_bi_reservation_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.UpdateBiReservationRequest()
-
         assert args[0] == request_msg
 
 
@@ -24767,7 +25127,6 @@ def test_get_iam_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -24787,7 +25146,6 @@ def test_set_iam_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -24809,7 +25167,6 @@ def test_test_iam_permissions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24831,7 +25188,6 @@ def test_create_reservation_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.CreateReservationGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -24853,7 +25209,6 @@ def test_get_reservation_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.GetReservationGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -24875,7 +25230,6 @@ def test_delete_reservation_group_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.DeleteReservationGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -24897,7 +25251,27 @@ def test_list_reservation_groups_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = reservation.ListReservationGroupsRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_reservation_group_empty_call_rest():
+    client = ReservationServiceClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_reservation_group), "__call__"
+    ) as call:
+        client.update_reservation_group(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = reservation.UpdateReservationGroupRequest()
         assert args[0] == request_msg
 
 
@@ -24963,6 +25337,7 @@ def test_reservation_service_base_transport():
         "get_reservation_group",
         "delete_reservation_group",
         "list_reservation_groups",
+        "update_reservation_group",
     )
     for method in methods:
         with pytest.raises(NotImplementedError):
@@ -25328,6 +25703,9 @@ def test_reservation_service_client_transport_session_collision(transport_name):
     assert session1 != session2
     session1 = client1.transport.list_reservation_groups._session
     session2 = client2.transport.list_reservation_groups._session
+    assert session1 != session2
+    session1 = client1.transport.update_reservation_group._session
+    session2 = client2.transport.update_reservation_group._session
     assert session1 != session2
 
 

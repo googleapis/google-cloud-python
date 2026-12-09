@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -73,6 +74,7 @@ from google.cloud.network_services_v1.services.network_services import (
     transports,
 )
 from google.cloud.network_services_v1.types import (
+    agent_gateway,
     common,
     endpoint_policy,
     extensibility,
@@ -86,6 +88,7 @@ from google.cloud.network_services_v1.types import (
     tcp_route,
     tls_route,
 )
+from google.cloud.network_services_v1.types import agent_gateway as gcn_agent_gateway
 from google.cloud.network_services_v1.types import (
     endpoint_policy as gcn_endpoint_policy,
 )
@@ -108,6 +111,18 @@ CRED_INFO_JSON = {
     "principal": "service-account@example.com",
 }
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
+
+
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
 
 
 async def mock_async_gen(data, chunk_size=1):
@@ -150,208 +165,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert NetworkServicesClient._get_default_mtls_endpoint(None) is None
-    assert (
-        NetworkServicesClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        NetworkServicesClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        NetworkServicesClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        NetworkServicesClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        NetworkServicesClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    )
-    assert (
-        NetworkServicesClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert NetworkServicesClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert NetworkServicesClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert NetworkServicesClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                NetworkServicesClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert NetworkServicesClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert NetworkServicesClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert NetworkServicesClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert NetworkServicesClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            NetworkServicesClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert NetworkServicesClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert NetworkServicesClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert NetworkServicesClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert NetworkServicesClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert NetworkServicesClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert NetworkServicesClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert NetworkServicesClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert NetworkServicesClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert NetworkServicesClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert NetworkServicesClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                NetworkServicesClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert NetworkServicesClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert NetworkServicesClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -385,97 +211,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    NetworkServicesClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(NetworkServicesClient),
-)
-@mock.patch.object(
-    NetworkServicesAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(NetworkServicesAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = NetworkServicesClient._DEFAULT_UNIVERSE
-    default_endpoint = NetworkServicesClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = NetworkServicesClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        NetworkServicesClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        NetworkServicesClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == NetworkServicesClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        NetworkServicesClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        NetworkServicesClient._get_api_endpoint(None, None, default_universe, "always")
-        == NetworkServicesClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        NetworkServicesClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == NetworkServicesClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        NetworkServicesClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        NetworkServicesClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        NetworkServicesClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        NetworkServicesClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        NetworkServicesClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        NetworkServicesClient._get_universe_domain(None, None)
-        == NetworkServicesClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        NetworkServicesClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -1003,11 +738,19 @@ def test_network_services_client_get_mtls_endpoint_and_cert_source(client_class)
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1050,11 +793,19 @@ def test_network_services_client_get_mtls_endpoint_and_cert_source(client_class)
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1377,8 +1128,8 @@ def test_network_services_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        endpoint_policy.ListEndpointPoliciesRequest,
-        dict,
+        endpoint_policy.ListEndpointPoliciesRequest(),
+        {},
     ],
 )
 def test_list_endpoint_policies(request_type, transport: str = "grpc"):
@@ -1389,7 +1140,7 @@ def test_list_endpoint_policies(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1440,10 +1191,11 @@ def test_list_endpoint_policies_non_empty_request_with_auto_populated_field():
         client.list_endpoint_policies(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == endpoint_policy.ListEndpointPoliciesRequest(
+        request_msg = endpoint_policy.ListEndpointPoliciesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_endpoint_policies_use_cached_wrapped_rpc():
@@ -1529,9 +1281,15 @@ async def test_list_endpoint_policies_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        endpoint_policy.ListEndpointPoliciesRequest(),
+        {},
+    ],
+)
 async def test_list_endpoint_policies_async(
-    transport: str = "grpc_asyncio",
-    request_type=endpoint_policy.ListEndpointPoliciesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -1540,7 +1298,7 @@ async def test_list_endpoint_policies_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1565,11 +1323,6 @@ async def test_list_endpoint_policies_async(
     assert isinstance(response, pagers.ListEndpointPoliciesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_endpoint_policies_async_from_dict():
-    await test_list_endpoint_policies_async(request_type=dict)
 
 
 def test_list_endpoint_policies_field_headers():
@@ -1774,6 +1527,9 @@ def test_list_endpoint_policies_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, endpoint_policy.EndpointPolicy) for i in results)
@@ -1866,6 +1622,8 @@ async def test_list_endpoint_policies_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1924,8 +1682,8 @@ async def test_list_endpoint_policies_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        endpoint_policy.GetEndpointPolicyRequest,
-        dict,
+        endpoint_policy.GetEndpointPolicyRequest(),
+        {},
     ],
 )
 def test_get_endpoint_policy(request_type, transport: str = "grpc"):
@@ -1936,7 +1694,7 @@ def test_get_endpoint_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1997,9 +1755,10 @@ def test_get_endpoint_policy_non_empty_request_with_auto_populated_field():
         client.get_endpoint_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == endpoint_policy.GetEndpointPolicyRequest(
+        request_msg = endpoint_policy.GetEndpointPolicyRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_endpoint_policy_use_cached_wrapped_rpc():
@@ -2084,10 +1843,14 @@ async def test_get_endpoint_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_endpoint_policy_async(
-    transport: str = "grpc_asyncio",
-    request_type=endpoint_policy.GetEndpointPolicyRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        endpoint_policy.GetEndpointPolicyRequest(),
+        {},
+    ],
+)
+async def test_get_endpoint_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2095,7 +1858,7 @@ async def test_get_endpoint_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2131,11 +1894,6 @@ async def test_get_endpoint_policy_async(
     assert response.description == "description_value"
     assert response.server_tls_policy == "server_tls_policy_value"
     assert response.client_tls_policy == "client_tls_policy_value"
-
-
-@pytest.mark.asyncio
-async def test_get_endpoint_policy_async_from_dict():
-    await test_get_endpoint_policy_async(request_type=dict)
 
 
 def test_get_endpoint_policy_field_headers():
@@ -2292,8 +2050,8 @@ async def test_get_endpoint_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_endpoint_policy.CreateEndpointPolicyRequest,
-        dict,
+        gcn_endpoint_policy.CreateEndpointPolicyRequest(),
+        {},
     ],
 )
 def test_create_endpoint_policy(request_type, transport: str = "grpc"):
@@ -2304,7 +2062,7 @@ def test_create_endpoint_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2350,10 +2108,11 @@ def test_create_endpoint_policy_non_empty_request_with_auto_populated_field():
         client.create_endpoint_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_endpoint_policy.CreateEndpointPolicyRequest(
+        request_msg = gcn_endpoint_policy.CreateEndpointPolicyRequest(
             parent="parent_value",
             endpoint_policy_id="endpoint_policy_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_endpoint_policy_use_cached_wrapped_rpc():
@@ -2449,9 +2208,15 @@ async def test_create_endpoint_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_endpoint_policy.CreateEndpointPolicyRequest(),
+        {},
+    ],
+)
 async def test_create_endpoint_policy_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_endpoint_policy.CreateEndpointPolicyRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2460,7 +2225,7 @@ async def test_create_endpoint_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2480,11 +2245,6 @@ async def test_create_endpoint_policy_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_endpoint_policy_async_from_dict():
-    await test_create_endpoint_policy_async(request_type=dict)
 
 
 def test_create_endpoint_policy_field_headers():
@@ -2661,8 +2421,8 @@ async def test_create_endpoint_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_endpoint_policy.UpdateEndpointPolicyRequest,
-        dict,
+        gcn_endpoint_policy.UpdateEndpointPolicyRequest(),
+        {},
     ],
 )
 def test_update_endpoint_policy(request_type, transport: str = "grpc"):
@@ -2673,7 +2433,7 @@ def test_update_endpoint_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2716,7 +2476,8 @@ def test_update_endpoint_policy_non_empty_request_with_auto_populated_field():
         client.update_endpoint_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_endpoint_policy.UpdateEndpointPolicyRequest()
+        request_msg = gcn_endpoint_policy.UpdateEndpointPolicyRequest()
+        assert args[0] == request_msg
 
 
 def test_update_endpoint_policy_use_cached_wrapped_rpc():
@@ -2812,9 +2573,15 @@ async def test_update_endpoint_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_endpoint_policy.UpdateEndpointPolicyRequest(),
+        {},
+    ],
+)
 async def test_update_endpoint_policy_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_endpoint_policy.UpdateEndpointPolicyRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2823,7 +2590,7 @@ async def test_update_endpoint_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2843,11 +2610,6 @@ async def test_update_endpoint_policy_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_endpoint_policy_async_from_dict():
-    await test_update_endpoint_policy_async(request_type=dict)
 
 
 def test_update_endpoint_policy_field_headers():
@@ -3014,8 +2776,8 @@ async def test_update_endpoint_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        endpoint_policy.DeleteEndpointPolicyRequest,
-        dict,
+        endpoint_policy.DeleteEndpointPolicyRequest(),
+        {},
     ],
 )
 def test_delete_endpoint_policy(request_type, transport: str = "grpc"):
@@ -3026,7 +2788,7 @@ def test_delete_endpoint_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3071,9 +2833,10 @@ def test_delete_endpoint_policy_non_empty_request_with_auto_populated_field():
         client.delete_endpoint_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == endpoint_policy.DeleteEndpointPolicyRequest(
+        request_msg = endpoint_policy.DeleteEndpointPolicyRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_endpoint_policy_use_cached_wrapped_rpc():
@@ -3169,9 +2932,15 @@ async def test_delete_endpoint_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        endpoint_policy.DeleteEndpointPolicyRequest(),
+        {},
+    ],
+)
 async def test_delete_endpoint_policy_async(
-    transport: str = "grpc_asyncio",
-    request_type=endpoint_policy.DeleteEndpointPolicyRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3180,7 +2949,7 @@ async def test_delete_endpoint_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3200,11 +2969,6 @@ async def test_delete_endpoint_policy_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_endpoint_policy_async_from_dict():
-    await test_delete_endpoint_policy_async(request_type=dict)
 
 
 def test_delete_endpoint_policy_field_headers():
@@ -3361,8 +3125,8 @@ async def test_delete_endpoint_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        extensibility.ListWasmPluginVersionsRequest,
-        dict,
+        extensibility.ListWasmPluginVersionsRequest(),
+        {},
     ],
 )
 def test_list_wasm_plugin_versions(request_type, transport: str = "grpc"):
@@ -3373,7 +3137,7 @@ def test_list_wasm_plugin_versions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3424,10 +3188,11 @@ def test_list_wasm_plugin_versions_non_empty_request_with_auto_populated_field()
         client.list_wasm_plugin_versions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == extensibility.ListWasmPluginVersionsRequest(
+        request_msg = extensibility.ListWasmPluginVersionsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_wasm_plugin_versions_use_cached_wrapped_rpc():
@@ -3513,9 +3278,15 @@ async def test_list_wasm_plugin_versions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        extensibility.ListWasmPluginVersionsRequest(),
+        {},
+    ],
+)
 async def test_list_wasm_plugin_versions_async(
-    transport: str = "grpc_asyncio",
-    request_type=extensibility.ListWasmPluginVersionsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3524,7 +3295,7 @@ async def test_list_wasm_plugin_versions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3549,11 +3320,6 @@ async def test_list_wasm_plugin_versions_async(
     assert isinstance(response, pagers.ListWasmPluginVersionsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_wasm_plugin_versions_async_from_dict():
-    await test_list_wasm_plugin_versions_async(request_type=dict)
 
 
 def test_list_wasm_plugin_versions_field_headers():
@@ -3760,6 +3526,9 @@ def test_list_wasm_plugin_versions_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, extensibility.WasmPluginVersion) for i in results)
@@ -3852,6 +3621,8 @@ async def test_list_wasm_plugin_versions_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3910,8 +3681,8 @@ async def test_list_wasm_plugin_versions_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        extensibility.GetWasmPluginVersionRequest,
-        dict,
+        extensibility.GetWasmPluginVersionRequest(),
+        {},
     ],
 )
 def test_get_wasm_plugin_version(request_type, transport: str = "grpc"):
@@ -3922,7 +3693,7 @@ def test_get_wasm_plugin_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3979,9 +3750,10 @@ def test_get_wasm_plugin_version_non_empty_request_with_auto_populated_field():
         client.get_wasm_plugin_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == extensibility.GetWasmPluginVersionRequest(
+        request_msg = extensibility.GetWasmPluginVersionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_wasm_plugin_version_use_cached_wrapped_rpc():
@@ -4067,9 +3839,15 @@ async def test_get_wasm_plugin_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        extensibility.GetWasmPluginVersionRequest(),
+        {},
+    ],
+)
 async def test_get_wasm_plugin_version_async(
-    transport: str = "grpc_asyncio",
-    request_type=extensibility.GetWasmPluginVersionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4078,7 +3856,7 @@ async def test_get_wasm_plugin_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4109,11 +3887,6 @@ async def test_get_wasm_plugin_version_async(
     assert response.image_uri == "image_uri_value"
     assert response.image_digest == "image_digest_value"
     assert response.plugin_config_digest == "plugin_config_digest_value"
-
-
-@pytest.mark.asyncio
-async def test_get_wasm_plugin_version_async_from_dict():
-    await test_get_wasm_plugin_version_async(request_type=dict)
 
 
 def test_get_wasm_plugin_version_field_headers():
@@ -4270,8 +4043,8 @@ async def test_get_wasm_plugin_version_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        extensibility.CreateWasmPluginVersionRequest,
-        dict,
+        extensibility.CreateWasmPluginVersionRequest(),
+        {},
     ],
 )
 def test_create_wasm_plugin_version(request_type, transport: str = "grpc"):
@@ -4282,7 +4055,7 @@ def test_create_wasm_plugin_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4328,10 +4101,11 @@ def test_create_wasm_plugin_version_non_empty_request_with_auto_populated_field(
         client.create_wasm_plugin_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == extensibility.CreateWasmPluginVersionRequest(
+        request_msg = extensibility.CreateWasmPluginVersionRequest(
             parent="parent_value",
             wasm_plugin_version_id="wasm_plugin_version_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_wasm_plugin_version_use_cached_wrapped_rpc():
@@ -4427,9 +4201,15 @@ async def test_create_wasm_plugin_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        extensibility.CreateWasmPluginVersionRequest(),
+        {},
+    ],
+)
 async def test_create_wasm_plugin_version_async(
-    transport: str = "grpc_asyncio",
-    request_type=extensibility.CreateWasmPluginVersionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4438,7 +4218,7 @@ async def test_create_wasm_plugin_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4458,11 +4238,6 @@ async def test_create_wasm_plugin_version_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_wasm_plugin_version_async_from_dict():
-    await test_create_wasm_plugin_version_async(request_type=dict)
 
 
 def test_create_wasm_plugin_version_field_headers():
@@ -4651,8 +4426,8 @@ async def test_create_wasm_plugin_version_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        extensibility.DeleteWasmPluginVersionRequest,
-        dict,
+        extensibility.DeleteWasmPluginVersionRequest(),
+        {},
     ],
 )
 def test_delete_wasm_plugin_version(request_type, transport: str = "grpc"):
@@ -4663,7 +4438,7 @@ def test_delete_wasm_plugin_version(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4708,9 +4483,10 @@ def test_delete_wasm_plugin_version_non_empty_request_with_auto_populated_field(
         client.delete_wasm_plugin_version(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == extensibility.DeleteWasmPluginVersionRequest(
+        request_msg = extensibility.DeleteWasmPluginVersionRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_wasm_plugin_version_use_cached_wrapped_rpc():
@@ -4806,9 +4582,15 @@ async def test_delete_wasm_plugin_version_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        extensibility.DeleteWasmPluginVersionRequest(),
+        {},
+    ],
+)
 async def test_delete_wasm_plugin_version_async(
-    transport: str = "grpc_asyncio",
-    request_type=extensibility.DeleteWasmPluginVersionRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4817,7 +4599,7 @@ async def test_delete_wasm_plugin_version_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4837,11 +4619,6 @@ async def test_delete_wasm_plugin_version_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_wasm_plugin_version_async_from_dict():
-    await test_delete_wasm_plugin_version_async(request_type=dict)
 
 
 def test_delete_wasm_plugin_version_field_headers():
@@ -4998,8 +4775,8 @@ async def test_delete_wasm_plugin_version_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        extensibility.ListWasmPluginsRequest,
-        dict,
+        extensibility.ListWasmPluginsRequest(),
+        {},
     ],
 )
 def test_list_wasm_plugins(request_type, transport: str = "grpc"):
@@ -5010,7 +4787,7 @@ def test_list_wasm_plugins(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5061,10 +4838,11 @@ def test_list_wasm_plugins_non_empty_request_with_auto_populated_field():
         client.list_wasm_plugins(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == extensibility.ListWasmPluginsRequest(
+        request_msg = extensibility.ListWasmPluginsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_wasm_plugins_use_cached_wrapped_rpc():
@@ -5147,9 +4925,14 @@ async def test_list_wasm_plugins_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_wasm_plugins_async(
-    transport: str = "grpc_asyncio", request_type=extensibility.ListWasmPluginsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        extensibility.ListWasmPluginsRequest(),
+        {},
+    ],
+)
+async def test_list_wasm_plugins_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5157,7 +4940,7 @@ async def test_list_wasm_plugins_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5182,11 +4965,6 @@ async def test_list_wasm_plugins_async(
     assert isinstance(response, pagers.ListWasmPluginsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_wasm_plugins_async_from_dict():
-    await test_list_wasm_plugins_async(request_type=dict)
 
 
 def test_list_wasm_plugins_field_headers():
@@ -5391,6 +5169,9 @@ def test_list_wasm_plugins_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, extensibility.WasmPlugin) for i in results)
@@ -5483,6 +5264,8 @@ async def test_list_wasm_plugins_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5541,8 +5324,8 @@ async def test_list_wasm_plugins_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        extensibility.GetWasmPluginRequest,
-        dict,
+        extensibility.GetWasmPluginRequest(),
+        {},
     ],
 )
 def test_get_wasm_plugin(request_type, transport: str = "grpc"):
@@ -5553,7 +5336,7 @@ def test_get_wasm_plugin(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_wasm_plugin), "__call__") as call:
@@ -5601,9 +5384,10 @@ def test_get_wasm_plugin_non_empty_request_with_auto_populated_field():
         client.get_wasm_plugin(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == extensibility.GetWasmPluginRequest(
+        request_msg = extensibility.GetWasmPluginRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_wasm_plugin_use_cached_wrapped_rpc():
@@ -5684,9 +5468,14 @@ async def test_get_wasm_plugin_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_wasm_plugin_async(
-    transport: str = "grpc_asyncio", request_type=extensibility.GetWasmPluginRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        extensibility.GetWasmPluginRequest(),
+        {},
+    ],
+)
+async def test_get_wasm_plugin_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5694,7 +5483,7 @@ async def test_get_wasm_plugin_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_wasm_plugin), "__call__") as call:
@@ -5719,11 +5508,6 @@ async def test_get_wasm_plugin_async(
     assert response.name == "name_value"
     assert response.description == "description_value"
     assert response.main_version_id == "main_version_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_wasm_plugin_async_from_dict():
-    await test_get_wasm_plugin_async(request_type=dict)
 
 
 def test_get_wasm_plugin_field_headers():
@@ -5872,8 +5656,8 @@ async def test_get_wasm_plugin_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        extensibility.CreateWasmPluginRequest,
-        dict,
+        extensibility.CreateWasmPluginRequest(),
+        {},
     ],
 )
 def test_create_wasm_plugin(request_type, transport: str = "grpc"):
@@ -5884,7 +5668,7 @@ def test_create_wasm_plugin(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5930,10 +5714,11 @@ def test_create_wasm_plugin_non_empty_request_with_auto_populated_field():
         client.create_wasm_plugin(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == extensibility.CreateWasmPluginRequest(
+        request_msg = extensibility.CreateWasmPluginRequest(
             parent="parent_value",
             wasm_plugin_id="wasm_plugin_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_wasm_plugin_use_cached_wrapped_rpc():
@@ -6028,9 +5813,14 @@ async def test_create_wasm_plugin_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_wasm_plugin_async(
-    transport: str = "grpc_asyncio", request_type=extensibility.CreateWasmPluginRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        extensibility.CreateWasmPluginRequest(),
+        {},
+    ],
+)
+async def test_create_wasm_plugin_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6038,7 +5828,7 @@ async def test_create_wasm_plugin_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6058,11 +5848,6 @@ async def test_create_wasm_plugin_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_wasm_plugin_async_from_dict():
-    await test_create_wasm_plugin_async(request_type=dict)
 
 
 def test_create_wasm_plugin_field_headers():
@@ -6239,8 +6024,8 @@ async def test_create_wasm_plugin_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        extensibility.UpdateWasmPluginRequest,
-        dict,
+        extensibility.UpdateWasmPluginRequest(),
+        {},
     ],
 )
 def test_update_wasm_plugin(request_type, transport: str = "grpc"):
@@ -6251,7 +6036,7 @@ def test_update_wasm_plugin(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6294,7 +6079,8 @@ def test_update_wasm_plugin_non_empty_request_with_auto_populated_field():
         client.update_wasm_plugin(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == extensibility.UpdateWasmPluginRequest()
+        request_msg = extensibility.UpdateWasmPluginRequest()
+        assert args[0] == request_msg
 
 
 def test_update_wasm_plugin_use_cached_wrapped_rpc():
@@ -6389,9 +6175,14 @@ async def test_update_wasm_plugin_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_wasm_plugin_async(
-    transport: str = "grpc_asyncio", request_type=extensibility.UpdateWasmPluginRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        extensibility.UpdateWasmPluginRequest(),
+        {},
+    ],
+)
+async def test_update_wasm_plugin_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6399,7 +6190,7 @@ async def test_update_wasm_plugin_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6419,11 +6210,6 @@ async def test_update_wasm_plugin_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_wasm_plugin_async_from_dict():
-    await test_update_wasm_plugin_async(request_type=dict)
 
 
 def test_update_wasm_plugin_field_headers():
@@ -6590,8 +6376,8 @@ async def test_update_wasm_plugin_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        extensibility.DeleteWasmPluginRequest,
-        dict,
+        extensibility.DeleteWasmPluginRequest(),
+        {},
     ],
 )
 def test_delete_wasm_plugin(request_type, transport: str = "grpc"):
@@ -6602,7 +6388,7 @@ def test_delete_wasm_plugin(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6647,9 +6433,10 @@ def test_delete_wasm_plugin_non_empty_request_with_auto_populated_field():
         client.delete_wasm_plugin(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == extensibility.DeleteWasmPluginRequest(
+        request_msg = extensibility.DeleteWasmPluginRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_wasm_plugin_use_cached_wrapped_rpc():
@@ -6744,9 +6531,14 @@ async def test_delete_wasm_plugin_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_wasm_plugin_async(
-    transport: str = "grpc_asyncio", request_type=extensibility.DeleteWasmPluginRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        extensibility.DeleteWasmPluginRequest(),
+        {},
+    ],
+)
+async def test_delete_wasm_plugin_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6754,7 +6546,7 @@ async def test_delete_wasm_plugin_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6774,11 +6566,6 @@ async def test_delete_wasm_plugin_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_wasm_plugin_async_from_dict():
-    await test_delete_wasm_plugin_async(request_type=dict)
 
 
 def test_delete_wasm_plugin_field_headers():
@@ -6935,8 +6722,8 @@ async def test_delete_wasm_plugin_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gateway.ListGatewaysRequest,
-        dict,
+        gateway.ListGatewaysRequest(),
+        {},
     ],
 )
 def test_list_gateways(request_type, transport: str = "grpc"):
@@ -6947,7 +6734,7 @@ def test_list_gateways(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_gateways), "__call__") as call:
@@ -6994,10 +6781,11 @@ def test_list_gateways_non_empty_request_with_auto_populated_field():
         client.list_gateways(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gateway.ListGatewaysRequest(
+        request_msg = gateway.ListGatewaysRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_gateways_use_cached_wrapped_rpc():
@@ -7078,9 +6866,14 @@ async def test_list_gateways_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_gateways_async(
-    transport: str = "grpc_asyncio", request_type=gateway.ListGatewaysRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gateway.ListGatewaysRequest(),
+        {},
+    ],
+)
+async def test_list_gateways_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7088,7 +6881,7 @@ async def test_list_gateways_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_gateways), "__call__") as call:
@@ -7111,11 +6904,6 @@ async def test_list_gateways_async(
     assert isinstance(response, pagers.ListGatewaysAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_gateways_async_from_dict():
-    await test_list_gateways_async(request_type=dict)
 
 
 def test_list_gateways_field_headers():
@@ -7310,6 +7098,9 @@ def test_list_gateways_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, gateway.Gateway) for i in results)
@@ -7398,6 +7189,8 @@ async def test_list_gateways_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -7454,8 +7247,8 @@ async def test_list_gateways_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gateway.GetGatewayRequest,
-        dict,
+        gateway.GetGatewayRequest(),
+        {},
     ],
 )
 def test_get_gateway(request_type, transport: str = "grpc"):
@@ -7466,7 +7259,7 @@ def test_get_gateway(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_gateway), "__call__") as call:
@@ -7478,6 +7271,7 @@ def test_get_gateway(request_type, transport: str = "grpc"):
             type_=gateway.Gateway.Type.OPEN_MESH,
             addresses=["addresses_value"],
             ports=[568],
+            all_ports=True,
             scope="scope_value",
             server_tls_policy="server_tls_policy_value",
             certificate_urls=["certificate_urls_value"],
@@ -7487,6 +7281,7 @@ def test_get_gateway(request_type, transport: str = "grpc"):
             ip_version=gateway.Gateway.IpVersion.IPV4,
             envoy_headers=common.EnvoyHeaders.NONE,
             routing_mode=gateway.Gateway.RoutingMode.NEXT_HOP_ROUTING_MODE,
+            allow_global_access=True,
         )
         response = client.get_gateway(request)
 
@@ -7504,6 +7299,7 @@ def test_get_gateway(request_type, transport: str = "grpc"):
     assert response.type_ == gateway.Gateway.Type.OPEN_MESH
     assert response.addresses == ["addresses_value"]
     assert response.ports == [568]
+    assert response.all_ports is True
     assert response.scope == "scope_value"
     assert response.server_tls_policy == "server_tls_policy_value"
     assert response.certificate_urls == ["certificate_urls_value"]
@@ -7513,6 +7309,7 @@ def test_get_gateway(request_type, transport: str = "grpc"):
     assert response.ip_version == gateway.Gateway.IpVersion.IPV4
     assert response.envoy_headers == common.EnvoyHeaders.NONE
     assert response.routing_mode == gateway.Gateway.RoutingMode.NEXT_HOP_ROUTING_MODE
+    assert response.allow_global_access is True
 
 
 def test_get_gateway_non_empty_request_with_auto_populated_field():
@@ -7538,9 +7335,10 @@ def test_get_gateway_non_empty_request_with_auto_populated_field():
         client.get_gateway(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gateway.GetGatewayRequest(
+        request_msg = gateway.GetGatewayRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_gateway_use_cached_wrapped_rpc():
@@ -7621,9 +7419,14 @@ async def test_get_gateway_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_gateway_async(
-    transport: str = "grpc_asyncio", request_type=gateway.GetGatewayRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gateway.GetGatewayRequest(),
+        {},
+    ],
+)
+async def test_get_gateway_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7631,7 +7434,7 @@ async def test_get_gateway_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_gateway), "__call__") as call:
@@ -7644,6 +7447,7 @@ async def test_get_gateway_async(
                 type_=gateway.Gateway.Type.OPEN_MESH,
                 addresses=["addresses_value"],
                 ports=[568],
+                all_ports=True,
                 scope="scope_value",
                 server_tls_policy="server_tls_policy_value",
                 certificate_urls=["certificate_urls_value"],
@@ -7653,6 +7457,7 @@ async def test_get_gateway_async(
                 ip_version=gateway.Gateway.IpVersion.IPV4,
                 envoy_headers=common.EnvoyHeaders.NONE,
                 routing_mode=gateway.Gateway.RoutingMode.NEXT_HOP_ROUTING_MODE,
+                allow_global_access=True,
             )
         )
         response = await client.get_gateway(request)
@@ -7671,6 +7476,7 @@ async def test_get_gateway_async(
     assert response.type_ == gateway.Gateway.Type.OPEN_MESH
     assert response.addresses == ["addresses_value"]
     assert response.ports == [568]
+    assert response.all_ports is True
     assert response.scope == "scope_value"
     assert response.server_tls_policy == "server_tls_policy_value"
     assert response.certificate_urls == ["certificate_urls_value"]
@@ -7680,11 +7486,7 @@ async def test_get_gateway_async(
     assert response.ip_version == gateway.Gateway.IpVersion.IPV4
     assert response.envoy_headers == common.EnvoyHeaders.NONE
     assert response.routing_mode == gateway.Gateway.RoutingMode.NEXT_HOP_ROUTING_MODE
-
-
-@pytest.mark.asyncio
-async def test_get_gateway_async_from_dict():
-    await test_get_gateway_async(request_type=dict)
+    assert response.allow_global_access is True
 
 
 def test_get_gateway_field_headers():
@@ -7829,8 +7631,8 @@ async def test_get_gateway_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_gateway.CreateGatewayRequest,
-        dict,
+        gcn_gateway.CreateGatewayRequest(),
+        {},
     ],
 )
 def test_create_gateway(request_type, transport: str = "grpc"):
@@ -7841,7 +7643,7 @@ def test_create_gateway(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_gateway), "__call__") as call:
@@ -7883,10 +7685,11 @@ def test_create_gateway_non_empty_request_with_auto_populated_field():
         client.create_gateway(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_gateway.CreateGatewayRequest(
+        request_msg = gcn_gateway.CreateGatewayRequest(
             parent="parent_value",
             gateway_id="gateway_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_gateway_use_cached_wrapped_rpc():
@@ -7977,9 +7780,14 @@ async def test_create_gateway_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_gateway_async(
-    transport: str = "grpc_asyncio", request_type=gcn_gateway.CreateGatewayRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_gateway.CreateGatewayRequest(),
+        {},
+    ],
+)
+async def test_create_gateway_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7987,7 +7795,7 @@ async def test_create_gateway_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_gateway), "__call__") as call:
@@ -8005,11 +7813,6 @@ async def test_create_gateway_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_gateway_async_from_dict():
-    await test_create_gateway_async(request_type=dict)
 
 
 def test_create_gateway_field_headers():
@@ -8178,8 +7981,8 @@ async def test_create_gateway_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_gateway.UpdateGatewayRequest,
-        dict,
+        gcn_gateway.UpdateGatewayRequest(),
+        {},
     ],
 )
 def test_update_gateway(request_type, transport: str = "grpc"):
@@ -8190,7 +7993,7 @@ def test_update_gateway(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_gateway), "__call__") as call:
@@ -8229,7 +8032,8 @@ def test_update_gateway_non_empty_request_with_auto_populated_field():
         client.update_gateway(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_gateway.UpdateGatewayRequest()
+        request_msg = gcn_gateway.UpdateGatewayRequest()
+        assert args[0] == request_msg
 
 
 def test_update_gateway_use_cached_wrapped_rpc():
@@ -8320,9 +8124,14 @@ async def test_update_gateway_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_gateway_async(
-    transport: str = "grpc_asyncio", request_type=gcn_gateway.UpdateGatewayRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_gateway.UpdateGatewayRequest(),
+        {},
+    ],
+)
+async def test_update_gateway_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8330,7 +8139,7 @@ async def test_update_gateway_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_gateway), "__call__") as call:
@@ -8348,11 +8157,6 @@ async def test_update_gateway_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_gateway_async_from_dict():
-    await test_update_gateway_async(request_type=dict)
 
 
 def test_update_gateway_field_headers():
@@ -8511,8 +8315,8 @@ async def test_update_gateway_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gateway.DeleteGatewayRequest,
-        dict,
+        gateway.DeleteGatewayRequest(),
+        {},
     ],
 )
 def test_delete_gateway(request_type, transport: str = "grpc"):
@@ -8523,7 +8327,7 @@ def test_delete_gateway(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_gateway), "__call__") as call:
@@ -8564,9 +8368,10 @@ def test_delete_gateway_non_empty_request_with_auto_populated_field():
         client.delete_gateway(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gateway.DeleteGatewayRequest(
+        request_msg = gateway.DeleteGatewayRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_gateway_use_cached_wrapped_rpc():
@@ -8657,9 +8462,14 @@ async def test_delete_gateway_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_gateway_async(
-    transport: str = "grpc_asyncio", request_type=gateway.DeleteGatewayRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gateway.DeleteGatewayRequest(),
+        {},
+    ],
+)
+async def test_delete_gateway_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8667,7 +8477,7 @@ async def test_delete_gateway_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_gateway), "__call__") as call:
@@ -8685,11 +8495,6 @@ async def test_delete_gateway_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_gateway_async_from_dict():
-    await test_delete_gateway_async(request_type=dict)
 
 
 def test_delete_gateway_field_headers():
@@ -8838,8 +8643,8 @@ async def test_delete_gateway_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        grpc_route.ListGrpcRoutesRequest,
-        dict,
+        grpc_route.ListGrpcRoutesRequest(),
+        {},
     ],
 )
 def test_list_grpc_routes(request_type, transport: str = "grpc"):
@@ -8850,7 +8655,7 @@ def test_list_grpc_routes(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_grpc_routes), "__call__") as call:
@@ -8897,10 +8702,11 @@ def test_list_grpc_routes_non_empty_request_with_auto_populated_field():
         client.list_grpc_routes(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == grpc_route.ListGrpcRoutesRequest(
+        request_msg = grpc_route.ListGrpcRoutesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_grpc_routes_use_cached_wrapped_rpc():
@@ -8983,9 +8789,14 @@ async def test_list_grpc_routes_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_grpc_routes_async(
-    transport: str = "grpc_asyncio", request_type=grpc_route.ListGrpcRoutesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        grpc_route.ListGrpcRoutesRequest(),
+        {},
+    ],
+)
+async def test_list_grpc_routes_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8993,7 +8804,7 @@ async def test_list_grpc_routes_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_grpc_routes), "__call__") as call:
@@ -9016,11 +8827,6 @@ async def test_list_grpc_routes_async(
     assert isinstance(response, pagers.ListGrpcRoutesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_grpc_routes_async_from_dict():
-    await test_list_grpc_routes_async(request_type=dict)
 
 
 def test_list_grpc_routes_field_headers():
@@ -9215,6 +9021,9 @@ def test_list_grpc_routes_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, grpc_route.GrpcRoute) for i in results)
@@ -9303,6 +9112,8 @@ async def test_list_grpc_routes_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -9359,8 +9170,8 @@ async def test_list_grpc_routes_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        grpc_route.GetGrpcRouteRequest,
-        dict,
+        grpc_route.GetGrpcRouteRequest(),
+        {},
     ],
 )
 def test_get_grpc_route(request_type, transport: str = "grpc"):
@@ -9371,7 +9182,7 @@ def test_get_grpc_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_grpc_route), "__call__") as call:
@@ -9425,9 +9236,10 @@ def test_get_grpc_route_non_empty_request_with_auto_populated_field():
         client.get_grpc_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == grpc_route.GetGrpcRouteRequest(
+        request_msg = grpc_route.GetGrpcRouteRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_grpc_route_use_cached_wrapped_rpc():
@@ -9508,9 +9320,14 @@ async def test_get_grpc_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_grpc_route_async(
-    transport: str = "grpc_asyncio", request_type=grpc_route.GetGrpcRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        grpc_route.GetGrpcRouteRequest(),
+        {},
+    ],
+)
+async def test_get_grpc_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9518,7 +9335,7 @@ async def test_get_grpc_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_grpc_route), "__call__") as call:
@@ -9549,11 +9366,6 @@ async def test_get_grpc_route_async(
     assert response.hostnames == ["hostnames_value"]
     assert response.meshes == ["meshes_value"]
     assert response.gateways == ["gateways_value"]
-
-
-@pytest.mark.asyncio
-async def test_get_grpc_route_async_from_dict():
-    await test_get_grpc_route_async(request_type=dict)
 
 
 def test_get_grpc_route_field_headers():
@@ -9702,8 +9514,8 @@ async def test_get_grpc_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_grpc_route.CreateGrpcRouteRequest,
-        dict,
+        gcn_grpc_route.CreateGrpcRouteRequest(),
+        {},
     ],
 )
 def test_create_grpc_route(request_type, transport: str = "grpc"):
@@ -9714,7 +9526,7 @@ def test_create_grpc_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9760,10 +9572,11 @@ def test_create_grpc_route_non_empty_request_with_auto_populated_field():
         client.create_grpc_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_grpc_route.CreateGrpcRouteRequest(
+        request_msg = gcn_grpc_route.CreateGrpcRouteRequest(
             parent="parent_value",
             grpc_route_id="grpc_route_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_grpc_route_use_cached_wrapped_rpc():
@@ -9856,9 +9669,14 @@ async def test_create_grpc_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_grpc_route_async(
-    transport: str = "grpc_asyncio", request_type=gcn_grpc_route.CreateGrpcRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_grpc_route.CreateGrpcRouteRequest(),
+        {},
+    ],
+)
+async def test_create_grpc_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9866,7 +9684,7 @@ async def test_create_grpc_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9886,11 +9704,6 @@ async def test_create_grpc_route_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_grpc_route_async_from_dict():
-    await test_create_grpc_route_async(request_type=dict)
 
 
 def test_create_grpc_route_field_headers():
@@ -10067,8 +9880,8 @@ async def test_create_grpc_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_grpc_route.UpdateGrpcRouteRequest,
-        dict,
+        gcn_grpc_route.UpdateGrpcRouteRequest(),
+        {},
     ],
 )
 def test_update_grpc_route(request_type, transport: str = "grpc"):
@@ -10079,7 +9892,7 @@ def test_update_grpc_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10122,7 +9935,8 @@ def test_update_grpc_route_non_empty_request_with_auto_populated_field():
         client.update_grpc_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_grpc_route.UpdateGrpcRouteRequest()
+        request_msg = gcn_grpc_route.UpdateGrpcRouteRequest()
+        assert args[0] == request_msg
 
 
 def test_update_grpc_route_use_cached_wrapped_rpc():
@@ -10215,9 +10029,14 @@ async def test_update_grpc_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_grpc_route_async(
-    transport: str = "grpc_asyncio", request_type=gcn_grpc_route.UpdateGrpcRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_grpc_route.UpdateGrpcRouteRequest(),
+        {},
+    ],
+)
+async def test_update_grpc_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10225,7 +10044,7 @@ async def test_update_grpc_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10245,11 +10064,6 @@ async def test_update_grpc_route_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_grpc_route_async_from_dict():
-    await test_update_grpc_route_async(request_type=dict)
 
 
 def test_update_grpc_route_field_headers():
@@ -10416,8 +10230,8 @@ async def test_update_grpc_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        grpc_route.DeleteGrpcRouteRequest,
-        dict,
+        grpc_route.DeleteGrpcRouteRequest(),
+        {},
     ],
 )
 def test_delete_grpc_route(request_type, transport: str = "grpc"):
@@ -10428,7 +10242,7 @@ def test_delete_grpc_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10473,9 +10287,10 @@ def test_delete_grpc_route_non_empty_request_with_auto_populated_field():
         client.delete_grpc_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == grpc_route.DeleteGrpcRouteRequest(
+        request_msg = grpc_route.DeleteGrpcRouteRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_grpc_route_use_cached_wrapped_rpc():
@@ -10568,9 +10383,14 @@ async def test_delete_grpc_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_grpc_route_async(
-    transport: str = "grpc_asyncio", request_type=grpc_route.DeleteGrpcRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        grpc_route.DeleteGrpcRouteRequest(),
+        {},
+    ],
+)
+async def test_delete_grpc_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10578,7 +10398,7 @@ async def test_delete_grpc_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -10598,11 +10418,6 @@ async def test_delete_grpc_route_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_grpc_route_async_from_dict():
-    await test_delete_grpc_route_async(request_type=dict)
 
 
 def test_delete_grpc_route_field_headers():
@@ -10759,8 +10574,8 @@ async def test_delete_grpc_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        http_route.ListHttpRoutesRequest,
-        dict,
+        http_route.ListHttpRoutesRequest(),
+        {},
     ],
 )
 def test_list_http_routes(request_type, transport: str = "grpc"):
@@ -10771,7 +10586,7 @@ def test_list_http_routes(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_http_routes), "__call__") as call:
@@ -10808,6 +10623,7 @@ def test_list_http_routes_non_empty_request_with_auto_populated_field():
     request = http_route.ListHttpRoutesRequest(
         parent="parent_value",
         page_token="page_token_value",
+        filter="filter_value",
     )
 
     # Mock the actual call within the gRPC stub, and fake the request.
@@ -10818,10 +10634,12 @@ def test_list_http_routes_non_empty_request_with_auto_populated_field():
         client.list_http_routes(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == http_route.ListHttpRoutesRequest(
+        request_msg = http_route.ListHttpRoutesRequest(
             parent="parent_value",
             page_token="page_token_value",
+            filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_http_routes_use_cached_wrapped_rpc():
@@ -10904,9 +10722,14 @@ async def test_list_http_routes_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_http_routes_async(
-    transport: str = "grpc_asyncio", request_type=http_route.ListHttpRoutesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        http_route.ListHttpRoutesRequest(),
+        {},
+    ],
+)
+async def test_list_http_routes_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10914,7 +10737,7 @@ async def test_list_http_routes_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_http_routes), "__call__") as call:
@@ -10937,11 +10760,6 @@ async def test_list_http_routes_async(
     assert isinstance(response, pagers.ListHttpRoutesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_http_routes_async_from_dict():
-    await test_list_http_routes_async(request_type=dict)
 
 
 def test_list_http_routes_field_headers():
@@ -11136,6 +10954,9 @@ def test_list_http_routes_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, http_route.HttpRoute) for i in results)
@@ -11224,6 +11045,8 @@ async def test_list_http_routes_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -11280,8 +11103,8 @@ async def test_list_http_routes_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        http_route.GetHttpRouteRequest,
-        dict,
+        http_route.GetHttpRouteRequest(),
+        {},
     ],
 )
 def test_get_http_route(request_type, transport: str = "grpc"):
@@ -11292,7 +11115,7 @@ def test_get_http_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_http_route), "__call__") as call:
@@ -11346,9 +11169,10 @@ def test_get_http_route_non_empty_request_with_auto_populated_field():
         client.get_http_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == http_route.GetHttpRouteRequest(
+        request_msg = http_route.GetHttpRouteRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_http_route_use_cached_wrapped_rpc():
@@ -11429,9 +11253,14 @@ async def test_get_http_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_http_route_async(
-    transport: str = "grpc_asyncio", request_type=http_route.GetHttpRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        http_route.GetHttpRouteRequest(),
+        {},
+    ],
+)
+async def test_get_http_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11439,7 +11268,7 @@ async def test_get_http_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_http_route), "__call__") as call:
@@ -11470,11 +11299,6 @@ async def test_get_http_route_async(
     assert response.hostnames == ["hostnames_value"]
     assert response.meshes == ["meshes_value"]
     assert response.gateways == ["gateways_value"]
-
-
-@pytest.mark.asyncio
-async def test_get_http_route_async_from_dict():
-    await test_get_http_route_async(request_type=dict)
 
 
 def test_get_http_route_field_headers():
@@ -11623,8 +11447,8 @@ async def test_get_http_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_http_route.CreateHttpRouteRequest,
-        dict,
+        gcn_http_route.CreateHttpRouteRequest(),
+        {},
     ],
 )
 def test_create_http_route(request_type, transport: str = "grpc"):
@@ -11635,7 +11459,7 @@ def test_create_http_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11681,10 +11505,11 @@ def test_create_http_route_non_empty_request_with_auto_populated_field():
         client.create_http_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_http_route.CreateHttpRouteRequest(
+        request_msg = gcn_http_route.CreateHttpRouteRequest(
             parent="parent_value",
             http_route_id="http_route_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_http_route_use_cached_wrapped_rpc():
@@ -11777,9 +11602,14 @@ async def test_create_http_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_http_route_async(
-    transport: str = "grpc_asyncio", request_type=gcn_http_route.CreateHttpRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_http_route.CreateHttpRouteRequest(),
+        {},
+    ],
+)
+async def test_create_http_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11787,7 +11617,7 @@ async def test_create_http_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11807,11 +11637,6 @@ async def test_create_http_route_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_http_route_async_from_dict():
-    await test_create_http_route_async(request_type=dict)
 
 
 def test_create_http_route_field_headers():
@@ -11988,8 +11813,8 @@ async def test_create_http_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_http_route.UpdateHttpRouteRequest,
-        dict,
+        gcn_http_route.UpdateHttpRouteRequest(),
+        {},
     ],
 )
 def test_update_http_route(request_type, transport: str = "grpc"):
@@ -12000,7 +11825,7 @@ def test_update_http_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12043,7 +11868,8 @@ def test_update_http_route_non_empty_request_with_auto_populated_field():
         client.update_http_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_http_route.UpdateHttpRouteRequest()
+        request_msg = gcn_http_route.UpdateHttpRouteRequest()
+        assert args[0] == request_msg
 
 
 def test_update_http_route_use_cached_wrapped_rpc():
@@ -12136,9 +11962,14 @@ async def test_update_http_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_http_route_async(
-    transport: str = "grpc_asyncio", request_type=gcn_http_route.UpdateHttpRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_http_route.UpdateHttpRouteRequest(),
+        {},
+    ],
+)
+async def test_update_http_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12146,7 +11977,7 @@ async def test_update_http_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12166,11 +11997,6 @@ async def test_update_http_route_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_http_route_async_from_dict():
-    await test_update_http_route_async(request_type=dict)
 
 
 def test_update_http_route_field_headers():
@@ -12337,8 +12163,8 @@ async def test_update_http_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        http_route.DeleteHttpRouteRequest,
-        dict,
+        http_route.DeleteHttpRouteRequest(),
+        {},
     ],
 )
 def test_delete_http_route(request_type, transport: str = "grpc"):
@@ -12349,7 +12175,7 @@ def test_delete_http_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12394,9 +12220,10 @@ def test_delete_http_route_non_empty_request_with_auto_populated_field():
         client.delete_http_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == http_route.DeleteHttpRouteRequest(
+        request_msg = http_route.DeleteHttpRouteRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_http_route_use_cached_wrapped_rpc():
@@ -12489,9 +12316,14 @@ async def test_delete_http_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_http_route_async(
-    transport: str = "grpc_asyncio", request_type=http_route.DeleteHttpRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        http_route.DeleteHttpRouteRequest(),
+        {},
+    ],
+)
+async def test_delete_http_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12499,7 +12331,7 @@ async def test_delete_http_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12519,11 +12351,6 @@ async def test_delete_http_route_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_http_route_async_from_dict():
-    await test_delete_http_route_async(request_type=dict)
 
 
 def test_delete_http_route_field_headers():
@@ -12680,8 +12507,8 @@ async def test_delete_http_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        tcp_route.ListTcpRoutesRequest,
-        dict,
+        tcp_route.ListTcpRoutesRequest(),
+        {},
     ],
 )
 def test_list_tcp_routes(request_type, transport: str = "grpc"):
@@ -12692,7 +12519,7 @@ def test_list_tcp_routes(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_tcp_routes), "__call__") as call:
@@ -12739,10 +12566,11 @@ def test_list_tcp_routes_non_empty_request_with_auto_populated_field():
         client.list_tcp_routes(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == tcp_route.ListTcpRoutesRequest(
+        request_msg = tcp_route.ListTcpRoutesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_tcp_routes_use_cached_wrapped_rpc():
@@ -12823,9 +12651,14 @@ async def test_list_tcp_routes_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_tcp_routes_async(
-    transport: str = "grpc_asyncio", request_type=tcp_route.ListTcpRoutesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        tcp_route.ListTcpRoutesRequest(),
+        {},
+    ],
+)
+async def test_list_tcp_routes_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12833,7 +12666,7 @@ async def test_list_tcp_routes_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_tcp_routes), "__call__") as call:
@@ -12856,11 +12689,6 @@ async def test_list_tcp_routes_async(
     assert isinstance(response, pagers.ListTcpRoutesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_tcp_routes_async_from_dict():
-    await test_list_tcp_routes_async(request_type=dict)
 
 
 def test_list_tcp_routes_field_headers():
@@ -13055,6 +12883,9 @@ def test_list_tcp_routes_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, tcp_route.TcpRoute) for i in results)
@@ -13143,6 +12974,8 @@ async def test_list_tcp_routes_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -13199,8 +13032,8 @@ async def test_list_tcp_routes_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        tcp_route.GetTcpRouteRequest,
-        dict,
+        tcp_route.GetTcpRouteRequest(),
+        {},
     ],
 )
 def test_get_tcp_route(request_type, transport: str = "grpc"):
@@ -13211,7 +13044,7 @@ def test_get_tcp_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_tcp_route), "__call__") as call:
@@ -13263,9 +13096,10 @@ def test_get_tcp_route_non_empty_request_with_auto_populated_field():
         client.get_tcp_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == tcp_route.GetTcpRouteRequest(
+        request_msg = tcp_route.GetTcpRouteRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_tcp_route_use_cached_wrapped_rpc():
@@ -13346,9 +13180,14 @@ async def test_get_tcp_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_tcp_route_async(
-    transport: str = "grpc_asyncio", request_type=tcp_route.GetTcpRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        tcp_route.GetTcpRouteRequest(),
+        {},
+    ],
+)
+async def test_get_tcp_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13356,7 +13195,7 @@ async def test_get_tcp_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_tcp_route), "__call__") as call:
@@ -13385,11 +13224,6 @@ async def test_get_tcp_route_async(
     assert response.description == "description_value"
     assert response.meshes == ["meshes_value"]
     assert response.gateways == ["gateways_value"]
-
-
-@pytest.mark.asyncio
-async def test_get_tcp_route_async_from_dict():
-    await test_get_tcp_route_async(request_type=dict)
 
 
 def test_get_tcp_route_field_headers():
@@ -13534,8 +13368,8 @@ async def test_get_tcp_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_tcp_route.CreateTcpRouteRequest,
-        dict,
+        gcn_tcp_route.CreateTcpRouteRequest(),
+        {},
     ],
 )
 def test_create_tcp_route(request_type, transport: str = "grpc"):
@@ -13546,7 +13380,7 @@ def test_create_tcp_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_tcp_route), "__call__") as call:
@@ -13588,10 +13422,11 @@ def test_create_tcp_route_non_empty_request_with_auto_populated_field():
         client.create_tcp_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_tcp_route.CreateTcpRouteRequest(
+        request_msg = gcn_tcp_route.CreateTcpRouteRequest(
             parent="parent_value",
             tcp_route_id="tcp_route_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_tcp_route_use_cached_wrapped_rpc():
@@ -13684,9 +13519,14 @@ async def test_create_tcp_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_tcp_route_async(
-    transport: str = "grpc_asyncio", request_type=gcn_tcp_route.CreateTcpRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_tcp_route.CreateTcpRouteRequest(),
+        {},
+    ],
+)
+async def test_create_tcp_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13694,7 +13534,7 @@ async def test_create_tcp_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_tcp_route), "__call__") as call:
@@ -13712,11 +13552,6 @@ async def test_create_tcp_route_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_tcp_route_async_from_dict():
-    await test_create_tcp_route_async(request_type=dict)
 
 
 def test_create_tcp_route_field_headers():
@@ -13885,8 +13720,8 @@ async def test_create_tcp_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_tcp_route.UpdateTcpRouteRequest,
-        dict,
+        gcn_tcp_route.UpdateTcpRouteRequest(),
+        {},
     ],
 )
 def test_update_tcp_route(request_type, transport: str = "grpc"):
@@ -13897,7 +13732,7 @@ def test_update_tcp_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_tcp_route), "__call__") as call:
@@ -13936,7 +13771,8 @@ def test_update_tcp_route_non_empty_request_with_auto_populated_field():
         client.update_tcp_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_tcp_route.UpdateTcpRouteRequest()
+        request_msg = gcn_tcp_route.UpdateTcpRouteRequest()
+        assert args[0] == request_msg
 
 
 def test_update_tcp_route_use_cached_wrapped_rpc():
@@ -14029,9 +13865,14 @@ async def test_update_tcp_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_tcp_route_async(
-    transport: str = "grpc_asyncio", request_type=gcn_tcp_route.UpdateTcpRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_tcp_route.UpdateTcpRouteRequest(),
+        {},
+    ],
+)
+async def test_update_tcp_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14039,7 +13880,7 @@ async def test_update_tcp_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_tcp_route), "__call__") as call:
@@ -14057,11 +13898,6 @@ async def test_update_tcp_route_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_tcp_route_async_from_dict():
-    await test_update_tcp_route_async(request_type=dict)
 
 
 def test_update_tcp_route_field_headers():
@@ -14220,8 +14056,8 @@ async def test_update_tcp_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        tcp_route.DeleteTcpRouteRequest,
-        dict,
+        tcp_route.DeleteTcpRouteRequest(),
+        {},
     ],
 )
 def test_delete_tcp_route(request_type, transport: str = "grpc"):
@@ -14232,7 +14068,7 @@ def test_delete_tcp_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_tcp_route), "__call__") as call:
@@ -14273,9 +14109,10 @@ def test_delete_tcp_route_non_empty_request_with_auto_populated_field():
         client.delete_tcp_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == tcp_route.DeleteTcpRouteRequest(
+        request_msg = tcp_route.DeleteTcpRouteRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_tcp_route_use_cached_wrapped_rpc():
@@ -14368,9 +14205,14 @@ async def test_delete_tcp_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_tcp_route_async(
-    transport: str = "grpc_asyncio", request_type=tcp_route.DeleteTcpRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        tcp_route.DeleteTcpRouteRequest(),
+        {},
+    ],
+)
+async def test_delete_tcp_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14378,7 +14220,7 @@ async def test_delete_tcp_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_tcp_route), "__call__") as call:
@@ -14396,11 +14238,6 @@ async def test_delete_tcp_route_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_tcp_route_async_from_dict():
-    await test_delete_tcp_route_async(request_type=dict)
 
 
 def test_delete_tcp_route_field_headers():
@@ -14549,8 +14386,8 @@ async def test_delete_tcp_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        tls_route.ListTlsRoutesRequest,
-        dict,
+        tls_route.ListTlsRoutesRequest(),
+        {},
     ],
 )
 def test_list_tls_routes(request_type, transport: str = "grpc"):
@@ -14561,7 +14398,7 @@ def test_list_tls_routes(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_tls_routes), "__call__") as call:
@@ -14608,10 +14445,11 @@ def test_list_tls_routes_non_empty_request_with_auto_populated_field():
         client.list_tls_routes(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == tls_route.ListTlsRoutesRequest(
+        request_msg = tls_route.ListTlsRoutesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_tls_routes_use_cached_wrapped_rpc():
@@ -14692,9 +14530,14 @@ async def test_list_tls_routes_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_tls_routes_async(
-    transport: str = "grpc_asyncio", request_type=tls_route.ListTlsRoutesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        tls_route.ListTlsRoutesRequest(),
+        {},
+    ],
+)
+async def test_list_tls_routes_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14702,7 +14545,7 @@ async def test_list_tls_routes_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_tls_routes), "__call__") as call:
@@ -14725,11 +14568,6 @@ async def test_list_tls_routes_async(
     assert isinstance(response, pagers.ListTlsRoutesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_tls_routes_async_from_dict():
-    await test_list_tls_routes_async(request_type=dict)
 
 
 def test_list_tls_routes_field_headers():
@@ -14924,6 +14762,9 @@ def test_list_tls_routes_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, tls_route.TlsRoute) for i in results)
@@ -15012,6 +14853,8 @@ async def test_list_tls_routes_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -15068,8 +14911,8 @@ async def test_list_tls_routes_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        tls_route.GetTlsRouteRequest,
-        dict,
+        tls_route.GetTlsRouteRequest(),
+        {},
     ],
 )
 def test_get_tls_route(request_type, transport: str = "grpc"):
@@ -15080,7 +14923,7 @@ def test_get_tls_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_tls_route), "__call__") as call:
@@ -15091,6 +14934,7 @@ def test_get_tls_route(request_type, transport: str = "grpc"):
             description="description_value",
             meshes=["meshes_value"],
             gateways=["gateways_value"],
+            target_proxies=["target_proxies_value"],
         )
         response = client.get_tls_route(request)
 
@@ -15107,6 +14951,7 @@ def test_get_tls_route(request_type, transport: str = "grpc"):
     assert response.description == "description_value"
     assert response.meshes == ["meshes_value"]
     assert response.gateways == ["gateways_value"]
+    assert response.target_proxies == ["target_proxies_value"]
 
 
 def test_get_tls_route_non_empty_request_with_auto_populated_field():
@@ -15132,9 +14977,10 @@ def test_get_tls_route_non_empty_request_with_auto_populated_field():
         client.get_tls_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == tls_route.GetTlsRouteRequest(
+        request_msg = tls_route.GetTlsRouteRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_tls_route_use_cached_wrapped_rpc():
@@ -15215,9 +15061,14 @@ async def test_get_tls_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_tls_route_async(
-    transport: str = "grpc_asyncio", request_type=tls_route.GetTlsRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        tls_route.GetTlsRouteRequest(),
+        {},
+    ],
+)
+async def test_get_tls_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15225,7 +15076,7 @@ async def test_get_tls_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_tls_route), "__call__") as call:
@@ -15237,6 +15088,7 @@ async def test_get_tls_route_async(
                 description="description_value",
                 meshes=["meshes_value"],
                 gateways=["gateways_value"],
+                target_proxies=["target_proxies_value"],
             )
         )
         response = await client.get_tls_route(request)
@@ -15254,11 +15106,7 @@ async def test_get_tls_route_async(
     assert response.description == "description_value"
     assert response.meshes == ["meshes_value"]
     assert response.gateways == ["gateways_value"]
-
-
-@pytest.mark.asyncio
-async def test_get_tls_route_async_from_dict():
-    await test_get_tls_route_async(request_type=dict)
+    assert response.target_proxies == ["target_proxies_value"]
 
 
 def test_get_tls_route_field_headers():
@@ -15403,8 +15251,8 @@ async def test_get_tls_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_tls_route.CreateTlsRouteRequest,
-        dict,
+        gcn_tls_route.CreateTlsRouteRequest(),
+        {},
     ],
 )
 def test_create_tls_route(request_type, transport: str = "grpc"):
@@ -15415,7 +15263,7 @@ def test_create_tls_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_tls_route), "__call__") as call:
@@ -15457,10 +15305,11 @@ def test_create_tls_route_non_empty_request_with_auto_populated_field():
         client.create_tls_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_tls_route.CreateTlsRouteRequest(
+        request_msg = gcn_tls_route.CreateTlsRouteRequest(
             parent="parent_value",
             tls_route_id="tls_route_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_tls_route_use_cached_wrapped_rpc():
@@ -15553,9 +15402,14 @@ async def test_create_tls_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_tls_route_async(
-    transport: str = "grpc_asyncio", request_type=gcn_tls_route.CreateTlsRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_tls_route.CreateTlsRouteRequest(),
+        {},
+    ],
+)
+async def test_create_tls_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15563,7 +15417,7 @@ async def test_create_tls_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_tls_route), "__call__") as call:
@@ -15581,11 +15435,6 @@ async def test_create_tls_route_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_tls_route_async_from_dict():
-    await test_create_tls_route_async(request_type=dict)
 
 
 def test_create_tls_route_field_headers():
@@ -15754,8 +15603,8 @@ async def test_create_tls_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_tls_route.UpdateTlsRouteRequest,
-        dict,
+        gcn_tls_route.UpdateTlsRouteRequest(),
+        {},
     ],
 )
 def test_update_tls_route(request_type, transport: str = "grpc"):
@@ -15766,7 +15615,7 @@ def test_update_tls_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_tls_route), "__call__") as call:
@@ -15805,7 +15654,8 @@ def test_update_tls_route_non_empty_request_with_auto_populated_field():
         client.update_tls_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_tls_route.UpdateTlsRouteRequest()
+        request_msg = gcn_tls_route.UpdateTlsRouteRequest()
+        assert args[0] == request_msg
 
 
 def test_update_tls_route_use_cached_wrapped_rpc():
@@ -15898,9 +15748,14 @@ async def test_update_tls_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_tls_route_async(
-    transport: str = "grpc_asyncio", request_type=gcn_tls_route.UpdateTlsRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_tls_route.UpdateTlsRouteRequest(),
+        {},
+    ],
+)
+async def test_update_tls_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -15908,7 +15763,7 @@ async def test_update_tls_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_tls_route), "__call__") as call:
@@ -15926,11 +15781,6 @@ async def test_update_tls_route_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_tls_route_async_from_dict():
-    await test_update_tls_route_async(request_type=dict)
 
 
 def test_update_tls_route_field_headers():
@@ -16089,8 +15939,8 @@ async def test_update_tls_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        tls_route.DeleteTlsRouteRequest,
-        dict,
+        tls_route.DeleteTlsRouteRequest(),
+        {},
     ],
 )
 def test_delete_tls_route(request_type, transport: str = "grpc"):
@@ -16101,7 +15951,7 @@ def test_delete_tls_route(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_tls_route), "__call__") as call:
@@ -16142,9 +15992,10 @@ def test_delete_tls_route_non_empty_request_with_auto_populated_field():
         client.delete_tls_route(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == tls_route.DeleteTlsRouteRequest(
+        request_msg = tls_route.DeleteTlsRouteRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_tls_route_use_cached_wrapped_rpc():
@@ -16237,9 +16088,14 @@ async def test_delete_tls_route_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_tls_route_async(
-    transport: str = "grpc_asyncio", request_type=tls_route.DeleteTlsRouteRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        tls_route.DeleteTlsRouteRequest(),
+        {},
+    ],
+)
+async def test_delete_tls_route_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -16247,7 +16103,7 @@ async def test_delete_tls_route_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_tls_route), "__call__") as call:
@@ -16265,11 +16121,6 @@ async def test_delete_tls_route_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_tls_route_async_from_dict():
-    await test_delete_tls_route_async(request_type=dict)
 
 
 def test_delete_tls_route_field_headers():
@@ -16418,8 +16269,8 @@ async def test_delete_tls_route_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service_binding.ListServiceBindingsRequest,
-        dict,
+        service_binding.ListServiceBindingsRequest(),
+        {},
     ],
 )
 def test_list_service_bindings(request_type, transport: str = "grpc"):
@@ -16430,7 +16281,7 @@ def test_list_service_bindings(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16481,10 +16332,11 @@ def test_list_service_bindings_non_empty_request_with_auto_populated_field():
         client.list_service_bindings(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service_binding.ListServiceBindingsRequest(
+        request_msg = service_binding.ListServiceBindingsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_service_bindings_use_cached_wrapped_rpc():
@@ -16570,9 +16422,15 @@ async def test_list_service_bindings_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service_binding.ListServiceBindingsRequest(),
+        {},
+    ],
+)
 async def test_list_service_bindings_async(
-    transport: str = "grpc_asyncio",
-    request_type=service_binding.ListServiceBindingsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -16581,7 +16439,7 @@ async def test_list_service_bindings_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -16606,11 +16464,6 @@ async def test_list_service_bindings_async(
     assert isinstance(response, pagers.ListServiceBindingsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_service_bindings_async_from_dict():
-    await test_list_service_bindings_async(request_type=dict)
 
 
 def test_list_service_bindings_field_headers():
@@ -16815,6 +16668,9 @@ def test_list_service_bindings_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, service_binding.ServiceBinding) for i in results)
@@ -16907,6 +16763,8 @@ async def test_list_service_bindings_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -16965,8 +16823,8 @@ async def test_list_service_bindings_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service_binding.GetServiceBindingRequest,
-        dict,
+        service_binding.GetServiceBindingRequest(),
+        {},
     ],
 )
 def test_get_service_binding(request_type, transport: str = "grpc"):
@@ -16977,7 +16835,7 @@ def test_get_service_binding(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17031,9 +16889,10 @@ def test_get_service_binding_non_empty_request_with_auto_populated_field():
         client.get_service_binding(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service_binding.GetServiceBindingRequest(
+        request_msg = service_binding.GetServiceBindingRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_service_binding_use_cached_wrapped_rpc():
@@ -17118,10 +16977,14 @@ async def test_get_service_binding_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_service_binding_async(
-    transport: str = "grpc_asyncio",
-    request_type=service_binding.GetServiceBindingRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service_binding.GetServiceBindingRequest(),
+        {},
+    ],
+)
+async def test_get_service_binding_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -17129,7 +16992,7 @@ async def test_get_service_binding_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17158,11 +17021,6 @@ async def test_get_service_binding_async(
     assert response.description == "description_value"
     assert response.service == "service_value"
     assert response.service_id == "service_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_service_binding_async_from_dict():
-    await test_get_service_binding_async(request_type=dict)
 
 
 def test_get_service_binding_field_headers():
@@ -17319,8 +17177,8 @@ async def test_get_service_binding_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_service_binding.CreateServiceBindingRequest,
-        dict,
+        gcn_service_binding.CreateServiceBindingRequest(),
+        {},
     ],
 )
 def test_create_service_binding(request_type, transport: str = "grpc"):
@@ -17331,7 +17189,7 @@ def test_create_service_binding(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17377,10 +17235,11 @@ def test_create_service_binding_non_empty_request_with_auto_populated_field():
         client.create_service_binding(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_service_binding.CreateServiceBindingRequest(
+        request_msg = gcn_service_binding.CreateServiceBindingRequest(
             parent="parent_value",
             service_binding_id="service_binding_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_service_binding_use_cached_wrapped_rpc():
@@ -17476,9 +17335,15 @@ async def test_create_service_binding_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_service_binding.CreateServiceBindingRequest(),
+        {},
+    ],
+)
 async def test_create_service_binding_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_service_binding.CreateServiceBindingRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -17487,7 +17352,7 @@ async def test_create_service_binding_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17507,11 +17372,6 @@ async def test_create_service_binding_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_service_binding_async_from_dict():
-    await test_create_service_binding_async(request_type=dict)
 
 
 def test_create_service_binding_field_headers():
@@ -17688,8 +17548,8 @@ async def test_create_service_binding_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_service_binding.UpdateServiceBindingRequest,
-        dict,
+        gcn_service_binding.UpdateServiceBindingRequest(),
+        {},
     ],
 )
 def test_update_service_binding(request_type, transport: str = "grpc"):
@@ -17700,7 +17560,7 @@ def test_update_service_binding(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17743,7 +17603,8 @@ def test_update_service_binding_non_empty_request_with_auto_populated_field():
         client.update_service_binding(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_service_binding.UpdateServiceBindingRequest()
+        request_msg = gcn_service_binding.UpdateServiceBindingRequest()
+        assert args[0] == request_msg
 
 
 def test_update_service_binding_use_cached_wrapped_rpc():
@@ -17839,9 +17700,15 @@ async def test_update_service_binding_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_service_binding.UpdateServiceBindingRequest(),
+        {},
+    ],
+)
 async def test_update_service_binding_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_service_binding.UpdateServiceBindingRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -17850,7 +17717,7 @@ async def test_update_service_binding_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -17870,11 +17737,6 @@ async def test_update_service_binding_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_service_binding_async_from_dict():
-    await test_update_service_binding_async(request_type=dict)
 
 
 def test_update_service_binding_field_headers():
@@ -18041,8 +17903,8 @@ async def test_update_service_binding_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service_binding.DeleteServiceBindingRequest,
-        dict,
+        service_binding.DeleteServiceBindingRequest(),
+        {},
     ],
 )
 def test_delete_service_binding(request_type, transport: str = "grpc"):
@@ -18053,7 +17915,7 @@ def test_delete_service_binding(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18098,9 +17960,10 @@ def test_delete_service_binding_non_empty_request_with_auto_populated_field():
         client.delete_service_binding(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service_binding.DeleteServiceBindingRequest(
+        request_msg = service_binding.DeleteServiceBindingRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_service_binding_use_cached_wrapped_rpc():
@@ -18196,9 +18059,15 @@ async def test_delete_service_binding_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service_binding.DeleteServiceBindingRequest(),
+        {},
+    ],
+)
 async def test_delete_service_binding_async(
-    transport: str = "grpc_asyncio",
-    request_type=service_binding.DeleteServiceBindingRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -18207,7 +18076,7 @@ async def test_delete_service_binding_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -18227,11 +18096,6 @@ async def test_delete_service_binding_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_service_binding_async_from_dict():
-    await test_delete_service_binding_async(request_type=dict)
 
 
 def test_delete_service_binding_field_headers():
@@ -18388,8 +18252,8 @@ async def test_delete_service_binding_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        mesh.ListMeshesRequest,
-        dict,
+        mesh.ListMeshesRequest(),
+        {},
     ],
 )
 def test_list_meshes(request_type, transport: str = "grpc"):
@@ -18400,7 +18264,7 @@ def test_list_meshes(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_meshes), "__call__") as call:
@@ -18447,10 +18311,11 @@ def test_list_meshes_non_empty_request_with_auto_populated_field():
         client.list_meshes(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == mesh.ListMeshesRequest(
+        request_msg = mesh.ListMeshesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_meshes_use_cached_wrapped_rpc():
@@ -18531,9 +18396,14 @@ async def test_list_meshes_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_meshes_async(
-    transport: str = "grpc_asyncio", request_type=mesh.ListMeshesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        mesh.ListMeshesRequest(),
+        {},
+    ],
+)
+async def test_list_meshes_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -18541,7 +18411,7 @@ async def test_list_meshes_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_meshes), "__call__") as call:
@@ -18564,11 +18434,6 @@ async def test_list_meshes_async(
     assert isinstance(response, pagers.ListMeshesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_meshes_async_from_dict():
-    await test_list_meshes_async(request_type=dict)
 
 
 def test_list_meshes_field_headers():
@@ -18763,6 +18628,9 @@ def test_list_meshes_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, mesh.Mesh) for i in results)
@@ -18851,6 +18719,8 @@ async def test_list_meshes_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -18907,8 +18777,8 @@ async def test_list_meshes_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        mesh.GetMeshRequest,
-        dict,
+        mesh.GetMeshRequest(),
+        {},
     ],
 )
 def test_get_mesh(request_type, transport: str = "grpc"):
@@ -18919,7 +18789,7 @@ def test_get_mesh(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_mesh), "__call__") as call:
@@ -18971,9 +18841,10 @@ def test_get_mesh_non_empty_request_with_auto_populated_field():
         client.get_mesh(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == mesh.GetMeshRequest(
+        request_msg = mesh.GetMeshRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_mesh_use_cached_wrapped_rpc():
@@ -19052,9 +18923,14 @@ async def test_get_mesh_async_use_cached_wrapped_rpc(transport: str = "grpc_asyn
 
 
 @pytest.mark.asyncio
-async def test_get_mesh_async(
-    transport: str = "grpc_asyncio", request_type=mesh.GetMeshRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        mesh.GetMeshRequest(),
+        {},
+    ],
+)
+async def test_get_mesh_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -19062,7 +18938,7 @@ async def test_get_mesh_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_mesh), "__call__") as call:
@@ -19091,11 +18967,6 @@ async def test_get_mesh_async(
     assert response.description == "description_value"
     assert response.interception_port == 1848
     assert response.envoy_headers == common.EnvoyHeaders.NONE
-
-
-@pytest.mark.asyncio
-async def test_get_mesh_async_from_dict():
-    await test_get_mesh_async(request_type=dict)
 
 
 def test_get_mesh_field_headers():
@@ -19240,8 +19111,8 @@ async def test_get_mesh_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_mesh.CreateMeshRequest,
-        dict,
+        gcn_mesh.CreateMeshRequest(),
+        {},
     ],
 )
 def test_create_mesh(request_type, transport: str = "grpc"):
@@ -19252,7 +19123,7 @@ def test_create_mesh(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_mesh), "__call__") as call:
@@ -19294,10 +19165,11 @@ def test_create_mesh_non_empty_request_with_auto_populated_field():
         client.create_mesh(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_mesh.CreateMeshRequest(
+        request_msg = gcn_mesh.CreateMeshRequest(
             parent="parent_value",
             mesh_id="mesh_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_mesh_use_cached_wrapped_rpc():
@@ -19388,9 +19260,14 @@ async def test_create_mesh_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_mesh_async(
-    transport: str = "grpc_asyncio", request_type=gcn_mesh.CreateMeshRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_mesh.CreateMeshRequest(),
+        {},
+    ],
+)
+async def test_create_mesh_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -19398,7 +19275,7 @@ async def test_create_mesh_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_mesh), "__call__") as call:
@@ -19416,11 +19293,6 @@ async def test_create_mesh_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_mesh_async_from_dict():
-    await test_create_mesh_async(request_type=dict)
 
 
 def test_create_mesh_field_headers():
@@ -19589,8 +19461,8 @@ async def test_create_mesh_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_mesh.UpdateMeshRequest,
-        dict,
+        gcn_mesh.UpdateMeshRequest(),
+        {},
     ],
 )
 def test_update_mesh(request_type, transport: str = "grpc"):
@@ -19601,7 +19473,7 @@ def test_update_mesh(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_mesh), "__call__") as call:
@@ -19640,7 +19512,8 @@ def test_update_mesh_non_empty_request_with_auto_populated_field():
         client.update_mesh(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_mesh.UpdateMeshRequest()
+        request_msg = gcn_mesh.UpdateMeshRequest()
+        assert args[0] == request_msg
 
 
 def test_update_mesh_use_cached_wrapped_rpc():
@@ -19731,9 +19604,14 @@ async def test_update_mesh_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_mesh_async(
-    transport: str = "grpc_asyncio", request_type=gcn_mesh.UpdateMeshRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_mesh.UpdateMeshRequest(),
+        {},
+    ],
+)
+async def test_update_mesh_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -19741,7 +19619,7 @@ async def test_update_mesh_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_mesh), "__call__") as call:
@@ -19759,11 +19637,6 @@ async def test_update_mesh_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_mesh_async_from_dict():
-    await test_update_mesh_async(request_type=dict)
 
 
 def test_update_mesh_field_headers():
@@ -19922,8 +19795,8 @@ async def test_update_mesh_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        mesh.DeleteMeshRequest,
-        dict,
+        mesh.DeleteMeshRequest(),
+        {},
     ],
 )
 def test_delete_mesh(request_type, transport: str = "grpc"):
@@ -19934,7 +19807,7 @@ def test_delete_mesh(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_mesh), "__call__") as call:
@@ -19975,9 +19848,10 @@ def test_delete_mesh_non_empty_request_with_auto_populated_field():
         client.delete_mesh(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == mesh.DeleteMeshRequest(
+        request_msg = mesh.DeleteMeshRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_mesh_use_cached_wrapped_rpc():
@@ -20068,9 +19942,14 @@ async def test_delete_mesh_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_mesh_async(
-    transport: str = "grpc_asyncio", request_type=mesh.DeleteMeshRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        mesh.DeleteMeshRequest(),
+        {},
+    ],
+)
+async def test_delete_mesh_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -20078,7 +19957,7 @@ async def test_delete_mesh_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_mesh), "__call__") as call:
@@ -20096,11 +19975,6 @@ async def test_delete_mesh_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_mesh_async_from_dict():
-    await test_delete_mesh_async(request_type=dict)
 
 
 def test_delete_mesh_field_headers():
@@ -20249,8 +20123,8 @@ async def test_delete_mesh_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service_lb_policy.ListServiceLbPoliciesRequest,
-        dict,
+        service_lb_policy.ListServiceLbPoliciesRequest(),
+        {},
     ],
 )
 def test_list_service_lb_policies(request_type, transport: str = "grpc"):
@@ -20261,7 +20135,7 @@ def test_list_service_lb_policies(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20312,10 +20186,11 @@ def test_list_service_lb_policies_non_empty_request_with_auto_populated_field():
         client.list_service_lb_policies(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service_lb_policy.ListServiceLbPoliciesRequest(
+        request_msg = service_lb_policy.ListServiceLbPoliciesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_service_lb_policies_use_cached_wrapped_rpc():
@@ -20401,9 +20276,15 @@ async def test_list_service_lb_policies_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service_lb_policy.ListServiceLbPoliciesRequest(),
+        {},
+    ],
+)
 async def test_list_service_lb_policies_async(
-    transport: str = "grpc_asyncio",
-    request_type=service_lb_policy.ListServiceLbPoliciesRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -20412,7 +20293,7 @@ async def test_list_service_lb_policies_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20437,11 +20318,6 @@ async def test_list_service_lb_policies_async(
     assert isinstance(response, pagers.ListServiceLbPoliciesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_service_lb_policies_async_from_dict():
-    await test_list_service_lb_policies_async(request_type=dict)
 
 
 def test_list_service_lb_policies_field_headers():
@@ -20648,6 +20524,9 @@ def test_list_service_lb_policies_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, service_lb_policy.ServiceLbPolicy) for i in results)
@@ -20740,6 +20619,8 @@ async def test_list_service_lb_policies_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -20798,8 +20679,8 @@ async def test_list_service_lb_policies_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service_lb_policy.GetServiceLbPolicyRequest,
-        dict,
+        service_lb_policy.GetServiceLbPolicyRequest(),
+        {},
     ],
 )
 def test_get_service_lb_policy(request_type, transport: str = "grpc"):
@@ -20810,7 +20691,7 @@ def test_get_service_lb_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20865,9 +20746,10 @@ def test_get_service_lb_policy_non_empty_request_with_auto_populated_field():
         client.get_service_lb_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service_lb_policy.GetServiceLbPolicyRequest(
+        request_msg = service_lb_policy.GetServiceLbPolicyRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_service_lb_policy_use_cached_wrapped_rpc():
@@ -20953,9 +20835,15 @@ async def test_get_service_lb_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service_lb_policy.GetServiceLbPolicyRequest(),
+        {},
+    ],
+)
 async def test_get_service_lb_policy_async(
-    transport: str = "grpc_asyncio",
-    request_type=service_lb_policy.GetServiceLbPolicyRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -20964,7 +20852,7 @@ async def test_get_service_lb_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -20994,11 +20882,6 @@ async def test_get_service_lb_policy_async(
         response.load_balancing_algorithm
         == service_lb_policy.ServiceLbPolicy.LoadBalancingAlgorithm.SPRAY_TO_WORLD
     )
-
-
-@pytest.mark.asyncio
-async def test_get_service_lb_policy_async_from_dict():
-    await test_get_service_lb_policy_async(request_type=dict)
 
 
 def test_get_service_lb_policy_field_headers():
@@ -21155,8 +21038,8 @@ async def test_get_service_lb_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_service_lb_policy.CreateServiceLbPolicyRequest,
-        dict,
+        gcn_service_lb_policy.CreateServiceLbPolicyRequest(),
+        {},
     ],
 )
 def test_create_service_lb_policy(request_type, transport: str = "grpc"):
@@ -21167,7 +21050,7 @@ def test_create_service_lb_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21213,10 +21096,11 @@ def test_create_service_lb_policy_non_empty_request_with_auto_populated_field():
         client.create_service_lb_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_service_lb_policy.CreateServiceLbPolicyRequest(
+        request_msg = gcn_service_lb_policy.CreateServiceLbPolicyRequest(
             parent="parent_value",
             service_lb_policy_id="service_lb_policy_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_service_lb_policy_use_cached_wrapped_rpc():
@@ -21312,9 +21196,15 @@ async def test_create_service_lb_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_service_lb_policy.CreateServiceLbPolicyRequest(),
+        {},
+    ],
+)
 async def test_create_service_lb_policy_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_service_lb_policy.CreateServiceLbPolicyRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -21323,7 +21213,7 @@ async def test_create_service_lb_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21343,11 +21233,6 @@ async def test_create_service_lb_policy_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_service_lb_policy_async_from_dict():
-    await test_create_service_lb_policy_async(request_type=dict)
 
 
 def test_create_service_lb_policy_field_headers():
@@ -21524,8 +21409,8 @@ async def test_create_service_lb_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gcn_service_lb_policy.UpdateServiceLbPolicyRequest,
-        dict,
+        gcn_service_lb_policy.UpdateServiceLbPolicyRequest(),
+        {},
     ],
 )
 def test_update_service_lb_policy(request_type, transport: str = "grpc"):
@@ -21536,7 +21421,7 @@ def test_update_service_lb_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21579,7 +21464,8 @@ def test_update_service_lb_policy_non_empty_request_with_auto_populated_field():
         client.update_service_lb_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gcn_service_lb_policy.UpdateServiceLbPolicyRequest()
+        request_msg = gcn_service_lb_policy.UpdateServiceLbPolicyRequest()
+        assert args[0] == request_msg
 
 
 def test_update_service_lb_policy_use_cached_wrapped_rpc():
@@ -21675,9 +21561,15 @@ async def test_update_service_lb_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_service_lb_policy.UpdateServiceLbPolicyRequest(),
+        {},
+    ],
+)
 async def test_update_service_lb_policy_async(
-    transport: str = "grpc_asyncio",
-    request_type=gcn_service_lb_policy.UpdateServiceLbPolicyRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -21686,7 +21578,7 @@ async def test_update_service_lb_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21706,11 +21598,6 @@ async def test_update_service_lb_policy_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_service_lb_policy_async_from_dict():
-    await test_update_service_lb_policy_async(request_type=dict)
 
 
 def test_update_service_lb_policy_field_headers():
@@ -21877,8 +21764,8 @@ async def test_update_service_lb_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service_lb_policy.DeleteServiceLbPolicyRequest,
-        dict,
+        service_lb_policy.DeleteServiceLbPolicyRequest(),
+        {},
     ],
 )
 def test_delete_service_lb_policy(request_type, transport: str = "grpc"):
@@ -21889,7 +21776,7 @@ def test_delete_service_lb_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -21934,9 +21821,10 @@ def test_delete_service_lb_policy_non_empty_request_with_auto_populated_field():
         client.delete_service_lb_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service_lb_policy.DeleteServiceLbPolicyRequest(
+        request_msg = service_lb_policy.DeleteServiceLbPolicyRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_service_lb_policy_use_cached_wrapped_rpc():
@@ -22032,9 +21920,15 @@ async def test_delete_service_lb_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service_lb_policy.DeleteServiceLbPolicyRequest(),
+        {},
+    ],
+)
 async def test_delete_service_lb_policy_async(
-    transport: str = "grpc_asyncio",
-    request_type=service_lb_policy.DeleteServiceLbPolicyRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -22043,7 +21937,7 @@ async def test_delete_service_lb_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22063,11 +21957,6 @@ async def test_delete_service_lb_policy_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_service_lb_policy_async_from_dict():
-    await test_delete_service_lb_policy_async(request_type=dict)
 
 
 def test_delete_service_lb_policy_field_headers():
@@ -22224,8 +22113,8 @@ async def test_delete_service_lb_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        route_view.GetGatewayRouteViewRequest,
-        dict,
+        route_view.GetGatewayRouteViewRequest(),
+        {},
     ],
 )
 def test_get_gateway_route_view(request_type, transport: str = "grpc"):
@@ -22236,7 +22125,7 @@ def test_get_gateway_route_view(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22292,9 +22181,10 @@ def test_get_gateway_route_view_non_empty_request_with_auto_populated_field():
         client.get_gateway_route_view(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == route_view.GetGatewayRouteViewRequest(
+        request_msg = route_view.GetGatewayRouteViewRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_gateway_route_view_use_cached_wrapped_rpc():
@@ -22380,8 +22270,15 @@ async def test_get_gateway_route_view_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        route_view.GetGatewayRouteViewRequest(),
+        {},
+    ],
+)
 async def test_get_gateway_route_view_async(
-    transport: str = "grpc_asyncio", request_type=route_view.GetGatewayRouteViewRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -22390,7 +22287,7 @@ async def test_get_gateway_route_view_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22421,11 +22318,6 @@ async def test_get_gateway_route_view_async(
     assert response.route_location == "route_location_value"
     assert response.route_type == "route_type_value"
     assert response.route_id == "route_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_gateway_route_view_async_from_dict():
-    await test_get_gateway_route_view_async(request_type=dict)
 
 
 def test_get_gateway_route_view_field_headers():
@@ -22582,8 +22474,8 @@ async def test_get_gateway_route_view_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        route_view.GetMeshRouteViewRequest,
-        dict,
+        route_view.GetMeshRouteViewRequest(),
+        {},
     ],
 )
 def test_get_mesh_route_view(request_type, transport: str = "grpc"):
@@ -22594,7 +22486,7 @@ def test_get_mesh_route_view(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22650,9 +22542,10 @@ def test_get_mesh_route_view_non_empty_request_with_auto_populated_field():
         client.get_mesh_route_view(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == route_view.GetMeshRouteViewRequest(
+        request_msg = route_view.GetMeshRouteViewRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_mesh_route_view_use_cached_wrapped_rpc():
@@ -22737,9 +22630,14 @@ async def test_get_mesh_route_view_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_mesh_route_view_async(
-    transport: str = "grpc_asyncio", request_type=route_view.GetMeshRouteViewRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        route_view.GetMeshRouteViewRequest(),
+        {},
+    ],
+)
+async def test_get_mesh_route_view_async(request_type, transport: str = "grpc_asyncio"):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -22747,7 +22645,7 @@ async def test_get_mesh_route_view_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -22778,11 +22676,6 @@ async def test_get_mesh_route_view_async(
     assert response.route_location == "route_location_value"
     assert response.route_type == "route_type_value"
     assert response.route_id == "route_id_value"
-
-
-@pytest.mark.asyncio
-async def test_get_mesh_route_view_async_from_dict():
-    await test_get_mesh_route_view_async(request_type=dict)
 
 
 def test_get_mesh_route_view_field_headers():
@@ -22939,8 +22832,8 @@ async def test_get_mesh_route_view_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        route_view.ListGatewayRouteViewsRequest,
-        dict,
+        route_view.ListGatewayRouteViewsRequest(),
+        {},
     ],
 )
 def test_list_gateway_route_views(request_type, transport: str = "grpc"):
@@ -22951,7 +22844,7 @@ def test_list_gateway_route_views(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23002,10 +22895,11 @@ def test_list_gateway_route_views_non_empty_request_with_auto_populated_field():
         client.list_gateway_route_views(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == route_view.ListGatewayRouteViewsRequest(
+        request_msg = route_view.ListGatewayRouteViewsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_gateway_route_views_use_cached_wrapped_rpc():
@@ -23091,9 +22985,15 @@ async def test_list_gateway_route_views_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        route_view.ListGatewayRouteViewsRequest(),
+        {},
+    ],
+)
 async def test_list_gateway_route_views_async(
-    transport: str = "grpc_asyncio",
-    request_type=route_view.ListGatewayRouteViewsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -23102,7 +23002,7 @@ async def test_list_gateway_route_views_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23127,11 +23027,6 @@ async def test_list_gateway_route_views_async(
     assert isinstance(response, pagers.ListGatewayRouteViewsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_gateway_route_views_async_from_dict():
-    await test_list_gateway_route_views_async(request_type=dict)
 
 
 def test_list_gateway_route_views_field_headers():
@@ -23338,6 +23233,9 @@ def test_list_gateway_route_views_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, route_view.GatewayRouteView) for i in results)
@@ -23430,6 +23328,8 @@ async def test_list_gateway_route_views_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -23488,8 +23388,8 @@ async def test_list_gateway_route_views_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        route_view.ListMeshRouteViewsRequest,
-        dict,
+        route_view.ListMeshRouteViewsRequest(),
+        {},
     ],
 )
 def test_list_mesh_route_views(request_type, transport: str = "grpc"):
@@ -23500,7 +23400,7 @@ def test_list_mesh_route_views(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23551,10 +23451,11 @@ def test_list_mesh_route_views_non_empty_request_with_auto_populated_field():
         client.list_mesh_route_views(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == route_view.ListMeshRouteViewsRequest(
+        request_msg = route_view.ListMeshRouteViewsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_mesh_route_views_use_cached_wrapped_rpc():
@@ -23640,8 +23541,15 @@ async def test_list_mesh_route_views_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        route_view.ListMeshRouteViewsRequest(),
+        {},
+    ],
+)
 async def test_list_mesh_route_views_async(
-    transport: str = "grpc_asyncio", request_type=route_view.ListMeshRouteViewsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = NetworkServicesAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -23650,7 +23558,7 @@ async def test_list_mesh_route_views_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -23675,11 +23583,6 @@ async def test_list_mesh_route_views_async(
     assert isinstance(response, pagers.ListMeshRouteViewsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_mesh_route_views_async_from_dict():
-    await test_list_mesh_route_views_async(request_type=dict)
 
 
 def test_list_mesh_route_views_field_headers():
@@ -23884,6 +23787,9 @@ def test_list_mesh_route_views_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, route_view.MeshRouteView) for i in results)
@@ -23976,6 +23882,8 @@ async def test_list_mesh_route_views_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -24029,6 +23937,2035 @@ async def test_list_mesh_route_views_async_pages():
             pages.append(page_)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent_gateway.ListAgentGatewaysRequest(),
+        {},
+    ],
+)
+def test_list_agent_gateways(request_type, transport: str = "grpc"):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_agent_gateways), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = agent_gateway.ListAgentGatewaysResponse(
+            next_page_token="next_page_token_value",
+            unreachable=["unreachable_value"],
+        )
+        response = client.list_agent_gateways(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = agent_gateway.ListAgentGatewaysRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListAgentGatewaysPager)
+    assert response.next_page_token == "next_page_token_value"
+    assert response.unreachable == ["unreachable_value"]
+
+
+def test_list_agent_gateways_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = agent_gateway.ListAgentGatewaysRequest(
+        parent="parent_value",
+        page_token="page_token_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_agent_gateways), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.list_agent_gateways(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = agent_gateway.ListAgentGatewaysRequest(
+            parent="parent_value",
+            page_token="page_token_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_list_agent_gateways_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetworkServicesClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.list_agent_gateways in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.list_agent_gateways] = (
+            mock_rpc
+        )
+        request = {}
+        client.list_agent_gateways(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_agent_gateways(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_list_agent_gateways_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = NetworkServicesAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.list_agent_gateways
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.list_agent_gateways
+        ] = mock_rpc
+
+        request = {}
+        await client.list_agent_gateways(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.list_agent_gateways(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent_gateway.ListAgentGatewaysRequest(),
+        {},
+    ],
+)
+async def test_list_agent_gateways_async(request_type, transport: str = "grpc_asyncio"):
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_agent_gateways), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            agent_gateway.ListAgentGatewaysResponse(
+                next_page_token="next_page_token_value",
+                unreachable=["unreachable_value"],
+            )
+        )
+        response = await client.list_agent_gateways(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = agent_gateway.ListAgentGatewaysRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListAgentGatewaysAsyncPager)
+    assert response.next_page_token == "next_page_token_value"
+    assert response.unreachable == ["unreachable_value"]
+
+
+def test_list_agent_gateways_field_headers():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = agent_gateway.ListAgentGatewaysRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_agent_gateways), "__call__"
+    ) as call:
+        call.return_value = agent_gateway.ListAgentGatewaysResponse()
+        client.list_agent_gateways(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_list_agent_gateways_field_headers_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = agent_gateway.ListAgentGatewaysRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_agent_gateways), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            agent_gateway.ListAgentGatewaysResponse()
+        )
+        await client.list_agent_gateways(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_list_agent_gateways_flattened():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_agent_gateways), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = agent_gateway.ListAgentGatewaysResponse()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.list_agent_gateways(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+def test_list_agent_gateways_flattened_error():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_agent_gateways(
+            agent_gateway.ListAgentGatewaysRequest(),
+            parent="parent_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_list_agent_gateways_flattened_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_agent_gateways), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = agent_gateway.ListAgentGatewaysResponse()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            agent_gateway.ListAgentGatewaysResponse()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.list_agent_gateways(
+            parent="parent_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_list_agent_gateways_flattened_error_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.list_agent_gateways(
+            agent_gateway.ListAgentGatewaysRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_agent_gateways_pager(transport_name: str = "grpc"):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_agent_gateways), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                ],
+                next_page_token="abc",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[],
+                next_page_token="def",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                ],
+                next_page_token="ghi",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                ],
+            ),
+            RuntimeError,
+        )
+
+        expected_metadata = ()
+        retry = retries.Retry()
+        timeout = 5
+        expected_metadata = tuple(expected_metadata) + (
+            gapic_v1.routing_header.to_grpc_metadata((("parent", ""),)),
+        )
+        pager = client.list_agent_gateways(request={}, retry=retry, timeout=timeout)
+
+        assert pager._metadata == expected_metadata
+        assert pager._retry == retry
+        assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, agent_gateway.AgentGateway) for i in results)
+
+
+def test_list_agent_gateways_pages(transport_name: str = "grpc"):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport_name,
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_agent_gateways), "__call__"
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                ],
+                next_page_token="abc",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[],
+                next_page_token="def",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                ],
+                next_page_token="ghi",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = list(client.list_agent_gateways(request={}).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.asyncio
+async def test_list_agent_gateways_async_pager():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_agent_gateways),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                ],
+                next_page_token="abc",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[],
+                next_page_token="def",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                ],
+                next_page_token="ghi",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                ],
+            ),
+            RuntimeError,
+        )
+        async_pager = await client.list_agent_gateways(
+            request={},
+        )
+        assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
+        responses = []
+        async for response in async_pager:  # pragma: no branch
+            responses.append(response)
+
+        assert len(responses) == 6
+        assert all(isinstance(i, agent_gateway.AgentGateway) for i in responses)
+
+
+@pytest.mark.asyncio
+async def test_list_agent_gateways_async_pages():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_agent_gateways),
+        "__call__",
+        new_callable=mock.AsyncMock,
+    ) as call:
+        # Set the response to a series of pages.
+        call.side_effect = (
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                ],
+                next_page_token="abc",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[],
+                next_page_token="def",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                ],
+                next_page_token="ghi",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                ],
+            ),
+            RuntimeError,
+        )
+        pages = []
+        async for page_ in (await client.list_agent_gateways(request={})).pages:
+            pages.append(page_)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent_gateway.GetAgentGatewayRequest(),
+        {},
+    ],
+)
+def test_get_agent_gateway(request_type, transport: str = "grpc"):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = agent_gateway.AgentGateway(
+            name="name_value",
+            description="description_value",
+            etag="etag_value",
+            protocols=[agent_gateway.AgentGateway.Protocol.MCP],
+            registries=["registries_value"],
+        )
+        response = client.get_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = agent_gateway.GetAgentGatewayRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, agent_gateway.AgentGateway)
+    assert response.name == "name_value"
+    assert response.description == "description_value"
+    assert response.etag == "etag_value"
+    assert response.protocols == [agent_gateway.AgentGateway.Protocol.MCP]
+    assert response.registries == ["registries_value"]
+
+
+def test_get_agent_gateway_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = agent_gateway.GetAgentGatewayRequest(
+        name="name_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_agent_gateway), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.get_agent_gateway(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = agent_gateway.GetAgentGatewayRequest(
+            name="name_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_get_agent_gateway_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetworkServicesClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.get_agent_gateway in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.get_agent_gateway] = (
+            mock_rpc
+        )
+        request = {}
+        client.get_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_agent_gateway(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_get_agent_gateway_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = NetworkServicesAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.get_agent_gateway
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.get_agent_gateway
+        ] = mock_rpc
+
+        request = {}
+        await client.get_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        await client.get_agent_gateway(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent_gateway.GetAgentGatewayRequest(),
+        {},
+    ],
+)
+async def test_get_agent_gateway_async(request_type, transport: str = "grpc_asyncio"):
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            agent_gateway.AgentGateway(
+                name="name_value",
+                description="description_value",
+                etag="etag_value",
+                protocols=[agent_gateway.AgentGateway.Protocol.MCP],
+                registries=["registries_value"],
+            )
+        )
+        response = await client.get_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = agent_gateway.GetAgentGatewayRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, agent_gateway.AgentGateway)
+    assert response.name == "name_value"
+    assert response.description == "description_value"
+    assert response.etag == "etag_value"
+    assert response.protocols == [agent_gateway.AgentGateway.Protocol.MCP]
+    assert response.registries == ["registries_value"]
+
+
+def test_get_agent_gateway_field_headers():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = agent_gateway.GetAgentGatewayRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_agent_gateway), "__call__"
+    ) as call:
+        call.return_value = agent_gateway.AgentGateway()
+        client.get_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_get_agent_gateway_field_headers_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = agent_gateway.GetAgentGatewayRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_agent_gateway), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            agent_gateway.AgentGateway()
+        )
+        await client.get_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_get_agent_gateway_flattened():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = agent_gateway.AgentGateway()
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.get_agent_gateway(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_get_agent_gateway_flattened_error():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_agent_gateway(
+            agent_gateway.GetAgentGatewayRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_get_agent_gateway_flattened_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = agent_gateway.AgentGateway()
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            agent_gateway.AgentGateway()
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.get_agent_gateway(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_get_agent_gateway_flattened_error_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.get_agent_gateway(
+            agent_gateway.GetAgentGatewayRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_agent_gateway.CreateAgentGatewayRequest(),
+        {},
+    ],
+)
+def test_create_agent_gateway(request_type, transport: str = "grpc"):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.create_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = gcn_agent_gateway.CreateAgentGatewayRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_create_agent_gateway_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = gcn_agent_gateway.CreateAgentGatewayRequest(
+        parent="parent_value",
+        agent_gateway_id="agent_gateway_id_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_agent_gateway), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.create_agent_gateway(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gcn_agent_gateway.CreateAgentGatewayRequest(
+            parent="parent_value",
+            agent_gateway_id="agent_gateway_id_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_create_agent_gateway_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetworkServicesClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_agent_gateway in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.create_agent_gateway] = (
+            mock_rpc
+        )
+        request = {}
+        client.create_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.create_agent_gateway(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_create_agent_gateway_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = NetworkServicesAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.create_agent_gateway
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.create_agent_gateway
+        ] = mock_rpc
+
+        request = {}
+        await client.create_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.create_agent_gateway(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_agent_gateway.CreateAgentGatewayRequest(),
+        {},
+    ],
+)
+async def test_create_agent_gateway_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.create_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = gcn_agent_gateway.CreateAgentGatewayRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_create_agent_gateway_field_headers():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gcn_agent_gateway.CreateAgentGatewayRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_agent_gateway), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.create_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_create_agent_gateway_field_headers_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gcn_agent_gateway.CreateAgentGatewayRequest()
+
+    request.parent = "parent_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_agent_gateway), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.create_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "parent=parent_value",
+    ) in kw["metadata"]
+
+
+def test_create_agent_gateway_flattened():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.create_agent_gateway(
+            parent="parent_value",
+            agent_gateway=gcn_agent_gateway.AgentGateway(
+                google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                    governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+                )
+            ),
+            agent_gateway_id="agent_gateway_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].agent_gateway
+        mock_val = gcn_agent_gateway.AgentGateway(
+            google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+            )
+        )
+        assert arg == mock_val
+        arg = args[0].agent_gateway_id
+        mock_val = "agent_gateway_id_value"
+        assert arg == mock_val
+
+
+def test_create_agent_gateway_flattened_error():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_agent_gateway(
+            gcn_agent_gateway.CreateAgentGatewayRequest(),
+            parent="parent_value",
+            agent_gateway=gcn_agent_gateway.AgentGateway(
+                google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                    governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+                )
+            ),
+            agent_gateway_id="agent_gateway_id_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_create_agent_gateway_flattened_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.create_agent_gateway(
+            parent="parent_value",
+            agent_gateway=gcn_agent_gateway.AgentGateway(
+                google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                    governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+                )
+            ),
+            agent_gateway_id="agent_gateway_id_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].parent
+        mock_val = "parent_value"
+        assert arg == mock_val
+        arg = args[0].agent_gateway
+        mock_val = gcn_agent_gateway.AgentGateway(
+            google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+            )
+        )
+        assert arg == mock_val
+        arg = args[0].agent_gateway_id
+        mock_val = "agent_gateway_id_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_create_agent_gateway_flattened_error_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.create_agent_gateway(
+            gcn_agent_gateway.CreateAgentGatewayRequest(),
+            parent="parent_value",
+            agent_gateway=gcn_agent_gateway.AgentGateway(
+                google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                    governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+                )
+            ),
+            agent_gateway_id="agent_gateway_id_value",
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_agent_gateway.UpdateAgentGatewayRequest(),
+        {},
+    ],
+)
+def test_update_agent_gateway(request_type, transport: str = "grpc"):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.update_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = gcn_agent_gateway.UpdateAgentGatewayRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_update_agent_gateway_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = gcn_agent_gateway.UpdateAgentGatewayRequest()
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_agent_gateway), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.update_agent_gateway(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gcn_agent_gateway.UpdateAgentGatewayRequest()
+        assert args[0] == request_msg
+
+
+def test_update_agent_gateway_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetworkServicesClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_agent_gateway in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.update_agent_gateway] = (
+            mock_rpc
+        )
+        request = {}
+        client.update_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.update_agent_gateway(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_update_agent_gateway_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = NetworkServicesAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.update_agent_gateway
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.update_agent_gateway
+        ] = mock_rpc
+
+        request = {}
+        await client.update_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.update_agent_gateway(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_agent_gateway.UpdateAgentGatewayRequest(),
+        {},
+    ],
+)
+async def test_update_agent_gateway_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.update_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = gcn_agent_gateway.UpdateAgentGatewayRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_update_agent_gateway_field_headers():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gcn_agent_gateway.UpdateAgentGatewayRequest()
+
+    request.agent_gateway.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_agent_gateway), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.update_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "agent_gateway.name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_update_agent_gateway_field_headers_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = gcn_agent_gateway.UpdateAgentGatewayRequest()
+
+    request.agent_gateway.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_agent_gateway), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.update_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "agent_gateway.name=name_value",
+    ) in kw["metadata"]
+
+
+def test_update_agent_gateway_flattened():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.update_agent_gateway(
+            agent_gateway=gcn_agent_gateway.AgentGateway(
+                google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                    governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+                )
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].agent_gateway
+        mock_val = gcn_agent_gateway.AgentGateway(
+            google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+            )
+        )
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+def test_update_agent_gateway_flattened_error():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_agent_gateway(
+            gcn_agent_gateway.UpdateAgentGatewayRequest(),
+            agent_gateway=gcn_agent_gateway.AgentGateway(
+                google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                    governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+                )
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_agent_gateway_flattened_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.update_agent_gateway(
+            agent_gateway=gcn_agent_gateway.AgentGateway(
+                google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                    governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+                )
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].agent_gateway
+        mock_val = gcn_agent_gateway.AgentGateway(
+            google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+            )
+        )
+        assert arg == mock_val
+        arg = args[0].update_mask
+        mock_val = field_mask_pb2.FieldMask(paths=["paths_value"])
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_update_agent_gateway_flattened_error_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.update_agent_gateway(
+            gcn_agent_gateway.UpdateAgentGatewayRequest(),
+            agent_gateway=gcn_agent_gateway.AgentGateway(
+                google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                    governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+                )
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent_gateway.DeleteAgentGatewayRequest(),
+        {},
+    ],
+)
+def test_delete_agent_gateway(request_type, transport: str = "grpc"):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/spam")
+        response = client.delete_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        request = agent_gateway.DeleteAgentGatewayRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_delete_agent_gateway_non_empty_request_with_auto_populated_field():
+    # This test is a coverage failsafe to make sure that UUID4 fields are
+    # automatically populated, according to AIP-4235, with non-empty requests.
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Populate all string fields in the request which are not UUID4
+    # since we want to check that UUID4 are populated automatically
+    # if they meet the requirements of AIP 4235.
+    request = agent_gateway.DeleteAgentGatewayRequest(
+        name="name_value",
+        etag="etag_value",
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_agent_gateway), "__call__"
+    ) as call:
+        call.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client.delete_agent_gateway(request=request)
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = agent_gateway.DeleteAgentGatewayRequest(
+            name="name_value",
+            etag="etag_value",
+        )
+        assert args[0] == request_msg
+
+
+def test_delete_agent_gateway_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetworkServicesClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="grpc",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_agent_gateway in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.delete_agent_gateway] = (
+            mock_rpc
+        )
+        request = {}
+        client.delete_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.delete_agent_gateway(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_agent_gateway_async_use_cached_wrapped_rpc(
+    transport: str = "grpc_asyncio",
+):
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method_async.wrap_method") as wrapper_fn:
+        client = NetworkServicesAsyncClient(
+            credentials=async_anonymous_credentials(),
+            transport=transport,
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._client._transport.delete_agent_gateway
+            in client._client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.AsyncMock()
+        mock_rpc.return_value = mock.Mock()
+        client._client._transport._wrapped_methods[
+            client._client._transport.delete_agent_gateway
+        ] = mock_rpc
+
+        request = {}
+        await client.delete_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods call wrapper_fn to build a cached
+        # client._transport.operations_client instance on first rpc call.
+        # Subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        await client.delete_agent_gateway(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent_gateway.DeleteAgentGatewayRequest(),
+        {},
+    ],
+)
+async def test_delete_agent_gateway_async(
+    request_type, transport: str = "grpc_asyncio"
+):
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport=transport,
+    )
+
+    # Everything is optional in proto3 as far as the runtime is concerned,
+    # and we are mocking out the actual API, so just send an empty request.
+    request = request_type
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        response = await client.delete_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        request = agent_gateway.DeleteAgentGatewayRequest()
+        assert args[0] == request
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, future.Future)
+
+
+def test_delete_agent_gateway_field_headers():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = agent_gateway.DeleteAgentGatewayRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_agent_gateway), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.delete_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+@pytest.mark.asyncio
+async def test_delete_agent_gateway_field_headers_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Any value that is part of the HTTP/1.1 URI should be sent as
+    # a field header. Set these to a non-empty value.
+    request = agent_gateway.DeleteAgentGatewayRequest()
+
+    request.name = "name_value"
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_agent_gateway), "__call__"
+    ) as call:
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/op")
+        )
+        await client.delete_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        assert args[0] == request
+
+    # Establish that the field header was sent.
+    _, _, kw = call.mock_calls[0]
+    assert (
+        "x-goog-request-params",
+        "name=name_value",
+    ) in kw["metadata"]
+
+
+def test_delete_agent_gateway_flattened():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        client.delete_agent_gateway(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls) == 1
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+def test_delete_agent_gateway_flattened_error():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_agent_gateway(
+            agent_gateway.DeleteAgentGatewayRequest(),
+            name="name_value",
+        )
+
+
+@pytest.mark.asyncio
+async def test_delete_agent_gateway_flattened_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Mock the actual call within the gRPC stub, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = operations_pb2.Operation(name="operations/op")
+
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        # Call the method with a truthy value for each flattened field,
+        # using the keyword arguments to the method.
+        response = await client.delete_agent_gateway(
+            name="name_value",
+        )
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(call.mock_calls)
+        _, args, _ = call.mock_calls[0]
+        arg = args[0].name
+        mock_val = "name_value"
+        assert arg == mock_val
+
+
+@pytest.mark.asyncio
+async def test_delete_agent_gateway_flattened_error_async():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        await client.delete_agent_gateway(
+            agent_gateway.DeleteAgentGatewayRequest(),
+            name="name_value",
+        )
 
 
 def test_list_endpoint_policies_rest_use_cached_wrapped_rpc():
@@ -24087,27 +26024,28 @@ def test_list_endpoint_policies_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_endpoint_policies._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListEndpointPolicies,
+        "_BaseListEndpointPolicies__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_endpoint_policies._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
-            "return_partial_success",
+            "pageSize",
+            "pageToken",
+            "returnPartialSuccess",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -24153,24 +26091,6 @@ def test_list_endpoint_policies_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_endpoint_policies_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_endpoint_policies._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "returnPartialSuccess",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_endpoint_policies_rest_flattened():
@@ -24285,6 +26205,9 @@ def test_list_endpoint_policies_rest_pager(transport: str = "rest"):
 
         pager = client.list_endpoint_policies(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, endpoint_policy.EndpointPolicy) for i in results)
@@ -24349,19 +26272,19 @@ def test_get_endpoint_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_endpoint_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetEndpointPolicy,
+        "_BaseGetEndpointPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_endpoint_policy._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24407,15 +26330,6 @@ def test_get_endpoint_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_endpoint_policy_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_endpoint_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_endpoint_policy_rest_flattened():
@@ -24540,9 +26454,14 @@ def test_create_endpoint_policy_rest_required_fields(
     # verify fields with default values are dropped
     assert "endpointPolicyId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_endpoint_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateEndpointPolicy,
+        "_BaseCreateEndpointPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -24552,12 +26471,8 @@ def test_create_endpoint_policy_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["endpointPolicyId"] = "endpoint_policy_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_endpoint_policy._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("endpoint_policy_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("endpointPolicyId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -24609,24 +26524,6 @@ def test_create_endpoint_policy_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_endpoint_policy_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_endpoint_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("endpointPolicyId",))
-        & set(
-            (
-                "parent",
-                "endpointPolicyId",
-                "endpointPolicy",
-            )
-        )
-    )
 
 
 def test_create_endpoint_policy_rest_flattened():
@@ -24748,19 +26645,20 @@ def test_update_endpoint_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_endpoint_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateEndpointPolicy,
+        "_BaseUpdateEndpointPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_endpoint_policy._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -24802,15 +26700,6 @@ def test_update_endpoint_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_endpoint_policy_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_endpoint_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("endpointPolicy",)))
 
 
 def test_update_endpoint_policy_rest_flattened():
@@ -24935,19 +26824,19 @@ def test_delete_endpoint_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_endpoint_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteEndpointPolicy,
+        "_BaseDeleteEndpointPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_endpoint_policy._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -24990,15 +26879,6 @@ def test_delete_endpoint_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_endpoint_policy_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_endpoint_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_endpoint_policy_rest_flattened():
@@ -25115,26 +26995,27 @@ def test_list_wasm_plugin_versions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_wasm_plugin_versions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListWasmPluginVersions,
+        "_BaseListWasmPluginVersions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_wasm_plugin_versions._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -25180,23 +27061,6 @@ def test_list_wasm_plugin_versions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_wasm_plugin_versions_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_wasm_plugin_versions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_wasm_plugin_versions_rest_flattened():
@@ -25315,6 +27179,9 @@ def test_list_wasm_plugin_versions_rest_pager(transport: str = "rest"):
 
         pager = client.list_wasm_plugin_versions(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, extensibility.WasmPluginVersion) for i in results)
@@ -25380,19 +27247,19 @@ def test_get_wasm_plugin_version_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_wasm_plugin_version._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetWasmPluginVersion,
+        "_BaseGetWasmPluginVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_wasm_plugin_version._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -25438,15 +27305,6 @@ def test_get_wasm_plugin_version_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_wasm_plugin_version_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_wasm_plugin_version._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_wasm_plugin_version_rest_flattened():
@@ -25571,9 +27429,14 @@ def test_create_wasm_plugin_version_rest_required_fields(
     # verify fields with default values are dropped
     assert "wasmPluginVersionId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_wasm_plugin_version._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateWasmPluginVersion,
+        "_BaseCreateWasmPluginVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -25586,12 +27449,8 @@ def test_create_wasm_plugin_version_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["wasmPluginVersionId"] = "wasm_plugin_version_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_wasm_plugin_version._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("wasm_plugin_version_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("wasmPluginVersionId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -25643,24 +27502,6 @@ def test_create_wasm_plugin_version_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_wasm_plugin_version_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_wasm_plugin_version._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("wasmPluginVersionId",))
-        & set(
-            (
-                "parent",
-                "wasmPluginVersionId",
-                "wasmPluginVersion",
-            )
-        )
-    )
 
 
 def test_create_wasm_plugin_version_rest_flattened():
@@ -25789,19 +27630,19 @@ def test_delete_wasm_plugin_version_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_wasm_plugin_version._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteWasmPluginVersion,
+        "_BaseDeleteWasmPluginVersion__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_wasm_plugin_version._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -25844,15 +27685,6 @@ def test_delete_wasm_plugin_version_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_wasm_plugin_version_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_wasm_plugin_version._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_wasm_plugin_version_rest_flattened():
@@ -25966,26 +27798,27 @@ def test_list_wasm_plugins_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_wasm_plugins._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListWasmPlugins,
+        "_BaseListWasmPlugins__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_wasm_plugins._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -26031,23 +27864,6 @@ def test_list_wasm_plugins_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_wasm_plugins_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_wasm_plugins._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_wasm_plugins_rest_flattened():
@@ -26162,6 +27978,9 @@ def test_list_wasm_plugins_rest_pager(transport: str = "rest"):
 
         pager = client.list_wasm_plugins(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, extensibility.WasmPlugin) for i in results)
@@ -26222,21 +28041,22 @@ def test_get_wasm_plugin_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_wasm_plugin._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetWasmPlugin,
+        "_BaseGetWasmPlugin__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_wasm_plugin._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("view",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -26282,15 +28102,6 @@ def test_get_wasm_plugin_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_wasm_plugin_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_wasm_plugin._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("view",)) & set(("name",)))
 
 
 def test_get_wasm_plugin_rest_flattened():
@@ -26414,9 +28225,14 @@ def test_create_wasm_plugin_rest_required_fields(
     # verify fields with default values are dropped
     assert "wasmPluginId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_wasm_plugin._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateWasmPlugin,
+        "_BaseCreateWasmPlugin__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -26426,12 +28242,8 @@ def test_create_wasm_plugin_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["wasmPluginId"] = "wasm_plugin_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_wasm_plugin._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("wasm_plugin_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("wasmPluginId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -26483,24 +28295,6 @@ def test_create_wasm_plugin_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_wasm_plugin_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_wasm_plugin._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("wasmPluginId",))
-        & set(
-            (
-                "parent",
-                "wasmPluginId",
-                "wasmPlugin",
-            )
-        )
-    )
 
 
 def test_create_wasm_plugin_rest_flattened():
@@ -26621,19 +28415,20 @@ def test_update_wasm_plugin_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_wasm_plugin._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateWasmPlugin,
+        "_BaseUpdateWasmPlugin__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_wasm_plugin._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -26675,15 +28470,6 @@ def test_update_wasm_plugin_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_wasm_plugin_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_wasm_plugin._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("wasmPlugin",)))
 
 
 def test_update_wasm_plugin_rest_flattened():
@@ -26807,19 +28593,19 @@ def test_delete_wasm_plugin_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_wasm_plugin._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteWasmPlugin,
+        "_BaseDeleteWasmPlugin__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_wasm_plugin._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -26862,15 +28648,6 @@ def test_delete_wasm_plugin_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_wasm_plugin_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_wasm_plugin._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_wasm_plugin_rest_flattened():
@@ -26980,26 +28757,27 @@ def test_list_gateways_rest_required_fields(request_type=gateway.ListGatewaysReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_gateways._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListGateways,
+        "_BaseListGateways__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_gateways._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -27045,23 +28823,6 @@ def test_list_gateways_rest_required_fields(request_type=gateway.ListGatewaysReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_gateways_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_gateways._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_gateways_rest_flattened():
@@ -27173,6 +28934,9 @@ def test_list_gateways_rest_pager(transport: str = "rest"):
 
         pager = client.list_gateways(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, gateway.Gateway) for i in results)
@@ -27231,19 +28995,19 @@ def test_get_gateway_rest_required_fields(request_type=gateway.GetGatewayRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_gateway._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetGateway,
+        "_BaseGetGateway__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_gateway._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -27289,15 +29053,6 @@ def test_get_gateway_rest_required_fields(request_type=gateway.GetGatewayRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_gateway_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_gateway._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_gateway_rest_flattened():
@@ -27414,9 +29169,14 @@ def test_create_gateway_rest_required_fields(
     # verify fields with default values are dropped
     assert "gatewayId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_gateway._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateGateway,
+        "_BaseCreateGateway__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -27426,12 +29186,8 @@ def test_create_gateway_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["gatewayId"] = "gateway_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_gateway._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("gateway_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("gatewayId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -27483,24 +29239,6 @@ def test_create_gateway_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_gateway_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_gateway._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("gatewayId",))
-        & set(
-            (
-                "parent",
-                "gatewayId",
-                "gateway",
-            )
-        )
-    )
 
 
 def test_create_gateway_rest_flattened():
@@ -27616,19 +29354,20 @@ def test_update_gateway_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_gateway._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateGateway,
+        "_BaseUpdateGateway__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_gateway._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -27670,15 +29409,6 @@ def test_update_gateway_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_gateway_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_gateway._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("gateway",)))
 
 
 def test_update_gateway_rest_flattened():
@@ -27794,19 +29524,19 @@ def test_delete_gateway_rest_required_fields(request_type=gateway.DeleteGatewayR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_gateway._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteGateway,
+        "_BaseDeleteGateway__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_gateway._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -27849,15 +29579,6 @@ def test_delete_gateway_rest_required_fields(request_type=gateway.DeleteGatewayR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_gateway_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_gateway._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_gateway_rest_flattened():
@@ -27968,27 +29689,28 @@ def test_list_grpc_routes_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_grpc_routes._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListGrpcRoutes,
+        "_BaseListGrpcRoutes__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_grpc_routes._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
-            "return_partial_success",
+            "pageSize",
+            "pageToken",
+            "returnPartialSuccess",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -28034,24 +29756,6 @@ def test_list_grpc_routes_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_grpc_routes_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_grpc_routes._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "returnPartialSuccess",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_grpc_routes_rest_flattened():
@@ -28163,6 +29867,9 @@ def test_list_grpc_routes_rest_pager(transport: str = "rest"):
 
         pager = client.list_grpc_routes(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, grpc_route.GrpcRoute) for i in results)
@@ -28223,19 +29930,19 @@ def test_get_grpc_route_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_grpc_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetGrpcRoute,
+        "_BaseGetGrpcRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_grpc_route._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -28281,15 +29988,6 @@ def test_get_grpc_route_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_grpc_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_grpc_route._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_grpc_route_rest_flattened():
@@ -28410,9 +30108,14 @@ def test_create_grpc_route_rest_required_fields(
     # verify fields with default values are dropped
     assert "grpcRouteId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_grpc_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateGrpcRoute,
+        "_BaseCreateGrpcRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -28422,12 +30125,8 @@ def test_create_grpc_route_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["grpcRouteId"] = "grpc_route_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_grpc_route._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("grpc_route_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("grpcRouteId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -28479,24 +30178,6 @@ def test_create_grpc_route_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_grpc_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_grpc_route._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("grpcRouteId",))
-        & set(
-            (
-                "parent",
-                "grpcRouteId",
-                "grpcRoute",
-            )
-        )
-    )
 
 
 def test_create_grpc_route_rest_flattened():
@@ -28614,19 +30295,20 @@ def test_update_grpc_route_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_grpc_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateGrpcRoute,
+        "_BaseUpdateGrpcRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_grpc_route._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -28668,15 +30350,6 @@ def test_update_grpc_route_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_grpc_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_grpc_route._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("grpcRoute",)))
 
 
 def test_update_grpc_route_rest_flattened():
@@ -28798,19 +30471,19 @@ def test_delete_grpc_route_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_grpc_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteGrpcRoute,
+        "_BaseDeleteGrpcRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_grpc_route._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -28853,15 +30526,6 @@ def test_delete_grpc_route_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_grpc_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_grpc_route._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_grpc_route_rest_flattened():
@@ -28974,27 +30638,29 @@ def test_list_http_routes_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_http_routes._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListHttpRoutes,
+        "_BaseListHttpRoutes__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_http_routes._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
-            "return_partial_success",
+            "filter",
+            "pageSize",
+            "pageToken",
+            "returnPartialSuccess",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -29040,24 +30706,6 @@ def test_list_http_routes_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_http_routes_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_http_routes._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "returnPartialSuccess",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_http_routes_rest_flattened():
@@ -29169,6 +30817,9 @@ def test_list_http_routes_rest_pager(transport: str = "rest"):
 
         pager = client.list_http_routes(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, http_route.HttpRoute) for i in results)
@@ -29229,19 +30880,19 @@ def test_get_http_route_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_http_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetHttpRoute,
+        "_BaseGetHttpRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_http_route._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29287,15 +30938,6 @@ def test_get_http_route_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_http_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_http_route._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_http_route_rest_flattened():
@@ -29416,9 +31058,14 @@ def test_create_http_route_rest_required_fields(
     # verify fields with default values are dropped
     assert "httpRouteId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_http_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateHttpRoute,
+        "_BaseCreateHttpRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -29428,12 +31075,13 @@ def test_create_http_route_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["httpRouteId"] = "http_route_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_http_route._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("http_route_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(
+        (
+            "httpRouteId",
+            "requestId",
+        )
+    )
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -29485,24 +31133,6 @@ def test_create_http_route_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_http_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_http_route._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("httpRouteId",))
-        & set(
-            (
-                "parent",
-                "httpRouteId",
-                "httpRoute",
-            )
-        )
-    )
 
 
 def test_create_http_route_rest_flattened():
@@ -29620,19 +31250,20 @@ def test_update_http_route_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_http_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateHttpRoute,
+        "_BaseUpdateHttpRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_http_route._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -29674,15 +31305,6 @@ def test_update_http_route_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_http_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_http_route._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("httpRoute",)))
 
 
 def test_update_http_route_rest_flattened():
@@ -29804,19 +31426,19 @@ def test_delete_http_route_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_http_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteHttpRoute,
+        "_BaseDeleteHttpRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_http_route._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -29859,15 +31481,6 @@ def test_delete_http_route_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_http_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_http_route._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_http_route_rest_flattened():
@@ -29978,27 +31591,28 @@ def test_list_tcp_routes_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_tcp_routes._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTcpRoutes,
+        "_BaseListTcpRoutes__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_tcp_routes._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
-            "return_partial_success",
+            "pageSize",
+            "pageToken",
+            "returnPartialSuccess",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -30044,24 +31658,6 @@ def test_list_tcp_routes_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_tcp_routes_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_tcp_routes._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "returnPartialSuccess",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_tcp_routes_rest_flattened():
@@ -30173,6 +31769,9 @@ def test_list_tcp_routes_rest_pager(transport: str = "rest"):
 
         pager = client.list_tcp_routes(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, tcp_route.TcpRoute) for i in results)
@@ -30231,19 +31830,19 @@ def test_get_tcp_route_rest_required_fields(request_type=tcp_route.GetTcpRouteRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_tcp_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetTcpRoute,
+        "_BaseGetTcpRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_tcp_route._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30289,15 +31888,6 @@ def test_get_tcp_route_rest_required_fields(request_type=tcp_route.GetTcpRouteRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_tcp_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_tcp_route._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_tcp_route_rest_flattened():
@@ -30418,9 +32008,14 @@ def test_create_tcp_route_rest_required_fields(
     # verify fields with default values are dropped
     assert "tcpRouteId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_tcp_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateTcpRoute,
+        "_BaseCreateTcpRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -30430,12 +32025,8 @@ def test_create_tcp_route_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["tcpRouteId"] = "tcp_route_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_tcp_route._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("tcp_route_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("tcpRouteId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -30487,24 +32078,6 @@ def test_create_tcp_route_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_tcp_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_tcp_route._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("tcpRouteId",))
-        & set(
-            (
-                "parent",
-                "tcpRouteId",
-                "tcpRoute",
-            )
-        )
-    )
 
 
 def test_create_tcp_route_rest_flattened():
@@ -30622,19 +32195,20 @@ def test_update_tcp_route_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_tcp_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateTcpRoute,
+        "_BaseUpdateTcpRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_tcp_route._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -30676,15 +32250,6 @@ def test_update_tcp_route_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_tcp_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_tcp_route._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("tcpRoute",)))
 
 
 def test_update_tcp_route_rest_flattened():
@@ -30806,19 +32371,19 @@ def test_delete_tcp_route_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_tcp_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteTcpRoute,
+        "_BaseDeleteTcpRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_tcp_route._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -30861,15 +32426,6 @@ def test_delete_tcp_route_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_tcp_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_tcp_route._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_tcp_route_rest_flattened():
@@ -30980,27 +32536,28 @@ def test_list_tls_routes_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_tls_routes._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTlsRoutes,
+        "_BaseListTlsRoutes__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_tls_routes._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
-            "return_partial_success",
+            "pageSize",
+            "pageToken",
+            "returnPartialSuccess",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31046,24 +32603,6 @@ def test_list_tls_routes_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_tls_routes_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_tls_routes._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "returnPartialSuccess",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_tls_routes_rest_flattened():
@@ -31175,6 +32714,9 @@ def test_list_tls_routes_rest_pager(transport: str = "rest"):
 
         pager = client.list_tls_routes(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, tls_route.TlsRoute) for i in results)
@@ -31233,19 +32775,19 @@ def test_get_tls_route_rest_required_fields(request_type=tls_route.GetTlsRouteRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_tls_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetTlsRoute,
+        "_BaseGetTlsRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_tls_route._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -31291,15 +32833,6 @@ def test_get_tls_route_rest_required_fields(request_type=tls_route.GetTlsRouteRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_tls_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_tls_route._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_tls_route_rest_flattened():
@@ -31420,9 +32953,14 @@ def test_create_tls_route_rest_required_fields(
     # verify fields with default values are dropped
     assert "tlsRouteId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_tls_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateTlsRoute,
+        "_BaseCreateTlsRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -31432,12 +32970,8 @@ def test_create_tls_route_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["tlsRouteId"] = "tls_route_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_tls_route._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("tls_route_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("tlsRouteId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -31489,24 +33023,6 @@ def test_create_tls_route_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_tls_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_tls_route._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("tlsRouteId",))
-        & set(
-            (
-                "parent",
-                "tlsRouteId",
-                "tlsRoute",
-            )
-        )
-    )
 
 
 def test_create_tls_route_rest_flattened():
@@ -31624,19 +33140,20 @@ def test_update_tls_route_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_tls_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateTlsRoute,
+        "_BaseUpdateTlsRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_tls_route._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -31678,15 +33195,6 @@ def test_update_tls_route_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_tls_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_tls_route._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("tlsRoute",)))
 
 
 def test_update_tls_route_rest_flattened():
@@ -31808,19 +33316,19 @@ def test_delete_tls_route_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_tls_route._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteTlsRoute,
+        "_BaseDeleteTlsRoute__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_tls_route._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -31863,15 +33371,6 @@ def test_delete_tls_route_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_tls_route_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_tls_route._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_tls_route_rest_flattened():
@@ -31987,26 +33486,27 @@ def test_list_service_bindings_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_service_bindings._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListServiceBindings,
+        "_BaseListServiceBindings__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_service_bindings._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -32052,23 +33552,6 @@ def test_list_service_bindings_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_service_bindings_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_service_bindings._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_service_bindings_rest_flattened():
@@ -32183,6 +33666,9 @@ def test_list_service_bindings_rest_pager(transport: str = "rest"):
 
         pager = client.list_service_bindings(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, service_binding.ServiceBinding) for i in results)
@@ -32247,19 +33733,19 @@ def test_get_service_binding_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_service_binding._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetServiceBinding,
+        "_BaseGetServiceBinding__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_service_binding._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32305,15 +33791,6 @@ def test_get_service_binding_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_service_binding_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_service_binding._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_service_binding_rest_flattened():
@@ -32438,9 +33915,14 @@ def test_create_service_binding_rest_required_fields(
     # verify fields with default values are dropped
     assert "serviceBindingId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_service_binding._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateServiceBinding,
+        "_BaseCreateServiceBinding__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -32450,12 +33932,8 @@ def test_create_service_binding_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["serviceBindingId"] = "service_binding_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_service_binding._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("service_binding_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("serviceBindingId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -32507,24 +33985,6 @@ def test_create_service_binding_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_service_binding_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_service_binding._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("serviceBindingId",))
-        & set(
-            (
-                "parent",
-                "serviceBindingId",
-                "serviceBinding",
-            )
-        )
-    )
 
 
 def test_create_service_binding_rest_flattened():
@@ -32646,19 +34106,20 @@ def test_update_service_binding_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_service_binding._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateServiceBinding,
+        "_BaseUpdateServiceBinding__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_service_binding._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -32700,15 +34161,6 @@ def test_update_service_binding_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_service_binding_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_service_binding._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("serviceBinding",)))
 
 
 def test_update_service_binding_rest_flattened():
@@ -32833,19 +34285,19 @@ def test_delete_service_binding_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_service_binding._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteServiceBinding,
+        "_BaseDeleteServiceBinding__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_service_binding._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -32888,15 +34340,6 @@ def test_delete_service_binding_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_service_binding_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_service_binding._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_service_binding_rest_flattened():
@@ -33006,27 +34449,28 @@ def test_list_meshes_rest_required_fields(request_type=mesh.ListMeshesRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_meshes._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListMeshes,
+        "_BaseListMeshes__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_meshes._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
-            "return_partial_success",
+            "pageSize",
+            "pageToken",
+            "returnPartialSuccess",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -33072,24 +34516,6 @@ def test_list_meshes_rest_required_fields(request_type=mesh.ListMeshesRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_meshes_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_meshes._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "returnPartialSuccess",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_meshes_rest_flattened():
@@ -33201,6 +34627,9 @@ def test_list_meshes_rest_pager(transport: str = "rest"):
 
         pager = client.list_meshes(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, mesh.Mesh) for i in results)
@@ -33259,19 +34688,19 @@ def test_get_mesh_rest_required_fields(request_type=mesh.GetMeshRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_mesh._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetMesh,
+        "_BaseGetMesh__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_mesh._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -33317,15 +34746,6 @@ def test_get_mesh_rest_required_fields(request_type=mesh.GetMeshRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_mesh_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_mesh._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_mesh_rest_flattened():
@@ -33440,9 +34860,14 @@ def test_create_mesh_rest_required_fields(request_type=gcn_mesh.CreateMeshReques
     # verify fields with default values are dropped
     assert "meshId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_mesh._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateMesh,
+        "_BaseCreateMesh__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -33452,12 +34877,8 @@ def test_create_mesh_rest_required_fields(request_type=gcn_mesh.CreateMeshReques
     jsonified_request["parent"] = "parent_value"
     jsonified_request["meshId"] = "mesh_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_mesh._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("mesh_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("meshId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -33509,24 +34930,6 @@ def test_create_mesh_rest_required_fields(request_type=gcn_mesh.CreateMeshReques
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_mesh_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_mesh._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("meshId",))
-        & set(
-            (
-                "parent",
-                "meshId",
-                "mesh",
-            )
-        )
-    )
 
 
 def test_create_mesh_rest_flattened():
@@ -33640,19 +35043,20 @@ def test_update_mesh_rest_required_fields(request_type=gcn_mesh.UpdateMeshReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_mesh._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateMesh,
+        "_BaseUpdateMesh__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_mesh._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -33694,15 +35098,6 @@ def test_update_mesh_rest_required_fields(request_type=gcn_mesh.UpdateMeshReques
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_mesh_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_mesh._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("mesh",)))
 
 
 def test_update_mesh_rest_flattened():
@@ -33818,19 +35213,19 @@ def test_delete_mesh_rest_required_fields(request_type=mesh.DeleteMeshRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_mesh._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteMesh,
+        "_BaseDeleteMesh__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_mesh._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -33873,15 +35268,6 @@ def test_delete_mesh_rest_required_fields(request_type=mesh.DeleteMeshRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_mesh_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_mesh._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_mesh_rest_flattened():
@@ -33995,26 +35381,27 @@ def test_list_service_lb_policies_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_service_lb_policies._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListServiceLbPolicies,
+        "_BaseListServiceLbPolicies__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_service_lb_policies._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -34062,23 +35449,6 @@ def test_list_service_lb_policies_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_service_lb_policies_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_service_lb_policies._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_service_lb_policies_rest_flattened():
@@ -34193,6 +35563,9 @@ def test_list_service_lb_policies_rest_pager(transport: str = "rest"):
 
         pager = client.list_service_lb_policies(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, service_lb_policy.ServiceLbPolicy) for i in results)
@@ -34258,19 +35631,19 @@ def test_get_service_lb_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_service_lb_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetServiceLbPolicy,
+        "_BaseGetServiceLbPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_service_lb_policy._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -34316,15 +35689,6 @@ def test_get_service_lb_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_service_lb_policy_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_service_lb_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_service_lb_policy_rest_flattened():
@@ -34449,9 +35813,14 @@ def test_create_service_lb_policy_rest_required_fields(
     # verify fields with default values are dropped
     assert "serviceLbPolicyId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_service_lb_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateServiceLbPolicy,
+        "_BaseCreateServiceLbPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -34463,12 +35832,8 @@ def test_create_service_lb_policy_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["serviceLbPolicyId"] = "service_lb_policy_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_service_lb_policy._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("service_lb_policy_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("serviceLbPolicyId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -34520,24 +35885,6 @@ def test_create_service_lb_policy_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_service_lb_policy_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_service_lb_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("serviceLbPolicyId",))
-        & set(
-            (
-                "parent",
-                "serviceLbPolicyId",
-                "serviceLbPolicy",
-            )
-        )
-    )
 
 
 def test_create_service_lb_policy_rest_flattened():
@@ -34659,19 +36006,20 @@ def test_update_service_lb_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_service_lb_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateServiceLbPolicy,
+        "_BaseUpdateServiceLbPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_service_lb_policy._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -34713,15 +36061,6 @@ def test_update_service_lb_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_service_lb_policy_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_service_lb_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("serviceLbPolicy",)))
 
 
 def test_update_service_lb_policy_rest_flattened():
@@ -34846,19 +36185,19 @@ def test_delete_service_lb_policy_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_service_lb_policy._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteServiceLbPolicy,
+        "_BaseDeleteServiceLbPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_service_lb_policy._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -34901,15 +36240,6 @@ def test_delete_service_lb_policy_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_service_lb_policy_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_service_lb_policy._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_delete_service_lb_policy_rest_flattened():
@@ -35026,19 +36356,19 @@ def test_get_gateway_route_view_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_gateway_route_view._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetGatewayRouteView,
+        "_BaseGetGatewayRouteView__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_gateway_route_view._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -35084,15 +36414,6 @@ def test_get_gateway_route_view_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_gateway_route_view_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_gateway_route_view._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_gateway_route_view_rest_flattened():
@@ -35210,19 +36531,19 @@ def test_get_mesh_route_view_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_mesh_route_view._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetMeshRouteView,
+        "_BaseGetMeshRouteView__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_mesh_route_view._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -35268,15 +36589,6 @@ def test_get_mesh_route_view_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_mesh_route_view_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_mesh_route_view._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_mesh_route_view_rest_flattened():
@@ -35395,26 +36707,27 @@ def test_list_gateway_route_views_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_gateway_route_views._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListGatewayRouteViews,
+        "_BaseListGatewayRouteViews__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_gateway_route_views._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -35460,23 +36773,6 @@ def test_list_gateway_route_views_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_gateway_route_views_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_gateway_route_views._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_gateway_route_views_rest_flattened():
@@ -35595,6 +36891,9 @@ def test_list_gateway_route_views_rest_pager(transport: str = "rest"):
 
         pager = client.list_gateway_route_views(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, route_view.GatewayRouteView) for i in results)
@@ -35660,26 +36959,27 @@ def test_list_mesh_route_views_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_mesh_route_views._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListMeshRouteViews,
+        "_BaseListMeshRouteViews__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_mesh_route_views._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -35725,23 +37025,6 @@ def test_list_mesh_route_views_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_mesh_route_views_rest_unset_required_fields():
-    transport = transports.NetworkServicesRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_mesh_route_views._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_mesh_route_views_rest_flattened():
@@ -35856,6 +37139,9 @@ def test_list_mesh_route_views_rest_pager(transport: str = "rest"):
 
         pager = client.list_mesh_route_views(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, route_view.MeshRouteView) for i in results)
@@ -35863,6 +37149,990 @@ def test_list_mesh_route_views_rest_pager(transport: str = "rest"):
         pages = list(client.list_mesh_route_views(request=sample_request).pages)
         for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
             assert page_.raw_page.next_page_token == token
+
+
+def test_list_agent_gateways_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetworkServicesClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.list_agent_gateways in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.list_agent_gateways] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.list_agent_gateways(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.list_agent_gateways(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_list_agent_gateways_rest_required_fields(
+    request_type=agent_gateway.ListAgentGatewaysRequest,
+):
+    transport_class = transports.NetworkServicesRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseListAgentGateways,
+        "_BaseListAgentGateways__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["parent"] = "parent_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(
+        (
+            "pageSize",
+            "pageToken",
+            "returnPartialSuccess",
+        )
+    )
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = agent_gateway.ListAgentGatewaysResponse()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = agent_gateway.ListAgentGatewaysResponse.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.list_agent_gateways(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_list_agent_gateways_rest_flattened():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = agent_gateway.ListAgentGatewaysResponse()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "projects/sample1/locations/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = agent_gateway.ListAgentGatewaysResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.list_agent_gateways(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=projects/*/locations/*}/agentGateways"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_list_agent_gateways_rest_flattened_error(transport: str = "rest"):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.list_agent_gateways(
+            agent_gateway.ListAgentGatewaysRequest(),
+            parent="parent_value",
+        )
+
+
+def test_list_agent_gateways_rest_pager(transport: str = "rest"):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # TODO(kbandes): remove this mock unless there's a good reason for it.
+        # with mock.patch.object(path_template, 'transcode') as transcode:
+        # Set the response as a series of pages
+        response = (
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                ],
+                next_page_token="abc",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[],
+                next_page_token="def",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                ],
+                next_page_token="ghi",
+            ),
+            agent_gateway.ListAgentGatewaysResponse(
+                agent_gateways=[
+                    agent_gateway.AgentGateway(),
+                    agent_gateway.AgentGateway(),
+                ],
+            ),
+        )
+        # Two responses for two calls
+        response = response + response
+
+        # Wrap the values into proper Response objs
+        response = tuple(
+            agent_gateway.ListAgentGatewaysResponse.to_json(x) for x in response
+        )
+        return_values = tuple(Response() for i in response)
+        for return_val, response_val in zip(return_values, response):
+            return_val._content = response_val.encode("UTF-8")
+            return_val.status_code = 200
+        req.side_effect = return_values
+
+        sample_request = {"parent": "projects/sample1/locations/sample2"}
+
+        pager = client.list_agent_gateways(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
+        results = list(pager)
+        assert len(results) == 6
+        assert all(isinstance(i, agent_gateway.AgentGateway) for i in results)
+
+        pages = list(client.list_agent_gateways(request=sample_request).pages)
+        for page_, token in zip(pages, ["abc", "def", "ghi", ""]):
+            assert page_.raw_page.next_page_token == token
+
+
+def test_get_agent_gateway_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetworkServicesClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert client._transport.get_agent_gateway in client._transport._wrapped_methods
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.get_agent_gateway] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.get_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        client.get_agent_gateway(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_get_agent_gateway_rest_required_fields(
+    request_type=agent_gateway.GetAgentGatewayRequest,
+):
+    transport_class = transports.NetworkServicesRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseGetAgentGateway,
+        "_BaseGetAgentGateway__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = agent_gateway.AgentGateway()
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "get",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+
+            # Convert return value to protobuf type
+            return_value = agent_gateway.AgentGateway.pb(return_value)
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.get_agent_gateway(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_get_agent_gateway_rest_flattened():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = agent_gateway.AgentGateway()
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/agentGateways/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        # Convert return value to protobuf type
+        return_value = agent_gateway.AgentGateway.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.get_agent_gateway(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/agentGateways/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_get_agent_gateway_rest_flattened_error(transport: str = "rest"):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.get_agent_gateway(
+            agent_gateway.GetAgentGatewayRequest(),
+            name="name_value",
+        )
+
+
+def test_create_agent_gateway_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetworkServicesClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.create_agent_gateway in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.create_agent_gateway] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.create_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.create_agent_gateway(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_create_agent_gateway_rest_required_fields(
+    request_type=gcn_agent_gateway.CreateAgentGatewayRequest,
+):
+    transport_class = transports.NetworkServicesRestTransport
+
+    request_init = {}
+    request_init["parent"] = ""
+    request_init["agent_gateway_id"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+    assert "agentGatewayId" not in jsonified_request
+
+    default_values = getattr(
+        transport_class._BaseCreateAgentGateway,
+        "_BaseCreateAgentGateway__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+    assert "agentGatewayId" in jsonified_request
+    assert jsonified_request["agentGatewayId"] == request_init["agent_gateway_id"]
+
+    jsonified_request["parent"] = "parent_value"
+    jsonified_request["agentGatewayId"] = "agent_gateway_id_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("agentGatewayId",))
+
+    # verify required fields with non-default values are left alone
+    assert "parent" in jsonified_request
+    assert jsonified_request["parent"] == "parent_value"
+    assert "agentGatewayId" in jsonified_request
+    assert jsonified_request["agentGatewayId"] == "agent_gateway_id_value"
+
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "post",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.create_agent_gateway(request)
+
+            expected_params = [
+                (
+                    "agentGatewayId",
+                    "",
+                ),
+                ("$alt", "json;enum-encoding=int"),
+            ]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_create_agent_gateway_rest_flattened():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {"parent": "projects/sample1/locations/sample2"}
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            parent="parent_value",
+            agent_gateway=gcn_agent_gateway.AgentGateway(
+                google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                    governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+                )
+            ),
+            agent_gateway_id="agent_gateway_id_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.create_agent_gateway(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{parent=projects/*/locations/*}/agentGateways"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_create_agent_gateway_rest_flattened_error(transport: str = "rest"):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.create_agent_gateway(
+            gcn_agent_gateway.CreateAgentGatewayRequest(),
+            parent="parent_value",
+            agent_gateway=gcn_agent_gateway.AgentGateway(
+                google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                    governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+                )
+            ),
+            agent_gateway_id="agent_gateway_id_value",
+        )
+
+
+def test_update_agent_gateway_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetworkServicesClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.update_agent_gateway in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.update_agent_gateway] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.update_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.update_agent_gateway(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_update_agent_gateway_rest_required_fields(
+    request_type=gcn_agent_gateway.UpdateAgentGatewayRequest,
+):
+    transport_class = transports.NetworkServicesRestTransport
+
+    request_init = {}
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseUpdateAgentGateway,
+        "_BaseUpdateAgentGateway__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("updateMask",))
+
+    # verify required fields with non-default values are left alone
+
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "patch",
+                "query_params": pb_request,
+            }
+            transcode_result["body"] = pb_request
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.update_agent_gateway(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_update_agent_gateway_rest_flattened():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "agent_gateway": {
+                "name": "projects/sample1/locations/sample2/agentGateways/sample3"
+            }
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            agent_gateway=gcn_agent_gateway.AgentGateway(
+                google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                    governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+                )
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.update_agent_gateway(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{agent_gateway.name=projects/*/locations/*/agentGateways/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_update_agent_gateway_rest_flattened_error(transport: str = "rest"):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.update_agent_gateway(
+            gcn_agent_gateway.UpdateAgentGatewayRequest(),
+            agent_gateway=gcn_agent_gateway.AgentGateway(
+                google_managed=gcn_agent_gateway.AgentGateway.GoogleManaged(
+                    governed_access_path=gcn_agent_gateway.AgentGateway.GoogleManaged.GovernedAccessPath.AGENT_TO_ANYWHERE
+                )
+            ),
+            update_mask=field_mask_pb2.FieldMask(paths=["paths_value"]),
+        )
+
+
+def test_delete_agent_gateway_rest_use_cached_wrapped_rpc():
+    # Clients should use _prep_wrapped_messages to create cached wrapped rpcs,
+    # instead of constructing them on each call
+    with mock.patch("google.api_core.gapic_v1.method.wrap_method") as wrapper_fn:
+        client = NetworkServicesClient(
+            credentials=ga_credentials.AnonymousCredentials(),
+            transport="rest",
+        )
+
+        # Should wrap all calls on client creation
+        assert wrapper_fn.call_count > 0
+        wrapper_fn.reset_mock()
+
+        # Ensure method has been cached
+        assert (
+            client._transport.delete_agent_gateway in client._transport._wrapped_methods
+        )
+
+        # Replace cached wrapped function with mock
+        mock_rpc = mock.Mock()
+        mock_rpc.return_value.name = (
+            "foo"  # operation_request.operation in compute client(s) expect a string.
+        )
+        client._transport._wrapped_methods[client._transport.delete_agent_gateway] = (
+            mock_rpc
+        )
+
+        request = {}
+        client.delete_agent_gateway(request)
+
+        # Establish that the underlying gRPC stub method was called.
+        assert mock_rpc.call_count == 1
+
+        # Operation methods build a cached wrapper on first rpc call
+        # subsequent calls should use the cached wrapper
+        wrapper_fn.reset_mock()
+
+        client.delete_agent_gateway(request)
+
+        # Establish that a new wrapper was not created for this call
+        assert wrapper_fn.call_count == 0
+        assert mock_rpc.call_count == 2
+
+
+def test_delete_agent_gateway_rest_required_fields(
+    request_type=agent_gateway.DeleteAgentGatewayRequest,
+):
+    transport_class = transports.NetworkServicesRestTransport
+
+    request_init = {}
+    request_init["name"] = ""
+    request = request_type(**request_init)
+    pb_request = request_type.pb(request)
+    jsonified_request = json.loads(
+        json_format.MessageToJson(pb_request, use_integers_for_enums=False)
+    )
+
+    # verify fields with default values are dropped
+
+    default_values = getattr(
+        transport_class._BaseDeleteAgentGateway,
+        "_BaseDeleteAgentGateway__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
+    jsonified_request.update(unset_fields)
+
+    # verify required fields with default values are now present
+
+    jsonified_request["name"] = "name_value"
+
+    # Check that path parameters and body parameters are not mixing in.
+    assert not set(unset_fields) - set(("etag",))
+
+    # verify required fields with non-default values are left alone
+    assert "name" in jsonified_request
+    assert jsonified_request["name"] == "name_value"
+
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+    request = request_type(**request_init)
+
+    # Designate an appropriate value for the returned response.
+    return_value = operations_pb2.Operation(name="operations/spam")
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(Session, "request") as req:
+        # We need to mock transcode() because providing default values
+        # for required fields will fail the real version if the http_options
+        # expect actual values for those fields.
+        with mock.patch.object(path_template, "transcode") as transcode:
+            # A uri without fields and an empty body will force all the
+            # request fields to show up in the query_params.
+            pb_request = request_type.pb(request)
+            transcode_result = {
+                "uri": "v1/sample_method",
+                "method": "delete",
+                "query_params": pb_request,
+            }
+            transcode.return_value = transcode_result
+
+            response_value = Response()
+            response_value.status_code = 200
+            json_return_value = json_format.MessageToJson(return_value)
+
+            response_value._content = json_return_value.encode("UTF-8")
+            req.return_value = response_value
+            req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+            response = client.delete_agent_gateway(request)
+
+            expected_params = [("$alt", "json;enum-encoding=int")]
+            actual_params = req.call_args.kwargs["params"]
+            assert sorted(expected_params) == sorted(actual_params)
+
+
+def test_delete_agent_gateway_rest_flattened():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # get arguments that satisfy an http rule for this method
+        sample_request = {
+            "name": "projects/sample1/locations/sample2/agentGateways/sample3"
+        }
+
+        # get truthy value for each flattened field
+        mock_args = dict(
+            name="name_value",
+        )
+        mock_args.update(sample_request)
+
+        # Wrap the value into a proper Response obj
+        response_value = Response()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value._content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+
+        client.delete_agent_gateway(**mock_args)
+
+        # Establish that the underlying call was made with the expected
+        # request object values.
+        assert len(req.mock_calls) == 1
+        _, args, _ = req.mock_calls[0]
+        assert path_template.validate(
+            "%s/v1/{name=projects/*/locations/*/agentGateways/*}"
+            % client.transport._host,
+            args[1],
+        )
+
+
+def test_delete_agent_gateway_rest_flattened_error(transport: str = "rest"):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport=transport,
+    )
+
+    # Attempting to call a method with both a request object and flattened
+    # fields is an error.
+    with pytest.raises(ValueError):
+        client.delete_agent_gateway(
+            agent_gateway.DeleteAgentGatewayRequest(),
+            name="name_value",
+        )
 
 
 def test_credentials_transport_error():
@@ -35990,7 +38260,6 @@ def test_list_endpoint_policies_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = endpoint_policy.ListEndpointPoliciesRequest()
-
         assert args[0] == request_msg
 
 
@@ -36013,7 +38282,6 @@ def test_get_endpoint_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = endpoint_policy.GetEndpointPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -36036,7 +38304,6 @@ def test_create_endpoint_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_endpoint_policy.CreateEndpointPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -36059,7 +38326,6 @@ def test_update_endpoint_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_endpoint_policy.UpdateEndpointPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -36082,7 +38348,6 @@ def test_delete_endpoint_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = endpoint_policy.DeleteEndpointPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -36105,7 +38370,6 @@ def test_list_wasm_plugin_versions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.ListWasmPluginVersionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -36128,7 +38392,6 @@ def test_get_wasm_plugin_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.GetWasmPluginVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -36151,7 +38414,6 @@ def test_create_wasm_plugin_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.CreateWasmPluginVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -36174,7 +38436,6 @@ def test_delete_wasm_plugin_version_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.DeleteWasmPluginVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -36197,7 +38458,6 @@ def test_list_wasm_plugins_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.ListWasmPluginsRequest()
-
         assert args[0] == request_msg
 
 
@@ -36218,7 +38478,6 @@ def test_get_wasm_plugin_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.GetWasmPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -36241,7 +38500,6 @@ def test_create_wasm_plugin_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.CreateWasmPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -36264,7 +38522,6 @@ def test_update_wasm_plugin_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.UpdateWasmPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -36287,7 +38544,6 @@ def test_delete_wasm_plugin_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.DeleteWasmPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -36308,7 +38564,6 @@ def test_list_gateways_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gateway.ListGatewaysRequest()
-
         assert args[0] == request_msg
 
 
@@ -36329,7 +38584,6 @@ def test_get_gateway_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gateway.GetGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -36350,7 +38604,6 @@ def test_create_gateway_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_gateway.CreateGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -36371,7 +38624,6 @@ def test_update_gateway_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_gateway.UpdateGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -36392,7 +38644,6 @@ def test_delete_gateway_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gateway.DeleteGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -36413,7 +38664,6 @@ def test_list_grpc_routes_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = grpc_route.ListGrpcRoutesRequest()
-
         assert args[0] == request_msg
 
 
@@ -36434,7 +38684,6 @@ def test_get_grpc_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = grpc_route.GetGrpcRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36457,7 +38706,6 @@ def test_create_grpc_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_grpc_route.CreateGrpcRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36480,7 +38728,6 @@ def test_update_grpc_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_grpc_route.UpdateGrpcRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36503,7 +38750,6 @@ def test_delete_grpc_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = grpc_route.DeleteGrpcRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36524,7 +38770,6 @@ def test_list_http_routes_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = http_route.ListHttpRoutesRequest()
-
         assert args[0] == request_msg
 
 
@@ -36545,7 +38790,6 @@ def test_get_http_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = http_route.GetHttpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36568,7 +38812,6 @@ def test_create_http_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_http_route.CreateHttpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36591,7 +38834,6 @@ def test_update_http_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_http_route.UpdateHttpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36614,7 +38856,6 @@ def test_delete_http_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = http_route.DeleteHttpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36635,7 +38876,6 @@ def test_list_tcp_routes_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tcp_route.ListTcpRoutesRequest()
-
         assert args[0] == request_msg
 
 
@@ -36656,7 +38896,6 @@ def test_get_tcp_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tcp_route.GetTcpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36677,7 +38916,6 @@ def test_create_tcp_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_tcp_route.CreateTcpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36698,7 +38936,6 @@ def test_update_tcp_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_tcp_route.UpdateTcpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36719,7 +38956,6 @@ def test_delete_tcp_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tcp_route.DeleteTcpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36740,7 +38976,6 @@ def test_list_tls_routes_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tls_route.ListTlsRoutesRequest()
-
         assert args[0] == request_msg
 
 
@@ -36761,7 +38996,6 @@ def test_get_tls_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tls_route.GetTlsRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36782,7 +39016,6 @@ def test_create_tls_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_tls_route.CreateTlsRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36803,7 +39036,6 @@ def test_update_tls_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_tls_route.UpdateTlsRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36824,7 +39056,6 @@ def test_delete_tls_route_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tls_route.DeleteTlsRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -36847,7 +39078,6 @@ def test_list_service_bindings_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_binding.ListServiceBindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -36870,7 +39100,6 @@ def test_get_service_binding_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_binding.GetServiceBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -36893,7 +39122,6 @@ def test_create_service_binding_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_service_binding.CreateServiceBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -36916,7 +39144,6 @@ def test_update_service_binding_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_service_binding.UpdateServiceBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -36939,7 +39166,6 @@ def test_delete_service_binding_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_binding.DeleteServiceBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -36960,7 +39186,6 @@ def test_list_meshes_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = mesh.ListMeshesRequest()
-
         assert args[0] == request_msg
 
 
@@ -36981,7 +39206,6 @@ def test_get_mesh_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = mesh.GetMeshRequest()
-
         assert args[0] == request_msg
 
 
@@ -37002,7 +39226,6 @@ def test_create_mesh_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_mesh.CreateMeshRequest()
-
         assert args[0] == request_msg
 
 
@@ -37023,7 +39246,6 @@ def test_update_mesh_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_mesh.UpdateMeshRequest()
-
         assert args[0] == request_msg
 
 
@@ -37044,7 +39266,6 @@ def test_delete_mesh_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = mesh.DeleteMeshRequest()
-
         assert args[0] == request_msg
 
 
@@ -37067,7 +39288,6 @@ def test_list_service_lb_policies_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_lb_policy.ListServiceLbPoliciesRequest()
-
         assert args[0] == request_msg
 
 
@@ -37090,7 +39310,6 @@ def test_get_service_lb_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_lb_policy.GetServiceLbPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -37113,7 +39332,6 @@ def test_create_service_lb_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_service_lb_policy.CreateServiceLbPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -37136,7 +39354,6 @@ def test_update_service_lb_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_service_lb_policy.UpdateServiceLbPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -37159,7 +39376,6 @@ def test_delete_service_lb_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_lb_policy.DeleteServiceLbPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -37182,7 +39398,6 @@ def test_get_gateway_route_view_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = route_view.GetGatewayRouteViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -37205,7 +39420,6 @@ def test_get_mesh_route_view_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = route_view.GetMeshRouteViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -37228,7 +39442,6 @@ def test_list_gateway_route_views_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = route_view.ListGatewayRouteViewsRequest()
-
         assert args[0] == request_msg
 
 
@@ -37251,7 +39464,116 @@ def test_list_mesh_route_views_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = route_view.ListMeshRouteViewsRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_agent_gateways_empty_call_grpc():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_agent_gateways), "__call__"
+    ) as call:
+        call.return_value = agent_gateway.ListAgentGatewaysResponse()
+        client.list_agent_gateways(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = agent_gateway.ListAgentGatewaysRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_agent_gateway_empty_call_grpc():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_agent_gateway), "__call__"
+    ) as call:
+        call.return_value = agent_gateway.AgentGateway()
+        client.get_agent_gateway(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = agent_gateway.GetAgentGatewayRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_agent_gateway_empty_call_grpc():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_agent_gateway), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.create_agent_gateway(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gcn_agent_gateway.CreateAgentGatewayRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_agent_gateway_empty_call_grpc():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_agent_gateway), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.update_agent_gateway(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gcn_agent_gateway.UpdateAgentGatewayRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_agent_gateway_empty_call_grpc():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="grpc",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_agent_gateway), "__call__"
+    ) as call:
+        call.return_value = operations_pb2.Operation(name="operations/op")
+        client.delete_agent_gateway(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = agent_gateway.DeleteAgentGatewayRequest()
         assert args[0] == request_msg
 
 
@@ -37295,7 +39617,6 @@ async def test_list_endpoint_policies_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = endpoint_policy.ListEndpointPoliciesRequest()
-
         assert args[0] == request_msg
 
 
@@ -37329,7 +39650,6 @@ async def test_get_endpoint_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = endpoint_policy.GetEndpointPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -37356,7 +39676,6 @@ async def test_create_endpoint_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_endpoint_policy.CreateEndpointPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -37383,7 +39702,6 @@ async def test_update_endpoint_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_endpoint_policy.UpdateEndpointPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -37410,7 +39728,6 @@ async def test_delete_endpoint_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = endpoint_policy.DeleteEndpointPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -37440,7 +39757,6 @@ async def test_list_wasm_plugin_versions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.ListWasmPluginVersionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -37473,7 +39789,6 @@ async def test_get_wasm_plugin_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.GetWasmPluginVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -37500,7 +39815,6 @@ async def test_create_wasm_plugin_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.CreateWasmPluginVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -37527,7 +39841,6 @@ async def test_delete_wasm_plugin_version_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.DeleteWasmPluginVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -37557,7 +39870,6 @@ async def test_list_wasm_plugins_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.ListWasmPluginsRequest()
-
         assert args[0] == request_msg
 
 
@@ -37586,7 +39898,6 @@ async def test_get_wasm_plugin_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.GetWasmPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -37613,7 +39924,6 @@ async def test_create_wasm_plugin_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.CreateWasmPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -37640,7 +39950,6 @@ async def test_update_wasm_plugin_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.UpdateWasmPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -37667,7 +39976,6 @@ async def test_delete_wasm_plugin_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.DeleteWasmPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -37695,7 +40003,6 @@ async def test_list_gateways_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gateway.ListGatewaysRequest()
-
         assert args[0] == request_msg
 
 
@@ -37719,6 +40026,7 @@ async def test_get_gateway_empty_call_grpc_asyncio():
                 type_=gateway.Gateway.Type.OPEN_MESH,
                 addresses=["addresses_value"],
                 ports=[568],
+                all_ports=True,
                 scope="scope_value",
                 server_tls_policy="server_tls_policy_value",
                 certificate_urls=["certificate_urls_value"],
@@ -37728,6 +40036,7 @@ async def test_get_gateway_empty_call_grpc_asyncio():
                 ip_version=gateway.Gateway.IpVersion.IPV4,
                 envoy_headers=common.EnvoyHeaders.NONE,
                 routing_mode=gateway.Gateway.RoutingMode.NEXT_HOP_ROUTING_MODE,
+                allow_global_access=True,
             )
         )
         await client.get_gateway(request=None)
@@ -37736,7 +40045,6 @@ async def test_get_gateway_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gateway.GetGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -37761,7 +40069,6 @@ async def test_create_gateway_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_gateway.CreateGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -37786,7 +40093,6 @@ async def test_update_gateway_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_gateway.UpdateGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -37811,7 +40117,6 @@ async def test_delete_gateway_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gateway.DeleteGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -37839,7 +40144,6 @@ async def test_list_grpc_routes_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = grpc_route.ListGrpcRoutesRequest()
-
         assert args[0] == request_msg
 
 
@@ -37871,7 +40175,6 @@ async def test_get_grpc_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = grpc_route.GetGrpcRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -37898,7 +40201,6 @@ async def test_create_grpc_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_grpc_route.CreateGrpcRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -37925,7 +40227,6 @@ async def test_update_grpc_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_grpc_route.UpdateGrpcRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -37952,7 +40253,6 @@ async def test_delete_grpc_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = grpc_route.DeleteGrpcRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -37980,7 +40280,6 @@ async def test_list_http_routes_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = http_route.ListHttpRoutesRequest()
-
         assert args[0] == request_msg
 
 
@@ -38012,7 +40311,6 @@ async def test_get_http_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = http_route.GetHttpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -38039,7 +40337,6 @@ async def test_create_http_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_http_route.CreateHttpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -38066,7 +40363,6 @@ async def test_update_http_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_http_route.UpdateHttpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -38093,7 +40389,6 @@ async def test_delete_http_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = http_route.DeleteHttpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -38121,7 +40416,6 @@ async def test_list_tcp_routes_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tcp_route.ListTcpRoutesRequest()
-
         assert args[0] == request_msg
 
 
@@ -38152,7 +40446,6 @@ async def test_get_tcp_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tcp_route.GetTcpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -38177,7 +40470,6 @@ async def test_create_tcp_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_tcp_route.CreateTcpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -38202,7 +40494,6 @@ async def test_update_tcp_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_tcp_route.UpdateTcpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -38227,7 +40518,6 @@ async def test_delete_tcp_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tcp_route.DeleteTcpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -38255,7 +40545,6 @@ async def test_list_tls_routes_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tls_route.ListTlsRoutesRequest()
-
         assert args[0] == request_msg
 
 
@@ -38278,6 +40567,7 @@ async def test_get_tls_route_empty_call_grpc_asyncio():
                 description="description_value",
                 meshes=["meshes_value"],
                 gateways=["gateways_value"],
+                target_proxies=["target_proxies_value"],
             )
         )
         await client.get_tls_route(request=None)
@@ -38286,7 +40576,6 @@ async def test_get_tls_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tls_route.GetTlsRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -38311,7 +40600,6 @@ async def test_create_tls_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_tls_route.CreateTlsRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -38336,7 +40624,6 @@ async def test_update_tls_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_tls_route.UpdateTlsRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -38361,7 +40648,6 @@ async def test_delete_tls_route_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tls_route.DeleteTlsRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -38391,7 +40677,6 @@ async def test_list_service_bindings_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_binding.ListServiceBindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -38423,7 +40708,6 @@ async def test_get_service_binding_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_binding.GetServiceBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -38450,7 +40734,6 @@ async def test_create_service_binding_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_service_binding.CreateServiceBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -38477,7 +40760,6 @@ async def test_update_service_binding_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_service_binding.UpdateServiceBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -38504,7 +40786,6 @@ async def test_delete_service_binding_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_binding.DeleteServiceBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -38532,7 +40813,6 @@ async def test_list_meshes_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = mesh.ListMeshesRequest()
-
         assert args[0] == request_msg
 
 
@@ -38563,7 +40843,6 @@ async def test_get_mesh_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = mesh.GetMeshRequest()
-
         assert args[0] == request_msg
 
 
@@ -38588,7 +40867,6 @@ async def test_create_mesh_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_mesh.CreateMeshRequest()
-
         assert args[0] == request_msg
 
 
@@ -38613,7 +40891,6 @@ async def test_update_mesh_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_mesh.UpdateMeshRequest()
-
         assert args[0] == request_msg
 
 
@@ -38638,7 +40915,6 @@ async def test_delete_mesh_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = mesh.DeleteMeshRequest()
-
         assert args[0] == request_msg
 
 
@@ -38668,7 +40944,6 @@ async def test_list_service_lb_policies_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_lb_policy.ListServiceLbPoliciesRequest()
-
         assert args[0] == request_msg
 
 
@@ -38699,7 +40974,6 @@ async def test_get_service_lb_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_lb_policy.GetServiceLbPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -38726,7 +41000,6 @@ async def test_create_service_lb_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_service_lb_policy.CreateServiceLbPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -38753,7 +41026,6 @@ async def test_update_service_lb_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_service_lb_policy.UpdateServiceLbPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -38780,7 +41052,6 @@ async def test_delete_service_lb_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_lb_policy.DeleteServiceLbPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -38813,7 +41084,6 @@ async def test_get_gateway_route_view_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = route_view.GetGatewayRouteViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -38846,7 +41116,6 @@ async def test_get_mesh_route_view_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = route_view.GetMeshRouteViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -38876,7 +41145,6 @@ async def test_list_gateway_route_views_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = route_view.ListGatewayRouteViewsRequest()
-
         assert args[0] == request_msg
 
 
@@ -38906,7 +41174,145 @@ async def test_list_mesh_route_views_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = route_view.ListMeshRouteViewsRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_list_agent_gateways_empty_call_grpc_asyncio():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_agent_gateways), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            agent_gateway.ListAgentGatewaysResponse(
+                next_page_token="next_page_token_value",
+                unreachable=["unreachable_value"],
+            )
+        )
+        await client.list_agent_gateways(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = agent_gateway.ListAgentGatewaysRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_get_agent_gateway_empty_call_grpc_asyncio():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            agent_gateway.AgentGateway(
+                name="name_value",
+                description="description_value",
+                etag="etag_value",
+                protocols=[agent_gateway.AgentGateway.Protocol.MCP],
+                registries=["registries_value"],
+            )
+        )
+        await client.get_agent_gateway(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = agent_gateway.GetAgentGatewayRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_create_agent_gateway_empty_call_grpc_asyncio():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.create_agent_gateway(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gcn_agent_gateway.CreateAgentGatewayRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_update_agent_gateway_empty_call_grpc_asyncio():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.update_agent_gateway(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gcn_agent_gateway.UpdateAgentGatewayRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+@pytest.mark.asyncio
+async def test_delete_agent_gateway_empty_call_grpc_asyncio():
+    client = NetworkServicesAsyncClient(
+        credentials=async_anonymous_credentials(),
+        transport="grpc_asyncio",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_agent_gateway), "__call__"
+    ) as call:
+        # Designate an appropriate return value for the call.
+        call.return_value = grpc_helpers_async.FakeUnaryUnaryCall(
+            operations_pb2.Operation(name="operations/spam")
+        )
+        await client.delete_agent_gateway(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = agent_gateway.DeleteAgentGatewayRequest()
         assert args[0] == request_msg
 
 
@@ -41396,6 +43802,7 @@ def test_get_gateway_rest_call_success(request_type):
             type_=gateway.Gateway.Type.OPEN_MESH,
             addresses=["addresses_value"],
             ports=[568],
+            all_ports=True,
             scope="scope_value",
             server_tls_policy="server_tls_policy_value",
             certificate_urls=["certificate_urls_value"],
@@ -41405,6 +43812,7 @@ def test_get_gateway_rest_call_success(request_type):
             ip_version=gateway.Gateway.IpVersion.IPV4,
             envoy_headers=common.EnvoyHeaders.NONE,
             routing_mode=gateway.Gateway.RoutingMode.NEXT_HOP_ROUTING_MODE,
+            allow_global_access=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -41427,6 +43835,7 @@ def test_get_gateway_rest_call_success(request_type):
     assert response.type_ == gateway.Gateway.Type.OPEN_MESH
     assert response.addresses == ["addresses_value"]
     assert response.ports == [568]
+    assert response.all_ports is True
     assert response.scope == "scope_value"
     assert response.server_tls_policy == "server_tls_policy_value"
     assert response.certificate_urls == ["certificate_urls_value"]
@@ -41436,6 +43845,7 @@ def test_get_gateway_rest_call_success(request_type):
     assert response.ip_version == gateway.Gateway.IpVersion.IPV4
     assert response.envoy_headers == common.EnvoyHeaders.NONE
     assert response.routing_mode == gateway.Gateway.RoutingMode.NEXT_HOP_ROUTING_MODE
+    assert response.allow_global_access is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -41548,6 +43958,7 @@ def test_create_gateway_rest_call_success(request_type):
         "type_": 1,
         "addresses": ["addresses_value1", "addresses_value2"],
         "ports": [569, 570],
+        "all_ports": True,
         "scope": "scope_value",
         "server_tls_policy": "server_tls_policy_value",
         "certificate_urls": ["certificate_urls_value1", "certificate_urls_value2"],
@@ -41557,6 +43968,7 @@ def test_create_gateway_rest_call_success(request_type):
         "ip_version": 1,
         "envoy_headers": 1,
         "routing_mode": 1,
+        "allow_global_access": True,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -41763,6 +44175,7 @@ def test_update_gateway_rest_call_success(request_type):
         "type_": 1,
         "addresses": ["addresses_value1", "addresses_value2"],
         "ports": [569, 570],
+        "all_ports": True,
         "scope": "scope_value",
         "server_tls_policy": "server_tls_policy_value",
         "certificate_urls": ["certificate_urls_value1", "certificate_urls_value2"],
@@ -41772,6 +44185,7 @@ def test_update_gateway_rest_call_success(request_type):
         "ip_version": 1,
         "envoy_headers": 1,
         "routing_mode": 1,
+        "allow_global_access": True,
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
@@ -44978,6 +47392,7 @@ def test_get_tls_route_rest_call_success(request_type):
             description="description_value",
             meshes=["meshes_value"],
             gateways=["gateways_value"],
+            target_proxies=["target_proxies_value"],
         )
 
         # Wrap the value into a proper Response obj
@@ -44999,6 +47414,7 @@ def test_get_tls_route_rest_call_success(request_type):
     assert response.description == "description_value"
     assert response.meshes == ["meshes_value"]
     assert response.gateways == ["gateways_value"]
+    assert response.target_proxies == ["target_proxies_value"]
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -45128,6 +47544,7 @@ def test_create_tls_route_rest_call_success(request_type):
         ],
         "meshes": ["meshes_value1", "meshes_value2"],
         "gateways": ["gateways_value1", "gateways_value2"],
+        "target_proxies": ["target_proxies_value1", "target_proxies_value2"],
         "labels": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
@@ -45351,6 +47768,7 @@ def test_update_tls_route_rest_call_success(request_type):
         ],
         "meshes": ["meshes_value1", "meshes_value2"],
         "gateways": ["gateways_value1", "gateways_value2"],
+        "target_proxies": ["target_proxies_value1", "target_proxies_value2"],
         "labels": {},
     }
     # The version of a generated dependency at test runtime may differ from the version used during generation.
@@ -48638,6 +51056,885 @@ def test_list_mesh_route_views_rest_interceptors(null_interceptor):
         post_with_metadata.assert_called_once()
 
 
+def test_list_agent_gateways_rest_bad_request(
+    request_type=agent_gateway.ListAgentGatewaysRequest,
+):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.list_agent_gateways(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent_gateway.ListAgentGatewaysRequest,
+        dict,
+    ],
+)
+def test_list_agent_gateways_rest_call_success(request_type):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = agent_gateway.ListAgentGatewaysResponse(
+            next_page_token="next_page_token_value",
+            unreachable=["unreachable_value"],
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = agent_gateway.ListAgentGatewaysResponse.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.list_agent_gateways(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, pagers.ListAgentGatewaysPager)
+    assert response.next_page_token == "next_page_token_value"
+    assert response.unreachable == ["unreachable_value"]
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_list_agent_gateways_rest_interceptors(null_interceptor):
+    transport = transports.NetworkServicesRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.NetworkServicesRestInterceptor(),
+    )
+    client = NetworkServicesClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor, "post_list_agent_gateways"
+        ) as post,
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor,
+            "post_list_agent_gateways_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor, "pre_list_agent_gateways"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = agent_gateway.ListAgentGatewaysRequest.pb(
+            agent_gateway.ListAgentGatewaysRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = agent_gateway.ListAgentGatewaysResponse.to_json(
+            agent_gateway.ListAgentGatewaysResponse()
+        )
+        req.return_value.content = return_value
+
+        request = agent_gateway.ListAgentGatewaysRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = agent_gateway.ListAgentGatewaysResponse()
+        post_with_metadata.return_value = (
+            agent_gateway.ListAgentGatewaysResponse(),
+            metadata,
+        )
+
+        client.list_agent_gateways(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_get_agent_gateway_rest_bad_request(
+    request_type=agent_gateway.GetAgentGatewayRequest,
+):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/agentGateways/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.get_agent_gateway(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent_gateway.GetAgentGatewayRequest,
+        dict,
+    ],
+)
+def test_get_agent_gateway_rest_call_success(request_type):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/agentGateways/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = agent_gateway.AgentGateway(
+            name="name_value",
+            description="description_value",
+            etag="etag_value",
+            protocols=[agent_gateway.AgentGateway.Protocol.MCP],
+            registries=["registries_value"],
+        )
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+
+        # Convert return value to protobuf type
+        return_value = agent_gateway.AgentGateway.pb(return_value)
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.get_agent_gateway(request)
+
+    # Establish that the response is the type that we expect.
+    assert isinstance(response, agent_gateway.AgentGateway)
+    assert response.name == "name_value"
+    assert response.description == "description_value"
+    assert response.etag == "etag_value"
+    assert response.protocols == [agent_gateway.AgentGateway.Protocol.MCP]
+    assert response.registries == ["registries_value"]
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_get_agent_gateway_rest_interceptors(null_interceptor):
+    transport = transports.NetworkServicesRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.NetworkServicesRestInterceptor(),
+    )
+    client = NetworkServicesClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor, "post_get_agent_gateway"
+        ) as post,
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor,
+            "post_get_agent_gateway_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor, "pre_get_agent_gateway"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = agent_gateway.GetAgentGatewayRequest.pb(
+            agent_gateway.GetAgentGatewayRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = agent_gateway.AgentGateway.to_json(agent_gateway.AgentGateway())
+        req.return_value.content = return_value
+
+        request = agent_gateway.GetAgentGatewayRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = agent_gateway.AgentGateway()
+        post_with_metadata.return_value = agent_gateway.AgentGateway(), metadata
+
+        client.get_agent_gateway(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_create_agent_gateway_rest_bad_request(
+    request_type=gcn_agent_gateway.CreateAgentGatewayRequest,
+):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.create_agent_gateway(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_agent_gateway.CreateAgentGatewayRequest,
+        dict,
+    ],
+)
+def test_create_agent_gateway_rest_call_success(request_type):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"parent": "projects/sample1/locations/sample2"}
+    request_init["agent_gateway"] = {
+        "google_managed": {"governed_access_path": 1},
+        "self_managed": {
+            "resource_uri": "resource_uri_value",
+            "resource_uris": ["resource_uris_value1", "resource_uris_value2"],
+        },
+        "name": "name_value",
+        "create_time": {"seconds": 751, "nanos": 543},
+        "update_time": {},
+        "labels": {},
+        "description": "description_value",
+        "etag": "etag_value",
+        "protocols": [1],
+        "registries": ["registries_value1", "registries_value2"],
+        "network_config": {
+            "egress": {
+                "network_attachment": "network_attachment_value",
+                "trust_config": {
+                    "pem_certificates": [
+                        "pem_certificates_value1",
+                        "pem_certificates_value2",
+                    ]
+                },
+            },
+            "dns_peering_config": {
+                "domains": ["domains_value1", "domains_value2"],
+                "target_project": "target_project_value",
+                "target_network": "target_network_value",
+            },
+        },
+        "agent_gateway_card": {
+            "mtls_endpoint": "mtls_endpoint_value",
+            "root_certificates": [
+                "root_certificates_value1",
+                "root_certificates_value2",
+            ],
+            "service_extensions_service_account": "service_extensions_service_account_value",
+        },
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = gcn_agent_gateway.CreateAgentGatewayRequest.meta.fields[
+        "agent_gateway"
+    ]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["agent_gateway"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["agent_gateway"][field])):
+                    del request_init["agent_gateway"][field][i][subfield]
+            else:
+                del request_init["agent_gateway"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.create_agent_gateway(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_create_agent_gateway_rest_interceptors(null_interceptor):
+    transport = transports.NetworkServicesRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.NetworkServicesRestInterceptor(),
+    )
+    client = NetworkServicesClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor, "post_create_agent_gateway"
+        ) as post,
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor,
+            "post_create_agent_gateway_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor, "pre_create_agent_gateway"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = gcn_agent_gateway.CreateAgentGatewayRequest.pb(
+            gcn_agent_gateway.CreateAgentGatewayRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = gcn_agent_gateway.CreateAgentGatewayRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.create_agent_gateway(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_update_agent_gateway_rest_bad_request(
+    request_type=gcn_agent_gateway.UpdateAgentGatewayRequest,
+):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {
+        "agent_gateway": {
+            "name": "projects/sample1/locations/sample2/agentGateways/sample3"
+        }
+    }
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.update_agent_gateway(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gcn_agent_gateway.UpdateAgentGatewayRequest,
+        dict,
+    ],
+)
+def test_update_agent_gateway_rest_call_success(request_type):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {
+        "agent_gateway": {
+            "name": "projects/sample1/locations/sample2/agentGateways/sample3"
+        }
+    }
+    request_init["agent_gateway"] = {
+        "google_managed": {"governed_access_path": 1},
+        "self_managed": {
+            "resource_uri": "resource_uri_value",
+            "resource_uris": ["resource_uris_value1", "resource_uris_value2"],
+        },
+        "name": "projects/sample1/locations/sample2/agentGateways/sample3",
+        "create_time": {"seconds": 751, "nanos": 543},
+        "update_time": {},
+        "labels": {},
+        "description": "description_value",
+        "etag": "etag_value",
+        "protocols": [1],
+        "registries": ["registries_value1", "registries_value2"],
+        "network_config": {
+            "egress": {
+                "network_attachment": "network_attachment_value",
+                "trust_config": {
+                    "pem_certificates": [
+                        "pem_certificates_value1",
+                        "pem_certificates_value2",
+                    ]
+                },
+            },
+            "dns_peering_config": {
+                "domains": ["domains_value1", "domains_value2"],
+                "target_project": "target_project_value",
+                "target_network": "target_network_value",
+            },
+        },
+        "agent_gateway_card": {
+            "mtls_endpoint": "mtls_endpoint_value",
+            "root_certificates": [
+                "root_certificates_value1",
+                "root_certificates_value2",
+            ],
+            "service_extensions_service_account": "service_extensions_service_account_value",
+        },
+    }
+    # The version of a generated dependency at test runtime may differ from the version used during generation.
+    # Delete any fields which are not present in the current runtime dependency
+    # See https://github.com/googleapis/gapic-generator-python/issues/1748
+
+    # Determine if the message type is proto-plus or protobuf
+    test_field = gcn_agent_gateway.UpdateAgentGatewayRequest.meta.fields[
+        "agent_gateway"
+    ]
+
+    def get_message_fields(field):
+        # Given a field which is a message (composite type), return a list with
+        # all the fields of the message.
+        # If the field is not a composite type, return an empty list.
+        message_fields = []
+
+        if hasattr(field, "message") and field.message:
+            is_field_type_proto_plus_type = not hasattr(field.message, "DESCRIPTOR")
+
+            if is_field_type_proto_plus_type:
+                message_fields = field.message.meta.fields.values()
+            # Add `# pragma: NO COVER` because there may not be any `*_pb2` field types
+            else:  # pragma: NO COVER
+                message_fields = field.message.DESCRIPTOR.fields
+        return message_fields
+
+    runtime_nested_fields = [
+        (field.name, nested_field.name)
+        for field in get_message_fields(test_field)
+        for nested_field in get_message_fields(field)
+    ]
+
+    subfields_not_in_runtime = []
+
+    # For each item in the sample request, create a list of sub fields which are not present at runtime
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for field, value in request_init["agent_gateway"].items():  # pragma: NO COVER
+        result = None
+        is_repeated = False
+        # For repeated fields
+        if isinstance(value, list) and len(value):
+            is_repeated = True
+            result = value[0]
+        # For fields where the type is another message
+        if isinstance(value, dict):
+            result = value
+
+        if result and hasattr(result, "keys"):
+            for subfield in result.keys():
+                if (field, subfield) not in runtime_nested_fields:
+                    subfields_not_in_runtime.append(
+                        {
+                            "field": field,
+                            "subfield": subfield,
+                            "is_repeated": is_repeated,
+                        }
+                    )
+
+    # Remove fields from the sample request which are not present in the runtime version of the dependency
+    # Add `# pragma: NO COVER` because this test code will not run if all subfields are present at runtime
+    for subfield_to_delete in subfields_not_in_runtime:  # pragma: NO COVER
+        field = subfield_to_delete.get("field")
+        field_repeated = subfield_to_delete.get("is_repeated")
+        subfield = subfield_to_delete.get("subfield")
+        if subfield:
+            if field_repeated:
+                for i in range(0, len(request_init["agent_gateway"][field])):
+                    del request_init["agent_gateway"][field][i][subfield]
+            else:
+                del request_init["agent_gateway"][field][subfield]
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.update_agent_gateway(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_update_agent_gateway_rest_interceptors(null_interceptor):
+    transport = transports.NetworkServicesRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.NetworkServicesRestInterceptor(),
+    )
+    client = NetworkServicesClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor, "post_update_agent_gateway"
+        ) as post,
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor,
+            "post_update_agent_gateway_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor, "pre_update_agent_gateway"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = gcn_agent_gateway.UpdateAgentGatewayRequest.pb(
+            gcn_agent_gateway.UpdateAgentGatewayRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = gcn_agent_gateway.UpdateAgentGatewayRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.update_agent_gateway(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
+def test_delete_agent_gateway_rest_bad_request(
+    request_type=agent_gateway.DeleteAgentGatewayRequest,
+):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/agentGateways/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a BadRequest error.
+    with (
+        mock.patch.object(Session, "request") as req,
+        pytest.raises(core_exceptions.BadRequest),
+    ):
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        json_return_value = ""
+        response_value.json = mock.Mock(return_value={})
+        response_value.status_code = 400
+        response_value.request = mock.Mock()
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        client.delete_agent_gateway(request)
+
+
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        agent_gateway.DeleteAgentGatewayRequest,
+        dict,
+    ],
+)
+def test_delete_agent_gateway_rest_call_success(request_type):
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(), transport="rest"
+    )
+
+    # send a request that will satisfy transcoding
+    request_init = {"name": "projects/sample1/locations/sample2/agentGateways/sample3"}
+    request = request_type(**request_init)
+
+    # Mock the http request call within the method and fake a response.
+    with mock.patch.object(type(client.transport._session), "request") as req:
+        # Designate an appropriate value for the returned response.
+        return_value = operations_pb2.Operation(name="operations/spam")
+
+        # Wrap the value into a proper Response obj
+        response_value = mock.Mock()
+        response_value.status_code = 200
+        json_return_value = json_format.MessageToJson(return_value)
+        response_value.content = json_return_value.encode("UTF-8")
+        req.return_value = response_value
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        response = client.delete_agent_gateway(request)
+
+    # Establish that the response is the type that we expect.
+    json_return_value = json_format.MessageToJson(return_value)
+
+
+@pytest.mark.parametrize("null_interceptor", [True, False])
+def test_delete_agent_gateway_rest_interceptors(null_interceptor):
+    transport = transports.NetworkServicesRestTransport(
+        credentials=ga_credentials.AnonymousCredentials(),
+        interceptor=None
+        if null_interceptor
+        else transports.NetworkServicesRestInterceptor(),
+    )
+    client = NetworkServicesClient(transport=transport)
+
+    with (
+        mock.patch.object(type(client.transport._session), "request") as req,
+        mock.patch.object(path_template, "transcode") as transcode,
+        mock.patch.object(operation.Operation, "_set_result_from_operation"),
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor, "post_delete_agent_gateway"
+        ) as post,
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor,
+            "post_delete_agent_gateway_with_metadata",
+        ) as post_with_metadata,
+        mock.patch.object(
+            transports.NetworkServicesRestInterceptor, "pre_delete_agent_gateway"
+        ) as pre,
+    ):
+        pre.assert_not_called()
+        post.assert_not_called()
+        post_with_metadata.assert_not_called()
+        pb_message = agent_gateway.DeleteAgentGatewayRequest.pb(
+            agent_gateway.DeleteAgentGatewayRequest()
+        )
+        transcode.return_value = {
+            "method": "post",
+            "uri": "my_uri",
+            "body": pb_message,
+            "query_params": pb_message,
+        }
+
+        req.return_value = mock.Mock()
+        req.return_value.status_code = 200
+        req.return_value.headers = {"header-1": "value-1", "header-2": "value-2"}
+        return_value = json_format.MessageToJson(operations_pb2.Operation())
+        req.return_value.content = return_value
+
+        request = agent_gateway.DeleteAgentGatewayRequest()
+        metadata = [
+            ("key", "val"),
+            ("cephalopod", "squid"),
+        ]
+        pre.return_value = request, metadata
+        post.return_value = operations_pb2.Operation()
+        post_with_metadata.return_value = operations_pb2.Operation(), metadata
+
+        client.delete_agent_gateway(
+            request,
+            metadata=[
+                ("key", "val"),
+                ("cephalopod", "squid"),
+            ],
+        )
+
+        pre.assert_called_once()
+        post.assert_called_once()
+        post_with_metadata.assert_called_once()
+
+
 def test_get_location_rest_bad_request(request_type=locations_pb2.GetLocationRequest):
     client = NetworkServicesClient(
         credentials=ga_credentials.AnonymousCredentials(),
@@ -49235,7 +52532,6 @@ def test_list_endpoint_policies_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = endpoint_policy.ListEndpointPoliciesRequest()
-
         assert args[0] == request_msg
 
 
@@ -49257,7 +52553,6 @@ def test_get_endpoint_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = endpoint_policy.GetEndpointPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -49279,7 +52574,6 @@ def test_create_endpoint_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_endpoint_policy.CreateEndpointPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -49301,7 +52595,6 @@ def test_update_endpoint_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_endpoint_policy.UpdateEndpointPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -49323,7 +52616,6 @@ def test_delete_endpoint_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = endpoint_policy.DeleteEndpointPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -49345,7 +52637,6 @@ def test_list_wasm_plugin_versions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.ListWasmPluginVersionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -49367,7 +52658,6 @@ def test_get_wasm_plugin_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.GetWasmPluginVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -49389,7 +52679,6 @@ def test_create_wasm_plugin_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.CreateWasmPluginVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -49411,7 +52700,6 @@ def test_delete_wasm_plugin_version_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.DeleteWasmPluginVersionRequest()
-
         assert args[0] == request_msg
 
 
@@ -49433,7 +52721,6 @@ def test_list_wasm_plugins_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.ListWasmPluginsRequest()
-
         assert args[0] == request_msg
 
 
@@ -49453,7 +52740,6 @@ def test_get_wasm_plugin_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.GetWasmPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -49475,7 +52761,6 @@ def test_create_wasm_plugin_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.CreateWasmPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -49497,7 +52782,6 @@ def test_update_wasm_plugin_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.UpdateWasmPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -49519,7 +52803,6 @@ def test_delete_wasm_plugin_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = extensibility.DeleteWasmPluginRequest()
-
         assert args[0] == request_msg
 
 
@@ -49539,7 +52822,6 @@ def test_list_gateways_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gateway.ListGatewaysRequest()
-
         assert args[0] == request_msg
 
 
@@ -49559,7 +52841,6 @@ def test_get_gateway_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gateway.GetGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -49579,7 +52860,6 @@ def test_create_gateway_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_gateway.CreateGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -49599,7 +52879,6 @@ def test_update_gateway_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_gateway.UpdateGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -49619,7 +52898,6 @@ def test_delete_gateway_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gateway.DeleteGatewayRequest()
-
         assert args[0] == request_msg
 
 
@@ -49639,7 +52917,6 @@ def test_list_grpc_routes_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = grpc_route.ListGrpcRoutesRequest()
-
         assert args[0] == request_msg
 
 
@@ -49659,7 +52936,6 @@ def test_get_grpc_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = grpc_route.GetGrpcRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -49681,7 +52957,6 @@ def test_create_grpc_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_grpc_route.CreateGrpcRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -49703,7 +52978,6 @@ def test_update_grpc_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_grpc_route.UpdateGrpcRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -49725,7 +52999,6 @@ def test_delete_grpc_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = grpc_route.DeleteGrpcRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -49745,7 +53018,6 @@ def test_list_http_routes_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = http_route.ListHttpRoutesRequest()
-
         assert args[0] == request_msg
 
 
@@ -49765,7 +53037,6 @@ def test_get_http_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = http_route.GetHttpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -49787,7 +53058,6 @@ def test_create_http_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_http_route.CreateHttpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -49809,7 +53079,6 @@ def test_update_http_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_http_route.UpdateHttpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -49831,7 +53100,6 @@ def test_delete_http_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = http_route.DeleteHttpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -49851,7 +53119,6 @@ def test_list_tcp_routes_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tcp_route.ListTcpRoutesRequest()
-
         assert args[0] == request_msg
 
 
@@ -49871,7 +53138,6 @@ def test_get_tcp_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tcp_route.GetTcpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -49891,7 +53157,6 @@ def test_create_tcp_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_tcp_route.CreateTcpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -49911,7 +53176,6 @@ def test_update_tcp_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_tcp_route.UpdateTcpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -49931,7 +53195,6 @@ def test_delete_tcp_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tcp_route.DeleteTcpRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -49951,7 +53214,6 @@ def test_list_tls_routes_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tls_route.ListTlsRoutesRequest()
-
         assert args[0] == request_msg
 
 
@@ -49971,7 +53233,6 @@ def test_get_tls_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tls_route.GetTlsRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -49991,7 +53252,6 @@ def test_create_tls_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_tls_route.CreateTlsRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -50011,7 +53271,6 @@ def test_update_tls_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_tls_route.UpdateTlsRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -50031,7 +53290,6 @@ def test_delete_tls_route_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = tls_route.DeleteTlsRouteRequest()
-
         assert args[0] == request_msg
 
 
@@ -50053,7 +53311,6 @@ def test_list_service_bindings_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_binding.ListServiceBindingsRequest()
-
         assert args[0] == request_msg
 
 
@@ -50075,7 +53332,6 @@ def test_get_service_binding_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_binding.GetServiceBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -50097,7 +53353,6 @@ def test_create_service_binding_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_service_binding.CreateServiceBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -50119,7 +53374,6 @@ def test_update_service_binding_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_service_binding.UpdateServiceBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -50141,7 +53395,6 @@ def test_delete_service_binding_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_binding.DeleteServiceBindingRequest()
-
         assert args[0] == request_msg
 
 
@@ -50161,7 +53414,6 @@ def test_list_meshes_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = mesh.ListMeshesRequest()
-
         assert args[0] == request_msg
 
 
@@ -50181,7 +53433,6 @@ def test_get_mesh_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = mesh.GetMeshRequest()
-
         assert args[0] == request_msg
 
 
@@ -50201,7 +53452,6 @@ def test_create_mesh_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_mesh.CreateMeshRequest()
-
         assert args[0] == request_msg
 
 
@@ -50221,7 +53471,6 @@ def test_update_mesh_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_mesh.UpdateMeshRequest()
-
         assert args[0] == request_msg
 
 
@@ -50241,7 +53490,6 @@ def test_delete_mesh_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = mesh.DeleteMeshRequest()
-
         assert args[0] == request_msg
 
 
@@ -50263,7 +53511,6 @@ def test_list_service_lb_policies_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_lb_policy.ListServiceLbPoliciesRequest()
-
         assert args[0] == request_msg
 
 
@@ -50285,7 +53532,6 @@ def test_get_service_lb_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_lb_policy.GetServiceLbPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -50307,7 +53553,6 @@ def test_create_service_lb_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_service_lb_policy.CreateServiceLbPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -50329,7 +53574,6 @@ def test_update_service_lb_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gcn_service_lb_policy.UpdateServiceLbPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -50351,7 +53595,6 @@ def test_delete_service_lb_policy_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service_lb_policy.DeleteServiceLbPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -50373,7 +53616,6 @@ def test_get_gateway_route_view_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = route_view.GetGatewayRouteViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -50395,7 +53637,6 @@ def test_get_mesh_route_view_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = route_view.GetMeshRouteViewRequest()
-
         assert args[0] == request_msg
 
 
@@ -50417,7 +53658,6 @@ def test_list_gateway_route_views_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = route_view.ListGatewayRouteViewsRequest()
-
         assert args[0] == request_msg
 
 
@@ -50439,7 +53679,111 @@ def test_list_mesh_route_views_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = route_view.ListMeshRouteViewsRequest()
+        assert args[0] == request_msg
 
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_list_agent_gateways_empty_call_rest():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.list_agent_gateways), "__call__"
+    ) as call:
+        client.list_agent_gateways(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = agent_gateway.ListAgentGatewaysRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_get_agent_gateway_empty_call_rest():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.get_agent_gateway), "__call__"
+    ) as call:
+        client.get_agent_gateway(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = agent_gateway.GetAgentGatewayRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_create_agent_gateway_empty_call_rest():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.create_agent_gateway), "__call__"
+    ) as call:
+        client.create_agent_gateway(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gcn_agent_gateway.CreateAgentGatewayRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_update_agent_gateway_empty_call_rest():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.update_agent_gateway), "__call__"
+    ) as call:
+        client.update_agent_gateway(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = gcn_agent_gateway.UpdateAgentGatewayRequest()
+        assert args[0] == request_msg
+
+
+# This test is a coverage failsafe to make sure that totally empty calls,
+# i.e. request == None and no flattened fields passed, work.
+def test_delete_agent_gateway_empty_call_rest():
+    client = NetworkServicesClient(
+        credentials=ga_credentials.AnonymousCredentials(),
+        transport="rest",
+    )
+
+    # Mock the actual call, and fake the request.
+    with mock.patch.object(
+        type(client.transport.delete_agent_gateway), "__call__"
+    ) as call:
+        client.delete_agent_gateway(request=None)
+
+        # Establish that the underlying stub method was called.
+        call.assert_called()
+        _, args, _ = call.mock_calls[0]
+        request_msg = agent_gateway.DeleteAgentGatewayRequest()
         assert args[0] == request_msg
 
 
@@ -50551,6 +53895,11 @@ def test_network_services_base_transport():
         "get_mesh_route_view",
         "list_gateway_route_views",
         "list_mesh_route_views",
+        "list_agent_gateways",
+        "get_agent_gateway",
+        "create_agent_gateway",
+        "update_agent_gateway",
+        "delete_agent_gateway",
         "set_iam_policy",
         "get_iam_policy",
         "test_iam_permissions",
@@ -51004,6 +54353,21 @@ def test_network_services_client_transport_session_collision(transport_name):
     session1 = client1.transport.list_mesh_route_views._session
     session2 = client2.transport.list_mesh_route_views._session
     assert session1 != session2
+    session1 = client1.transport.list_agent_gateways._session
+    session2 = client2.transport.list_agent_gateways._session
+    assert session1 != session2
+    session1 = client1.transport.get_agent_gateway._session
+    session2 = client2.transport.get_agent_gateway._session
+    assert session1 != session2
+    session1 = client1.transport.create_agent_gateway._session
+    session2 = client2.transport.create_agent_gateway._session
+    assert session1 != session2
+    session1 = client1.transport.update_agent_gateway._session
+    session2 = client2.transport.update_agent_gateway._session
+    assert session1 != session2
+    session1 = client1.transport.delete_agent_gateway._session
+    session2 = client2.transport.delete_agent_gateway._session
+    assert session1 != session2
 
 
 def test_network_services_grpc_transport_channel():
@@ -51193,10 +54557,38 @@ def test_parse_address_path():
     assert expected == actual
 
 
-def test_authorization_policy_path():
+def test_agent_gateway_path():
     project = "cuttlefish"
     location = "mussel"
-    authorization_policy = "winkle"
+    agent_gateway = "winkle"
+    expected = (
+        "projects/{project}/locations/{location}/agentGateways/{agent_gateway}".format(
+            project=project,
+            location=location,
+            agent_gateway=agent_gateway,
+        )
+    )
+    actual = NetworkServicesClient.agent_gateway_path(project, location, agent_gateway)
+    assert expected == actual
+
+
+def test_parse_agent_gateway_path():
+    expected = {
+        "project": "nautilus",
+        "location": "scallop",
+        "agent_gateway": "abalone",
+    }
+    path = NetworkServicesClient.agent_gateway_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = NetworkServicesClient.parse_agent_gateway_path(path)
+    assert expected == actual
+
+
+def test_authorization_policy_path():
+    project = "squid"
+    location = "clam"
+    authorization_policy = "whelk"
     expected = "projects/{project}/locations/{location}/authorizationPolicies/{authorization_policy}".format(
         project=project,
         location=location,
@@ -51210,9 +54602,9 @@ def test_authorization_policy_path():
 
 def test_parse_authorization_policy_path():
     expected = {
-        "project": "nautilus",
-        "location": "scallop",
-        "authorization_policy": "abalone",
+        "project": "octopus",
+        "location": "oyster",
+        "authorization_policy": "nudibranch",
     }
     path = NetworkServicesClient.authorization_policy_path(**expected)
 
@@ -51222,9 +54614,9 @@ def test_parse_authorization_policy_path():
 
 
 def test_backend_service_path():
-    project = "squid"
-    location = "clam"
-    backend_service = "whelk"
+    project = "cuttlefish"
+    location = "mussel"
+    backend_service = "winkle"
     expected = "projects/{project}/locations/{location}/backendServices/{backend_service}".format(
         project=project,
         location=location,
@@ -51238,9 +54630,9 @@ def test_backend_service_path():
 
 def test_parse_backend_service_path():
     expected = {
-        "project": "octopus",
-        "location": "oyster",
-        "backend_service": "nudibranch",
+        "project": "nautilus",
+        "location": "scallop",
+        "backend_service": "abalone",
     }
     path = NetworkServicesClient.backend_service_path(**expected)
 
@@ -51250,9 +54642,9 @@ def test_parse_backend_service_path():
 
 
 def test_certificate_path():
-    project = "cuttlefish"
-    location = "mussel"
-    certificate = "winkle"
+    project = "squid"
+    location = "clam"
+    certificate = "whelk"
     expected = (
         "projects/{project}/locations/{location}/certificates/{certificate}".format(
             project=project,
@@ -51266,9 +54658,9 @@ def test_certificate_path():
 
 def test_parse_certificate_path():
     expected = {
-        "project": "nautilus",
-        "location": "scallop",
-        "certificate": "abalone",
+        "project": "octopus",
+        "location": "oyster",
+        "certificate": "nudibranch",
     }
     path = NetworkServicesClient.certificate_path(**expected)
 
@@ -51278,9 +54670,9 @@ def test_parse_certificate_path():
 
 
 def test_client_tls_policy_path():
-    project = "squid"
-    location = "clam"
-    client_tls_policy = "whelk"
+    project = "cuttlefish"
+    location = "mussel"
+    client_tls_policy = "winkle"
     expected = "projects/{project}/locations/{location}/clientTlsPolicies/{client_tls_policy}".format(
         project=project,
         location=location,
@@ -51294,9 +54686,9 @@ def test_client_tls_policy_path():
 
 def test_parse_client_tls_policy_path():
     expected = {
-        "project": "octopus",
-        "location": "oyster",
-        "client_tls_policy": "nudibranch",
+        "project": "nautilus",
+        "location": "scallop",
+        "client_tls_policy": "abalone",
     }
     path = NetworkServicesClient.client_tls_policy_path(**expected)
 
@@ -51306,9 +54698,9 @@ def test_parse_client_tls_policy_path():
 
 
 def test_endpoint_policy_path():
-    project = "cuttlefish"
-    location = "mussel"
-    endpoint_policy = "winkle"
+    project = "squid"
+    location = "clam"
+    endpoint_policy = "whelk"
     expected = "projects/{project}/locations/{location}/endpointPolicies/{endpoint_policy}".format(
         project=project,
         location=location,
@@ -51322,9 +54714,9 @@ def test_endpoint_policy_path():
 
 def test_parse_endpoint_policy_path():
     expected = {
-        "project": "nautilus",
-        "location": "scallop",
-        "endpoint_policy": "abalone",
+        "project": "octopus",
+        "location": "oyster",
+        "endpoint_policy": "nudibranch",
     }
     path = NetworkServicesClient.endpoint_policy_path(**expected)
 
@@ -51334,9 +54726,9 @@ def test_parse_endpoint_policy_path():
 
 
 def test_gateway_path():
-    project = "squid"
-    location = "clam"
-    gateway = "whelk"
+    project = "cuttlefish"
+    location = "mussel"
+    gateway = "winkle"
     expected = "projects/{project}/locations/{location}/gateways/{gateway}".format(
         project=project,
         location=location,
@@ -51348,9 +54740,9 @@ def test_gateway_path():
 
 def test_parse_gateway_path():
     expected = {
-        "project": "octopus",
-        "location": "oyster",
-        "gateway": "nudibranch",
+        "project": "nautilus",
+        "location": "scallop",
+        "gateway": "abalone",
     }
     path = NetworkServicesClient.gateway_path(**expected)
 
@@ -51360,10 +54752,10 @@ def test_parse_gateway_path():
 
 
 def test_gateway_route_view_path():
-    project = "cuttlefish"
-    location = "mussel"
-    gateway = "winkle"
-    route_view = "nautilus"
+    project = "squid"
+    location = "clam"
+    gateway = "whelk"
+    route_view = "octopus"
     expected = "projects/{project}/locations/{location}/gateways/{gateway}/routeViews/{route_view}".format(
         project=project,
         location=location,
@@ -51378,10 +54770,10 @@ def test_gateway_route_view_path():
 
 def test_parse_gateway_route_view_path():
     expected = {
-        "project": "scallop",
-        "location": "abalone",
-        "gateway": "squid",
-        "route_view": "clam",
+        "project": "oyster",
+        "location": "nudibranch",
+        "gateway": "cuttlefish",
+        "route_view": "mussel",
     }
     path = NetworkServicesClient.gateway_route_view_path(**expected)
 
@@ -51391,9 +54783,9 @@ def test_parse_gateway_route_view_path():
 
 
 def test_gateway_security_policy_path():
-    project = "whelk"
-    location = "octopus"
-    gateway_security_policy = "oyster"
+    project = "winkle"
+    location = "nautilus"
+    gateway_security_policy = "scallop"
     expected = "projects/{project}/locations/{location}/gatewaySecurityPolicies/{gateway_security_policy}".format(
         project=project,
         location=location,
@@ -51407,9 +54799,9 @@ def test_gateway_security_policy_path():
 
 def test_parse_gateway_security_policy_path():
     expected = {
-        "project": "nudibranch",
-        "location": "cuttlefish",
-        "gateway_security_policy": "mussel",
+        "project": "abalone",
+        "location": "squid",
+        "gateway_security_policy": "clam",
     }
     path = NetworkServicesClient.gateway_security_policy_path(**expected)
 
@@ -51419,9 +54811,9 @@ def test_parse_gateway_security_policy_path():
 
 
 def test_grpc_route_path():
-    project = "winkle"
-    location = "nautilus"
-    grpc_route = "scallop"
+    project = "whelk"
+    location = "octopus"
+    grpc_route = "oyster"
     expected = "projects/{project}/locations/{location}/grpcRoutes/{grpc_route}".format(
         project=project,
         location=location,
@@ -51433,9 +54825,9 @@ def test_grpc_route_path():
 
 def test_parse_grpc_route_path():
     expected = {
-        "project": "abalone",
-        "location": "squid",
-        "grpc_route": "clam",
+        "project": "nudibranch",
+        "location": "cuttlefish",
+        "grpc_route": "mussel",
     }
     path = NetworkServicesClient.grpc_route_path(**expected)
 
@@ -51445,9 +54837,9 @@ def test_parse_grpc_route_path():
 
 
 def test_http_route_path():
-    project = "whelk"
-    location = "octopus"
-    http_route = "oyster"
+    project = "winkle"
+    location = "nautilus"
+    http_route = "scallop"
     expected = "projects/{project}/locations/{location}/httpRoutes/{http_route}".format(
         project=project,
         location=location,
@@ -51459,9 +54851,9 @@ def test_http_route_path():
 
 def test_parse_http_route_path():
     expected = {
-        "project": "nudibranch",
-        "location": "cuttlefish",
-        "http_route": "mussel",
+        "project": "abalone",
+        "location": "squid",
+        "http_route": "clam",
     }
     path = NetworkServicesClient.http_route_path(**expected)
 
@@ -51471,9 +54863,9 @@ def test_parse_http_route_path():
 
 
 def test_mesh_path():
-    project = "winkle"
-    location = "nautilus"
-    mesh = "scallop"
+    project = "whelk"
+    location = "octopus"
+    mesh = "oyster"
     expected = "projects/{project}/locations/{location}/meshes/{mesh}".format(
         project=project,
         location=location,
@@ -51485,9 +54877,9 @@ def test_mesh_path():
 
 def test_parse_mesh_path():
     expected = {
-        "project": "abalone",
-        "location": "squid",
-        "mesh": "clam",
+        "project": "nudibranch",
+        "location": "cuttlefish",
+        "mesh": "mussel",
     }
     path = NetworkServicesClient.mesh_path(**expected)
 
@@ -51497,10 +54889,10 @@ def test_parse_mesh_path():
 
 
 def test_mesh_route_view_path():
-    project = "whelk"
-    location = "octopus"
-    mesh = "oyster"
-    route_view = "nudibranch"
+    project = "winkle"
+    location = "nautilus"
+    mesh = "scallop"
+    route_view = "abalone"
     expected = "projects/{project}/locations/{location}/meshes/{mesh}/routeViews/{route_view}".format(
         project=project,
         location=location,
@@ -51515,10 +54907,10 @@ def test_mesh_route_view_path():
 
 def test_parse_mesh_route_view_path():
     expected = {
-        "project": "cuttlefish",
-        "location": "mussel",
-        "mesh": "winkle",
-        "route_view": "nautilus",
+        "project": "squid",
+        "location": "clam",
+        "mesh": "whelk",
+        "route_view": "octopus",
     }
     path = NetworkServicesClient.mesh_route_view_path(**expected)
 
@@ -51528,8 +54920,8 @@ def test_parse_mesh_route_view_path():
 
 
 def test_network_path():
-    project = "scallop"
-    network = "abalone"
+    project = "oyster"
+    network = "nudibranch"
     expected = "projects/{project}/global/networks/{network}".format(
         project=project,
         network=network,
@@ -51540,8 +54932,8 @@ def test_network_path():
 
 def test_parse_network_path():
     expected = {
-        "project": "squid",
-        "network": "clam",
+        "project": "cuttlefish",
+        "network": "mussel",
     }
     path = NetworkServicesClient.network_path(**expected)
 
@@ -51551,9 +54943,9 @@ def test_parse_network_path():
 
 
 def test_server_tls_policy_path():
-    project = "whelk"
-    location = "octopus"
-    server_tls_policy = "oyster"
+    project = "winkle"
+    location = "nautilus"
+    server_tls_policy = "scallop"
     expected = "projects/{project}/locations/{location}/serverTlsPolicies/{server_tls_policy}".format(
         project=project,
         location=location,
@@ -51567,9 +54959,9 @@ def test_server_tls_policy_path():
 
 def test_parse_server_tls_policy_path():
     expected = {
-        "project": "nudibranch",
-        "location": "cuttlefish",
-        "server_tls_policy": "mussel",
+        "project": "abalone",
+        "location": "squid",
+        "server_tls_policy": "clam",
     }
     path = NetworkServicesClient.server_tls_policy_path(**expected)
 
@@ -51579,10 +54971,10 @@ def test_parse_server_tls_policy_path():
 
 
 def test_service_path():
-    project = "winkle"
-    location = "nautilus"
-    namespace = "scallop"
-    service = "abalone"
+    project = "whelk"
+    location = "octopus"
+    namespace = "oyster"
+    service = "nudibranch"
     expected = "projects/{project}/locations/{location}/namespaces/{namespace}/services/{service}".format(
         project=project,
         location=location,
@@ -51595,10 +54987,10 @@ def test_service_path():
 
 def test_parse_service_path():
     expected = {
-        "project": "squid",
-        "location": "clam",
-        "namespace": "whelk",
-        "service": "octopus",
+        "project": "cuttlefish",
+        "location": "mussel",
+        "namespace": "winkle",
+        "service": "nautilus",
     }
     path = NetworkServicesClient.service_path(**expected)
 
@@ -51608,9 +55000,9 @@ def test_parse_service_path():
 
 
 def test_service_binding_path():
-    project = "oyster"
-    location = "nudibranch"
-    service_binding = "cuttlefish"
+    project = "scallop"
+    location = "abalone"
+    service_binding = "squid"
     expected = "projects/{project}/locations/{location}/serviceBindings/{service_binding}".format(
         project=project,
         location=location,
@@ -51624,9 +55016,9 @@ def test_service_binding_path():
 
 def test_parse_service_binding_path():
     expected = {
-        "project": "mussel",
-        "location": "winkle",
-        "service_binding": "nautilus",
+        "project": "clam",
+        "location": "whelk",
+        "service_binding": "octopus",
     }
     path = NetworkServicesClient.service_binding_path(**expected)
 
@@ -51636,9 +55028,9 @@ def test_parse_service_binding_path():
 
 
 def test_service_lb_policy_path():
-    project = "scallop"
-    location = "abalone"
-    service_lb_policy = "squid"
+    project = "oyster"
+    location = "nudibranch"
+    service_lb_policy = "cuttlefish"
     expected = "projects/{project}/locations/{location}/serviceLbPolicies/{service_lb_policy}".format(
         project=project,
         location=location,
@@ -51652,9 +55044,9 @@ def test_service_lb_policy_path():
 
 def test_parse_service_lb_policy_path():
     expected = {
-        "project": "clam",
-        "location": "whelk",
-        "service_lb_policy": "octopus",
+        "project": "mussel",
+        "location": "winkle",
+        "service_lb_policy": "nautilus",
     }
     path = NetworkServicesClient.service_lb_policy_path(**expected)
 
@@ -51664,9 +55056,9 @@ def test_parse_service_lb_policy_path():
 
 
 def test_subnetwork_path():
-    project = "oyster"
-    region = "nudibranch"
-    subnetwork = "cuttlefish"
+    project = "scallop"
+    region = "abalone"
+    subnetwork = "squid"
     expected = "projects/{project}/regions/{region}/subnetworks/{subnetwork}".format(
         project=project,
         region=region,
@@ -51678,14 +55070,42 @@ def test_subnetwork_path():
 
 def test_parse_subnetwork_path():
     expected = {
-        "project": "mussel",
-        "region": "winkle",
-        "subnetwork": "nautilus",
+        "project": "clam",
+        "region": "whelk",
+        "subnetwork": "octopus",
     }
     path = NetworkServicesClient.subnetwork_path(**expected)
 
     # Check that the path construction is reversible.
     actual = NetworkServicesClient.parse_subnetwork_path(path)
+    assert expected == actual
+
+
+def test_target_tcp_proxy_path():
+    project = "oyster"
+    location = "nudibranch"
+    target_tcp_proxy = "cuttlefish"
+    expected = "projects/{project}/locations/{location}/targetTcpProxies/{target_tcp_proxy}".format(
+        project=project,
+        location=location,
+        target_tcp_proxy=target_tcp_proxy,
+    )
+    actual = NetworkServicesClient.target_tcp_proxy_path(
+        project, location, target_tcp_proxy
+    )
+    assert expected == actual
+
+
+def test_parse_target_tcp_proxy_path():
+    expected = {
+        "project": "mussel",
+        "location": "winkle",
+        "target_tcp_proxy": "nautilus",
+    }
+    path = NetworkServicesClient.target_tcp_proxy_path(**expected)
+
+    # Check that the path construction is reversible.
+    actual = NetworkServicesClient.parse_target_tcp_proxy_path(path)
     assert expected == actual
 
 

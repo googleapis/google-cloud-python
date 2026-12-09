@@ -12,22 +12,23 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import google.cloud.spanner_v1.types.result_set as result_set
+import google.cloud.spanner_v1.types.type as spanner_type
+from google.cloud.spanner_v1 import (
+    BeginTransactionRequest,
+    CommitRequest,
+    CreateSessionRequest,
+    ExecuteSqlRequest,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.testing import eq_, is_instance_of
-from google.cloud.spanner_v1 import (
-    CreateSessionRequest,
-    ExecuteSqlRequest,
-    BeginTransactionRequest,
-    CommitRequest,
-)
+
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
+    add_result,
     add_update_count,
 )
-from tests.mockserver_tests.mock_server_test_base import add_result
-import google.cloud.spanner_v1.types.type as spanner_type
-import google.cloud.spanner_v1.types.result_set as result_set
 
 
 class TestStaleReads(MockServerTestBase):
@@ -62,9 +63,7 @@ class TestStaleReads(MockServerTestBase):
 
         add_singer_query_result("SELECT singers.id, singers.name\n" + "FROM singers")
         add_single_singer_query_result(
-            "SELECT singers.id AS singers_id, singers.name AS singers_name\n"
-            "FROM singers\n"
-            "WHERE singers.id = @a0"
+            "SELECT singers.id, singers.name\nFROM singers\nWHERE singers.id = @a0"
         )
         add_update_count("INSERT INTO singers (id, name) VALUES (@a0, @a1)", 1)
         engine = self.create_engine()

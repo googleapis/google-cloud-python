@@ -33,6 +33,9 @@ __protobuf__ = proto.module(
         "ServiceDirectoryConfig",
         "ChannelProfile",
         "Span",
+        "EvaluationRunCachingSettings",
+        "UiEvent",
+        "SessionCheckpoint",
     },
 )
 
@@ -127,7 +130,31 @@ class ModelSettings(proto.Message):
             responses that are more creative.
 
             This field is a member of `oneof`_ ``_temperature``.
+        thinking_level (google.cloud.ces_v1beta.types.ModelSettings.ThinkingLevel):
+            Optional. The thinking level of the model.
     """
+
+    class ThinkingLevel(proto.Enum):
+        r"""Thinking level configuration for the model.
+
+        Values:
+            THINKING_LEVEL_UNSPECIFIED (0):
+                Thinking level is unspecified.
+            DEFAULT (1):
+                Default thinking level.
+            LOW (2):
+                Low thinking level.
+            MEDIUM (3):
+                Medium thinking level.
+            HIGH (4):
+                High thinking level.
+        """
+
+        THINKING_LEVEL_UNSPECIFIED = 0
+        DEFAULT = 1
+        LOW = 2
+        MEDIUM = 3
+        HIGH = 4
 
     model: str = proto.Field(
         proto.STRING,
@@ -137,6 +164,11 @@ class ModelSettings(proto.Message):
         proto.DOUBLE,
         number=2,
         optional=True,
+    )
+    thinking_level: ThinkingLevel = proto.Field(
+        proto.ENUM,
+        number=5,
+        enum=ThinkingLevel,
     )
 
 
@@ -354,6 +386,12 @@ class ChannelProfile(proto.Message):
             Optional. The noise suppression level of the channel
             profile. Available values are "low", "moderate", "high",
             "very_high".
+        whatsapp_config (google.cloud.ces_v1beta.types.ChannelProfile.WhatsAppConfig):
+            Optional. Configuration specific to WhatsApp
+            deployments.
+        instagram_config (google.cloud.ces_v1beta.types.ChannelProfile.InstagramConfig):
+            Optional. Configuration specific to Instagram
+            deployments.
     """
 
     class ChannelType(proto.Enum):
@@ -372,11 +410,18 @@ class ChannelProfile(proto.Message):
                 Google Telephony Platform channel.
             CONTACT_CENTER_AS_A_SERVICE (6):
                 Contact Center as a Service (CCaaS) channel.
+            CONTACT_CENTER_AS_A_SERVICE_CHAT (11):
+                Contact Center as a Service (CCaaS Chat)
+                channel.
             FIVE9 (7):
                 Five9 channel.
             CONTACT_CENTER_INTEGRATION (8):
                 Third party contact center integration
                 channel.
+            WHATSAPP (9):
+                WhatsApp channel.
+            INSTAGRAM (10):
+                Instagram channel.
         """
 
         UNKNOWN = 0
@@ -385,8 +430,11 @@ class ChannelProfile(proto.Message):
         TWILIO = 4
         GOOGLE_TELEPHONY_PLATFORM = 5
         CONTACT_CENTER_AS_A_SERVICE = 6
+        CONTACT_CENTER_AS_A_SERVICE_CHAT = 11
         FIVE9 = 7
         CONTACT_CENTER_INTEGRATION = 8
+        WHATSAPP = 9
+        INSTAGRAM = 10
 
     class PersonaProperty(proto.Message):
         r"""Represents the persona property of a channel.
@@ -539,6 +587,86 @@ class ChannelProfile(proto.Message):
             )
         )
 
+    class WhatsAppConfig(proto.Message):
+        r"""Configuration specific to WhatsApp deployments.
+
+        Attributes:
+            waba_id (str):
+                Required. The WhatsApp Business Account ID.
+            phone_number_id (str):
+                Required. The Meta phone number ID.
+            phone_number (str):
+                Optional. The phone number in E.164 format.
+            display_name (str):
+                Output only. The fetched Meta business page
+                name.
+            thumbnail_url (str):
+                Output only. The fetched Meta business
+                profile thumbnail URL.
+            description (str):
+                Output only. The description of the Meta
+                business page or profile.
+        """
+
+        waba_id: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        phone_number_id: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
+        phone_number: str = proto.Field(
+            proto.STRING,
+            number=3,
+        )
+        display_name: str = proto.Field(
+            proto.STRING,
+            number=4,
+        )
+        thumbnail_url: str = proto.Field(
+            proto.STRING,
+            number=5,
+        )
+        description: str = proto.Field(
+            proto.STRING,
+            number=6,
+        )
+
+    class InstagramConfig(proto.Message):
+        r"""Configuration specific to Instagram deployments.
+
+        Attributes:
+            instagram_account_id (str):
+                Required. The Instagram Account ID.
+            display_name (str):
+                Output only. The fetched Meta business page
+                name.
+            thumbnail_url (str):
+                Output only. The fetched Meta business
+                profile thumbnail URL.
+            description (str):
+                Output only. The description of the Meta
+                business page or profile.
+        """
+
+        instagram_account_id: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+        display_name: str = proto.Field(
+            proto.STRING,
+            number=2,
+        )
+        thumbnail_url: str = proto.Field(
+            proto.STRING,
+            number=3,
+        )
+        description: str = proto.Field(
+            proto.STRING,
+            number=4,
+        )
+
     profile_id: str = proto.Field(
         proto.STRING,
         number=1,
@@ -569,6 +697,16 @@ class ChannelProfile(proto.Message):
     noise_suppression_level: str = proto.Field(
         proto.STRING,
         number=8,
+    )
+    whatsapp_config: WhatsAppConfig = proto.Field(
+        proto.MESSAGE,
+        number=9,
+        message=WhatsAppConfig,
+    )
+    instagram_config: InstagramConfig = proto.Field(
+        proto.MESSAGE,
+        number=10,
+        message=InstagramConfig,
     )
 
 
@@ -621,6 +759,82 @@ class Span(proto.Message):
         proto.MESSAGE,
         number=5,
         message="Span",
+    )
+
+
+class EvaluationRunCachingSettings(proto.Message):
+    r"""Settings for evaluation run caching.
+
+    Attributes:
+        run_caching_mode (google.cloud.ces_v1beta.types.EvaluationRunCachingSettings.EvaluationRunCachingMode):
+            Optional. The caching mode to use for the evaluation run. If
+            not set, default to FORCE_RUN.
+    """
+
+    class EvaluationRunCachingMode(proto.Enum):
+        r"""The evaluation result caching behavior. Controls whether to
+        return the last completed evaluation result (if existing) or to
+        execute a new evaluation.
+
+        Values:
+            EVALUATION_RUN_CACHING_MODE_UNSPECIFIED (0):
+                The run caching mode is unspecified.
+            FORCE_RUN (1):
+                Always execute a full live simulation
+                regardless of whether changelogs exist.
+            SKIP_IF_UNCHANGED (2):
+                Skip execution and copy previous verified
+                results if no dependencies have mutated, the
+                evaluation channel/run method are the same.
+        """
+
+        EVALUATION_RUN_CACHING_MODE_UNSPECIFIED = 0
+        FORCE_RUN = 1
+        SKIP_IF_UNCHANGED = 2
+
+    run_caching_mode: EvaluationRunCachingMode = proto.Field(
+        proto.ENUM,
+        number=1,
+        enum=EvaluationRunCachingMode,
+    )
+
+
+class UiEvent(proto.Message):
+    r"""Represents a UI event payload.
+
+    Attributes:
+        mime_type (str):
+            The media type (MIME type) indicating the
+            format of the UI event payload (e.g.,
+            "application/json+a2ui").
+        json_payload (str):
+            The JSON payload representing the A2UI
+            surface.
+    """
+
+    mime_type: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    json_payload: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
+class SessionCheckpoint(proto.Message):
+    r"""Session checkpoint containing inferred user intent for
+    session title and UI.
+
+    Attributes:
+        user_intent (str):
+            Inferred user goal or topic for the session
+            (e.g. "Building E-Commerce Support Agent").
+    """
+
+    user_intent: str = proto.Field(
+        proto.STRING,
+        number=1,
     )
 
 

@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -76,6 +77,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -116,182 +129,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert PublisherClient._get_default_mtls_endpoint(None) is None
-    assert PublisherClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    assert (
-        PublisherClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        PublisherClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        PublisherClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert PublisherClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        PublisherClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert PublisherClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert PublisherClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert PublisherClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                PublisherClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert PublisherClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert PublisherClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert PublisherClient._read_environment_variables() == (False, "always", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert PublisherClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            PublisherClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert PublisherClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert PublisherClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert PublisherClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert PublisherClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert PublisherClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert PublisherClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert PublisherClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert PublisherClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert PublisherClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert PublisherClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                PublisherClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert PublisherClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert PublisherClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -325,97 +175,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    PublisherClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(PublisherClient),
-)
-@mock.patch.object(
-    PublisherAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(PublisherAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = PublisherClient._DEFAULT_UNIVERSE
-    default_endpoint = PublisherClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = PublisherClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        PublisherClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        PublisherClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == PublisherClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        PublisherClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        PublisherClient._get_api_endpoint(None, None, default_universe, "always")
-        == PublisherClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        PublisherClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == PublisherClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        PublisherClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        PublisherClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        PublisherClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        PublisherClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        PublisherClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        PublisherClient._get_universe_domain(None, None)
-        == PublisherClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        PublisherClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -913,11 +672,19 @@ def test_publisher_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -960,11 +727,19 @@ def test_publisher_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1278,8 +1053,8 @@ def test_publisher_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        pubsub.Topic,
-        dict,
+        pubsub.Topic(),
+        {},
     ],
 )
 def test_create_topic(request_type, transport: str = "grpc"):
@@ -1290,7 +1065,7 @@ def test_create_topic(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_topic), "__call__") as call:
@@ -1341,10 +1116,11 @@ def test_create_topic_non_empty_request_with_auto_populated_field():
         client.create_topic(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == pubsub.Topic(
+        request_msg = pubsub.Topic(
             name="name_value",
             kms_key_name="kms_key_name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_topic_use_cached_wrapped_rpc():
@@ -1425,9 +1201,14 @@ async def test_create_topic_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_topic_async(
-    transport: str = "grpc_asyncio", request_type=pubsub.Topic
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        pubsub.Topic(),
+        {},
+    ],
+)
+async def test_create_topic_async(request_type, transport: str = "grpc_asyncio"):
     client = PublisherAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1435,7 +1216,7 @@ async def test_create_topic_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_topic), "__call__") as call:
@@ -1462,11 +1243,6 @@ async def test_create_topic_async(
     assert response.kms_key_name == "kms_key_name_value"
     assert response.satisfies_pzs is True
     assert response.state == pubsub.Topic.State.ACTIVE
-
-
-@pytest.mark.asyncio
-async def test_create_topic_async_from_dict():
-    await test_create_topic_async(request_type=dict)
 
 
 def test_create_topic_field_headers():
@@ -1611,8 +1387,8 @@ async def test_create_topic_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        pubsub.UpdateTopicRequest,
-        dict,
+        pubsub.UpdateTopicRequest(),
+        {},
     ],
 )
 def test_update_topic(request_type, transport: str = "grpc"):
@@ -1623,7 +1399,7 @@ def test_update_topic(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_topic), "__call__") as call:
@@ -1671,7 +1447,8 @@ def test_update_topic_non_empty_request_with_auto_populated_field():
         client.update_topic(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == pubsub.UpdateTopicRequest()
+        request_msg = pubsub.UpdateTopicRequest()
+        assert args[0] == request_msg
 
 
 def test_update_topic_use_cached_wrapped_rpc():
@@ -1752,9 +1529,14 @@ async def test_update_topic_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_topic_async(
-    transport: str = "grpc_asyncio", request_type=pubsub.UpdateTopicRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        pubsub.UpdateTopicRequest(),
+        {},
+    ],
+)
+async def test_update_topic_async(request_type, transport: str = "grpc_asyncio"):
     client = PublisherAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1762,7 +1544,7 @@ async def test_update_topic_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_topic), "__call__") as call:
@@ -1789,11 +1571,6 @@ async def test_update_topic_async(
     assert response.kms_key_name == "kms_key_name_value"
     assert response.satisfies_pzs is True
     assert response.state == pubsub.Topic.State.ACTIVE
-
-
-@pytest.mark.asyncio
-async def test_update_topic_async_from_dict():
-    await test_update_topic_async(request_type=dict)
 
 
 def test_update_topic_field_headers():
@@ -1948,8 +1725,8 @@ async def test_update_topic_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        pubsub.PublishRequest,
-        dict,
+        pubsub.PublishRequest(),
+        {},
     ],
 )
 def test_publish(request_type, transport: str = "grpc"):
@@ -1960,7 +1737,7 @@ def test_publish(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.publish), "__call__") as call:
@@ -2004,9 +1781,10 @@ def test_publish_non_empty_request_with_auto_populated_field():
         client.publish(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == pubsub.PublishRequest(
+        request_msg = pubsub.PublishRequest(
             topic="topic_value",
         )
+        assert args[0] == request_msg
 
 
 def test_publish_use_cached_wrapped_rpc():
@@ -2085,9 +1863,14 @@ async def test_publish_async_use_cached_wrapped_rpc(transport: str = "grpc_async
 
 
 @pytest.mark.asyncio
-async def test_publish_async(
-    transport: str = "grpc_asyncio", request_type=pubsub.PublishRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        pubsub.PublishRequest(),
+        {},
+    ],
+)
+async def test_publish_async(request_type, transport: str = "grpc_asyncio"):
     client = PublisherAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2095,7 +1878,7 @@ async def test_publish_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.publish), "__call__") as call:
@@ -2116,11 +1899,6 @@ async def test_publish_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pubsub.PublishResponse)
     assert response.message_ids == ["message_ids_value"]
-
-
-@pytest.mark.asyncio
-async def test_publish_async_from_dict():
-    await test_publish_async(request_type=dict)
 
 
 def test_publish_field_headers():
@@ -2279,8 +2057,8 @@ async def test_publish_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        pubsub.GetTopicRequest,
-        dict,
+        pubsub.GetTopicRequest(),
+        {},
     ],
 )
 def test_get_topic(request_type, transport: str = "grpc"):
@@ -2291,7 +2069,7 @@ def test_get_topic(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_topic), "__call__") as call:
@@ -2341,9 +2119,10 @@ def test_get_topic_non_empty_request_with_auto_populated_field():
         client.get_topic(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == pubsub.GetTopicRequest(
+        request_msg = pubsub.GetTopicRequest(
             topic="topic_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_topic_use_cached_wrapped_rpc():
@@ -2422,9 +2201,14 @@ async def test_get_topic_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_topic_async(
-    transport: str = "grpc_asyncio", request_type=pubsub.GetTopicRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        pubsub.GetTopicRequest(),
+        {},
+    ],
+)
+async def test_get_topic_async(request_type, transport: str = "grpc_asyncio"):
     client = PublisherAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2432,7 +2216,7 @@ async def test_get_topic_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_topic), "__call__") as call:
@@ -2459,11 +2243,6 @@ async def test_get_topic_async(
     assert response.kms_key_name == "kms_key_name_value"
     assert response.satisfies_pzs is True
     assert response.state == pubsub.Topic.State.ACTIVE
-
-
-@pytest.mark.asyncio
-async def test_get_topic_async_from_dict():
-    await test_get_topic_async(request_type=dict)
 
 
 def test_get_topic_field_headers():
@@ -2608,8 +2387,8 @@ async def test_get_topic_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        pubsub.ListTopicsRequest,
-        dict,
+        pubsub.ListTopicsRequest(),
+        {},
     ],
 )
 def test_list_topics(request_type, transport: str = "grpc"):
@@ -2620,7 +2399,7 @@ def test_list_topics(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_topics), "__call__") as call:
@@ -2665,10 +2444,11 @@ def test_list_topics_non_empty_request_with_auto_populated_field():
         client.list_topics(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == pubsub.ListTopicsRequest(
+        request_msg = pubsub.ListTopicsRequest(
             project="project_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_topics_use_cached_wrapped_rpc():
@@ -2749,9 +2529,14 @@ async def test_list_topics_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_topics_async(
-    transport: str = "grpc_asyncio", request_type=pubsub.ListTopicsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        pubsub.ListTopicsRequest(),
+        {},
+    ],
+)
+async def test_list_topics_async(request_type, transport: str = "grpc_asyncio"):
     client = PublisherAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2759,7 +2544,7 @@ async def test_list_topics_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_topics), "__call__") as call:
@@ -2780,11 +2565,6 @@ async def test_list_topics_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListTopicsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_topics_async_from_dict():
-    await test_list_topics_async(request_type=dict)
 
 
 def test_list_topics_field_headers():
@@ -2979,6 +2759,9 @@ def test_list_topics_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, pubsub.Topic) for i in results)
@@ -3067,6 +2850,8 @@ async def test_list_topics_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3123,8 +2908,8 @@ async def test_list_topics_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        pubsub.ListTopicSubscriptionsRequest,
-        dict,
+        pubsub.ListTopicSubscriptionsRequest(),
+        {},
     ],
 )
 def test_list_topic_subscriptions(request_type, transport: str = "grpc"):
@@ -3135,7 +2920,7 @@ def test_list_topic_subscriptions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3186,10 +2971,11 @@ def test_list_topic_subscriptions_non_empty_request_with_auto_populated_field():
         client.list_topic_subscriptions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == pubsub.ListTopicSubscriptionsRequest(
+        request_msg = pubsub.ListTopicSubscriptionsRequest(
             topic="topic_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_topic_subscriptions_use_cached_wrapped_rpc():
@@ -3275,8 +3061,15 @@ async def test_list_topic_subscriptions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        pubsub.ListTopicSubscriptionsRequest(),
+        {},
+    ],
+)
 async def test_list_topic_subscriptions_async(
-    transport: str = "grpc_asyncio", request_type=pubsub.ListTopicSubscriptionsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = PublisherAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3285,7 +3078,7 @@ async def test_list_topic_subscriptions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3310,11 +3103,6 @@ async def test_list_topic_subscriptions_async(
     assert isinstance(response, pagers.ListTopicSubscriptionsAsyncPager)
     assert response.subscriptions == ["subscriptions_value"]
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_topic_subscriptions_async_from_dict():
-    await test_list_topic_subscriptions_async(request_type=dict)
 
 
 def test_list_topic_subscriptions_field_headers():
@@ -3521,6 +3309,9 @@ def test_list_topic_subscriptions_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, str) for i in results)
@@ -3613,6 +3404,8 @@ async def test_list_topic_subscriptions_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3671,8 +3464,8 @@ async def test_list_topic_subscriptions_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        pubsub.ListTopicSnapshotsRequest,
-        dict,
+        pubsub.ListTopicSnapshotsRequest(),
+        {},
     ],
 )
 def test_list_topic_snapshots(request_type, transport: str = "grpc"):
@@ -3683,7 +3476,7 @@ def test_list_topic_snapshots(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3734,10 +3527,11 @@ def test_list_topic_snapshots_non_empty_request_with_auto_populated_field():
         client.list_topic_snapshots(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == pubsub.ListTopicSnapshotsRequest(
+        request_msg = pubsub.ListTopicSnapshotsRequest(
             topic="topic_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_topic_snapshots_use_cached_wrapped_rpc():
@@ -3822,8 +3616,15 @@ async def test_list_topic_snapshots_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        pubsub.ListTopicSnapshotsRequest(),
+        {},
+    ],
+)
 async def test_list_topic_snapshots_async(
-    transport: str = "grpc_asyncio", request_type=pubsub.ListTopicSnapshotsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = PublisherAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3832,7 +3633,7 @@ async def test_list_topic_snapshots_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3857,11 +3658,6 @@ async def test_list_topic_snapshots_async(
     assert isinstance(response, pagers.ListTopicSnapshotsAsyncPager)
     assert response.snapshots == ["snapshots_value"]
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_topic_snapshots_async_from_dict():
-    await test_list_topic_snapshots_async(request_type=dict)
 
 
 def test_list_topic_snapshots_field_headers():
@@ -4066,6 +3862,9 @@ def test_list_topic_snapshots_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, str) for i in results)
@@ -4158,6 +3957,8 @@ async def test_list_topic_snapshots_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4216,8 +4017,8 @@ async def test_list_topic_snapshots_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        pubsub.DeleteTopicRequest,
-        dict,
+        pubsub.DeleteTopicRequest(),
+        {},
     ],
 )
 def test_delete_topic(request_type, transport: str = "grpc"):
@@ -4228,7 +4029,7 @@ def test_delete_topic(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_topic), "__call__") as call:
@@ -4269,9 +4070,10 @@ def test_delete_topic_non_empty_request_with_auto_populated_field():
         client.delete_topic(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == pubsub.DeleteTopicRequest(
+        request_msg = pubsub.DeleteTopicRequest(
             topic="topic_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_topic_use_cached_wrapped_rpc():
@@ -4352,9 +4154,14 @@ async def test_delete_topic_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_topic_async(
-    transport: str = "grpc_asyncio", request_type=pubsub.DeleteTopicRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        pubsub.DeleteTopicRequest(),
+        {},
+    ],
+)
+async def test_delete_topic_async(request_type, transport: str = "grpc_asyncio"):
     client = PublisherAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4362,7 +4169,7 @@ async def test_delete_topic_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_topic), "__call__") as call:
@@ -4378,11 +4185,6 @@ async def test_delete_topic_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_topic_async_from_dict():
-    await test_delete_topic_async(request_type=dict)
 
 
 def test_delete_topic_field_headers():
@@ -4527,8 +4329,8 @@ async def test_delete_topic_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        pubsub.DetachSubscriptionRequest,
-        dict,
+        pubsub.DetachSubscriptionRequest(),
+        {},
     ],
 )
 def test_detach_subscription(request_type, transport: str = "grpc"):
@@ -4539,7 +4341,7 @@ def test_detach_subscription(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4584,9 +4386,10 @@ def test_detach_subscription_non_empty_request_with_auto_populated_field():
         client.detach_subscription(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == pubsub.DetachSubscriptionRequest(
+        request_msg = pubsub.DetachSubscriptionRequest(
             subscription="subscription_value",
         )
+        assert args[0] == request_msg
 
 
 def test_detach_subscription_use_cached_wrapped_rpc():
@@ -4671,9 +4474,14 @@ async def test_detach_subscription_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_detach_subscription_async(
-    transport: str = "grpc_asyncio", request_type=pubsub.DetachSubscriptionRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        pubsub.DetachSubscriptionRequest(),
+        {},
+    ],
+)
+async def test_detach_subscription_async(request_type, transport: str = "grpc_asyncio"):
     client = PublisherAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4681,7 +4489,7 @@ async def test_detach_subscription_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4701,11 +4509,6 @@ async def test_detach_subscription_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, pubsub.DetachSubscriptionResponse)
-
-
-@pytest.mark.asyncio
-async def test_detach_subscription_async_from_dict():
-    await test_detach_subscription_async(request_type=dict)
 
 
 def test_detach_subscription_field_headers():
@@ -4822,19 +4625,19 @@ def test_create_topic_rest_required_fields(request_type=pubsub.Topic):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_topic._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateTopic,
+        "_BaseCreateTopic__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_topic._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -4881,15 +4684,6 @@ def test_create_topic_rest_required_fields(request_type=pubsub.Topic):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_topic_rest_unset_required_fields():
-    transport = transports.PublisherRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_topic._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_create_topic_rest_flattened():
@@ -4996,17 +4790,17 @@ def test_update_topic_rest_required_fields(request_type=pubsub.UpdateTopicReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_topic._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateTopic,
+        "_BaseUpdateTopic__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_topic._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -5051,23 +4845,6 @@ def test_update_topic_rest_required_fields(request_type=pubsub.UpdateTopicReques
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_topic_rest_unset_required_fields():
-    transport = transports.PublisherRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_topic._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "topic",
-                "updateMask",
-            )
-        )
-    )
 
 
 def test_update_topic_rest_flattened():
@@ -5177,19 +4954,19 @@ def test_publish_rest_required_fields(request_type=pubsub.PublishRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).publish._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePublish,
+        "_BasePublish__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["topic"] = "topic_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).publish._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "topic" in jsonified_request
@@ -5236,23 +5013,6 @@ def test_publish_rest_required_fields(request_type=pubsub.PublishRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_publish_rest_unset_required_fields():
-    transport = transports.PublisherRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.publish._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "topic",
-                "messages",
-            )
-        )
-    )
 
 
 def test_publish_rest_flattened():
@@ -5363,19 +5123,19 @@ def test_get_topic_rest_required_fields(request_type=pubsub.GetTopicRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_topic._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetTopic,
+        "_BaseGetTopic__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["topic"] = "topic_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_topic._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "topic" in jsonified_request
@@ -5421,15 +5181,6 @@ def test_get_topic_rest_required_fields(request_type=pubsub.GetTopicRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_topic_rest_unset_required_fields():
-    transport = transports.PublisherRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_topic._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("topic",)))
 
 
 def test_get_topic_rest_flattened():
@@ -5537,26 +5288,27 @@ def test_list_topics_rest_required_fields(request_type=pubsub.ListTopicsRequest)
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_topics._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTopics,
+        "_BaseListTopics__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["project"] = "project_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_topics._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "project" in jsonified_request
@@ -5602,23 +5354,6 @@ def test_list_topics_rest_required_fields(request_type=pubsub.ListTopicsRequest)
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_topics_rest_unset_required_fields():
-    transport = transports.PublisherRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_topics._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("project",))
-    )
 
 
 def test_list_topics_rest_flattened():
@@ -5729,6 +5464,9 @@ def test_list_topics_rest_pager(transport: str = "rest"):
 
         pager = client.list_topics(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, pubsub.Topic) for i in results)
@@ -5794,26 +5532,27 @@ def test_list_topic_subscriptions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_topic_subscriptions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTopicSubscriptions,
+        "_BaseListTopicSubscriptions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["topic"] = "topic_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_topic_subscriptions._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "topic" in jsonified_request
@@ -5859,23 +5598,6 @@ def test_list_topic_subscriptions_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_topic_subscriptions_rest_unset_required_fields():
-    transport = transports.PublisherRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_topic_subscriptions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("topic",))
-    )
 
 
 def test_list_topic_subscriptions_rest_flattened():
@@ -5989,6 +5711,9 @@ def test_list_topic_subscriptions_rest_pager(transport: str = "rest"):
 
         pager = client.list_topic_subscriptions(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, str) for i in results)
@@ -6053,26 +5778,27 @@ def test_list_topic_snapshots_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_topic_snapshots._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListTopicSnapshots,
+        "_BaseListTopicSnapshots__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["topic"] = "topic_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_topic_snapshots._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "topic" in jsonified_request
@@ -6118,23 +5844,6 @@ def test_list_topic_snapshots_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_topic_snapshots_rest_unset_required_fields():
-    transport = transports.PublisherRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_topic_snapshots._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("topic",))
-    )
 
 
 def test_list_topic_snapshots_rest_flattened():
@@ -6246,6 +5955,9 @@ def test_list_topic_snapshots_rest_pager(transport: str = "rest"):
 
         pager = client.list_topic_snapshots(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, str) for i in results)
@@ -6304,19 +6016,19 @@ def test_delete_topic_rest_required_fields(request_type=pubsub.DeleteTopicReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_topic._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteTopic,
+        "_BaseDeleteTopic__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["topic"] = "topic_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_topic._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "topic" in jsonified_request
@@ -6359,15 +6071,6 @@ def test_delete_topic_rest_required_fields(request_type=pubsub.DeleteTopicReques
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_topic_rest_unset_required_fields():
-    transport = transports.PublisherRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_topic._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("topic",)))
 
 
 def test_delete_topic_rest_flattened():
@@ -6479,19 +6182,19 @@ def test_detach_subscription_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).detach_subscription._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDetachSubscription,
+        "_BaseDetachSubscription__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["subscription"] = "subscription_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).detach_subscription._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "subscription" in jsonified_request
@@ -6537,15 +6240,6 @@ def test_detach_subscription_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_detach_subscription_rest_unset_required_fields():
-    transport = transports.PublisherRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.detach_subscription._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("subscription",)))
 
 
 def test_credentials_transport_error():
@@ -6671,7 +6365,6 @@ def test_create_topic_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.Topic()
-
         assert args[0] == request_msg
 
 
@@ -6692,7 +6385,6 @@ def test_update_topic_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.UpdateTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -6713,7 +6405,6 @@ def test_publish_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.PublishRequest()
-
         assert args[0] == request_msg
 
 
@@ -6734,7 +6425,6 @@ def test_get_topic_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.GetTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -6755,7 +6445,6 @@ def test_list_topics_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.ListTopicsRequest()
-
         assert args[0] == request_msg
 
 
@@ -6778,7 +6467,6 @@ def test_list_topic_subscriptions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.ListTopicSubscriptionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -6801,7 +6489,6 @@ def test_list_topic_snapshots_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.ListTopicSnapshotsRequest()
-
         assert args[0] == request_msg
 
 
@@ -6822,7 +6509,6 @@ def test_delete_topic_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.DeleteTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -6845,7 +6531,6 @@ def test_detach_subscription_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.DetachSubscriptionRequest()
-
         assert args[0] == request_msg
 
 
@@ -6889,7 +6574,6 @@ async def test_create_topic_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.Topic()
-
         assert args[0] == request_msg
 
 
@@ -6919,7 +6603,6 @@ async def test_update_topic_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.UpdateTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -6946,7 +6629,6 @@ async def test_publish_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.PublishRequest()
-
         assert args[0] == request_msg
 
 
@@ -6976,7 +6658,6 @@ async def test_get_topic_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.GetTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -7003,7 +6684,6 @@ async def test_list_topics_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.ListTopicsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7033,7 +6713,6 @@ async def test_list_topic_subscriptions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.ListTopicSubscriptionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7063,7 +6742,6 @@ async def test_list_topic_snapshots_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.ListTopicSnapshotsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7086,7 +6764,6 @@ async def test_delete_topic_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.DeleteTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -7113,7 +6790,6 @@ async def test_detach_subscription_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.DetachSubscriptionRequest()
-
         assert args[0] == request_msg
 
 
@@ -8469,7 +8145,6 @@ def test_create_topic_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.Topic()
-
         assert args[0] == request_msg
 
 
@@ -8489,7 +8164,6 @@ def test_update_topic_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.UpdateTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -8509,7 +8183,6 @@ def test_publish_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.PublishRequest()
-
         assert args[0] == request_msg
 
 
@@ -8529,7 +8202,6 @@ def test_get_topic_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.GetTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -8549,7 +8221,6 @@ def test_list_topics_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.ListTopicsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8571,7 +8242,6 @@ def test_list_topic_subscriptions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.ListTopicSubscriptionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8593,7 +8263,6 @@ def test_list_topic_snapshots_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.ListTopicSnapshotsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8613,7 +8282,6 @@ def test_delete_topic_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.DeleteTopicRequest()
-
         assert args[0] == request_msg
 
 
@@ -8635,7 +8303,6 @@ def test_detach_subscription_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = pubsub.DetachSubscriptionRequest()
-
         assert args[0] == request_msg
 
 

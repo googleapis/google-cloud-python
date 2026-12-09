@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -70,6 +71,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -110,188 +123,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert CaseServiceClient._get_default_mtls_endpoint(None) is None
-    assert (
-        CaseServiceClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        CaseServiceClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        CaseServiceClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        CaseServiceClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert CaseServiceClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        CaseServiceClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert CaseServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert CaseServiceClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert CaseServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                CaseServiceClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert CaseServiceClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert CaseServiceClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert CaseServiceClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert CaseServiceClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            CaseServiceClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert CaseServiceClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert CaseServiceClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert CaseServiceClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert CaseServiceClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert CaseServiceClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert CaseServiceClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert CaseServiceClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert CaseServiceClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert CaseServiceClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert CaseServiceClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                CaseServiceClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert CaseServiceClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert CaseServiceClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -325,97 +169,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    CaseServiceClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(CaseServiceClient),
-)
-@mock.patch.object(
-    CaseServiceAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(CaseServiceAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = CaseServiceClient._DEFAULT_UNIVERSE
-    default_endpoint = CaseServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = CaseServiceClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        CaseServiceClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        CaseServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == CaseServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        CaseServiceClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        CaseServiceClient._get_api_endpoint(None, None, default_universe, "always")
-        == CaseServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        CaseServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == CaseServiceClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        CaseServiceClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        CaseServiceClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        CaseServiceClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        CaseServiceClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        CaseServiceClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        CaseServiceClient._get_universe_domain(None, None)
-        == CaseServiceClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        CaseServiceClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -915,11 +668,19 @@ def test_case_service_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -962,11 +723,19 @@ def test_case_service_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1275,8 +1044,8 @@ def test_case_service_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        case_service.GetCaseRequest,
-        dict,
+        case_service.GetCaseRequest(),
+        {},
     ],
 )
 def test_get_case(request_type, transport: str = "grpc"):
@@ -1287,7 +1056,7 @@ def test_get_case(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_case), "__call__") as call:
@@ -1351,9 +1120,10 @@ def test_get_case_non_empty_request_with_auto_populated_field():
         client.get_case(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == case_service.GetCaseRequest(
+        request_msg = case_service.GetCaseRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_case_use_cached_wrapped_rpc():
@@ -1432,9 +1202,14 @@ async def test_get_case_async_use_cached_wrapped_rpc(transport: str = "grpc_asyn
 
 
 @pytest.mark.asyncio
-async def test_get_case_async(
-    transport: str = "grpc_asyncio", request_type=case_service.GetCaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        case_service.GetCaseRequest(),
+        {},
+    ],
+)
+async def test_get_case_async(request_type, transport: str = "grpc_asyncio"):
     client = CaseServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1442,7 +1217,7 @@ async def test_get_case_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_case), "__call__") as call:
@@ -1483,11 +1258,6 @@ async def test_get_case_async(
     assert response.test_case is True
     assert response.language_code == "language_code_value"
     assert response.priority == case.Case.Priority.P0
-
-
-@pytest.mark.asyncio
-async def test_get_case_async_from_dict():
-    await test_get_case_async(request_type=dict)
 
 
 def test_get_case_field_headers():
@@ -1632,8 +1402,8 @@ async def test_get_case_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        case_service.ListCasesRequest,
-        dict,
+        case_service.ListCasesRequest(),
+        {},
     ],
 )
 def test_list_cases(request_type, transport: str = "grpc"):
@@ -1644,7 +1414,7 @@ def test_list_cases(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_cases), "__call__") as call:
@@ -1690,11 +1460,12 @@ def test_list_cases_non_empty_request_with_auto_populated_field():
         client.list_cases(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == case_service.ListCasesRequest(
+        request_msg = case_service.ListCasesRequest(
             parent="parent_value",
             filter="filter_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_cases_use_cached_wrapped_rpc():
@@ -1773,9 +1544,14 @@ async def test_list_cases_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_list_cases_async(
-    transport: str = "grpc_asyncio", request_type=case_service.ListCasesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        case_service.ListCasesRequest(),
+        {},
+    ],
+)
+async def test_list_cases_async(request_type, transport: str = "grpc_asyncio"):
     client = CaseServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1783,7 +1559,7 @@ async def test_list_cases_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_cases), "__call__") as call:
@@ -1804,11 +1580,6 @@ async def test_list_cases_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListCasesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_cases_async_from_dict():
-    await test_list_cases_async(request_type=dict)
 
 
 def test_list_cases_field_headers():
@@ -2003,6 +1774,9 @@ def test_list_cases_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, case.Case) for i in results)
@@ -2091,6 +1865,8 @@ async def test_list_cases_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2147,8 +1923,8 @@ async def test_list_cases_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        case_service.SearchCasesRequest,
-        dict,
+        case_service.SearchCasesRequest(),
+        {},
     ],
 )
 def test_search_cases(request_type, transport: str = "grpc"):
@@ -2159,7 +1935,7 @@ def test_search_cases(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_cases), "__call__") as call:
@@ -2205,11 +1981,12 @@ def test_search_cases_non_empty_request_with_auto_populated_field():
         client.search_cases(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == case_service.SearchCasesRequest(
+        request_msg = case_service.SearchCasesRequest(
             parent="parent_value",
             query="query_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_cases_use_cached_wrapped_rpc():
@@ -2290,9 +2067,14 @@ async def test_search_cases_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_search_cases_async(
-    transport: str = "grpc_asyncio", request_type=case_service.SearchCasesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        case_service.SearchCasesRequest(),
+        {},
+    ],
+)
+async def test_search_cases_async(request_type, transport: str = "grpc_asyncio"):
     client = CaseServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2300,7 +2082,7 @@ async def test_search_cases_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_cases), "__call__") as call:
@@ -2321,11 +2103,6 @@ async def test_search_cases_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchCasesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_search_cases_async_from_dict():
-    await test_search_cases_async(request_type=dict)
 
 
 def test_search_cases_field_headers():
@@ -2438,6 +2215,9 @@ def test_search_cases_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, case.Case) for i in results)
@@ -2526,6 +2306,8 @@ async def test_search_cases_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2582,8 +2364,8 @@ async def test_search_cases_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        case_service.CreateCaseRequest,
-        dict,
+        case_service.CreateCaseRequest(),
+        {},
     ],
 )
 def test_create_case(request_type, transport: str = "grpc"):
@@ -2594,7 +2376,7 @@ def test_create_case(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_case), "__call__") as call:
@@ -2658,9 +2440,10 @@ def test_create_case_non_empty_request_with_auto_populated_field():
         client.create_case(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == case_service.CreateCaseRequest(
+        request_msg = case_service.CreateCaseRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_case_use_cached_wrapped_rpc():
@@ -2741,9 +2524,14 @@ async def test_create_case_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_case_async(
-    transport: str = "grpc_asyncio", request_type=case_service.CreateCaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        case_service.CreateCaseRequest(),
+        {},
+    ],
+)
+async def test_create_case_async(request_type, transport: str = "grpc_asyncio"):
     client = CaseServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2751,7 +2539,7 @@ async def test_create_case_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_case), "__call__") as call:
@@ -2792,11 +2580,6 @@ async def test_create_case_async(
     assert response.test_case is True
     assert response.language_code == "language_code_value"
     assert response.priority == gcs_case.Case.Priority.P0
-
-
-@pytest.mark.asyncio
-async def test_create_case_async_from_dict():
-    await test_create_case_async(request_type=dict)
 
 
 def test_create_case_field_headers():
@@ -2951,8 +2734,8 @@ async def test_create_case_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        case_service.UpdateCaseRequest,
-        dict,
+        case_service.UpdateCaseRequest(),
+        {},
     ],
 )
 def test_update_case(request_type, transport: str = "grpc"):
@@ -2963,7 +2746,7 @@ def test_update_case(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_case), "__call__") as call:
@@ -3025,7 +2808,8 @@ def test_update_case_non_empty_request_with_auto_populated_field():
         client.update_case(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == case_service.UpdateCaseRequest()
+        request_msg = case_service.UpdateCaseRequest()
+        assert args[0] == request_msg
 
 
 def test_update_case_use_cached_wrapped_rpc():
@@ -3106,9 +2890,14 @@ async def test_update_case_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_case_async(
-    transport: str = "grpc_asyncio", request_type=case_service.UpdateCaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        case_service.UpdateCaseRequest(),
+        {},
+    ],
+)
+async def test_update_case_async(request_type, transport: str = "grpc_asyncio"):
     client = CaseServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3116,7 +2905,7 @@ async def test_update_case_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_case), "__call__") as call:
@@ -3157,11 +2946,6 @@ async def test_update_case_async(
     assert response.test_case is True
     assert response.language_code == "language_code_value"
     assert response.priority == gcs_case.Case.Priority.P0
-
-
-@pytest.mark.asyncio
-async def test_update_case_async_from_dict():
-    await test_update_case_async(request_type=dict)
 
 
 def test_update_case_field_headers():
@@ -3316,8 +3100,8 @@ async def test_update_case_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        case_service.EscalateCaseRequest,
-        dict,
+        case_service.EscalateCaseRequest(),
+        {},
     ],
 )
 def test_escalate_case(request_type, transport: str = "grpc"):
@@ -3328,7 +3112,7 @@ def test_escalate_case(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.escalate_case), "__call__") as call:
@@ -3392,9 +3176,10 @@ def test_escalate_case_non_empty_request_with_auto_populated_field():
         client.escalate_case(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == case_service.EscalateCaseRequest(
+        request_msg = case_service.EscalateCaseRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_escalate_case_use_cached_wrapped_rpc():
@@ -3475,9 +3260,14 @@ async def test_escalate_case_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_escalate_case_async(
-    transport: str = "grpc_asyncio", request_type=case_service.EscalateCaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        case_service.EscalateCaseRequest(),
+        {},
+    ],
+)
+async def test_escalate_case_async(request_type, transport: str = "grpc_asyncio"):
     client = CaseServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3485,7 +3275,7 @@ async def test_escalate_case_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.escalate_case), "__call__") as call:
@@ -3526,11 +3316,6 @@ async def test_escalate_case_async(
     assert response.test_case is True
     assert response.language_code == "language_code_value"
     assert response.priority == case.Case.Priority.P0
-
-
-@pytest.mark.asyncio
-async def test_escalate_case_async_from_dict():
-    await test_escalate_case_async(request_type=dict)
 
 
 def test_escalate_case_field_headers():
@@ -3595,8 +3380,8 @@ async def test_escalate_case_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        case_service.CloseCaseRequest,
-        dict,
+        case_service.CloseCaseRequest(),
+        {},
     ],
 )
 def test_close_case(request_type, transport: str = "grpc"):
@@ -3607,7 +3392,7 @@ def test_close_case(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.close_case), "__call__") as call:
@@ -3671,9 +3456,10 @@ def test_close_case_non_empty_request_with_auto_populated_field():
         client.close_case(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == case_service.CloseCaseRequest(
+        request_msg = case_service.CloseCaseRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_close_case_use_cached_wrapped_rpc():
@@ -3752,9 +3538,14 @@ async def test_close_case_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_close_case_async(
-    transport: str = "grpc_asyncio", request_type=case_service.CloseCaseRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        case_service.CloseCaseRequest(),
+        {},
+    ],
+)
+async def test_close_case_async(request_type, transport: str = "grpc_asyncio"):
     client = CaseServiceAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3762,7 +3553,7 @@ async def test_close_case_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.close_case), "__call__") as call:
@@ -3803,11 +3594,6 @@ async def test_close_case_async(
     assert response.test_case is True
     assert response.language_code == "language_code_value"
     assert response.priority == case.Case.Priority.P0
-
-
-@pytest.mark.asyncio
-async def test_close_case_async_from_dict():
-    await test_close_case_async(request_type=dict)
 
 
 def test_close_case_field_headers():
@@ -3872,8 +3658,8 @@ async def test_close_case_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        case_service.SearchCaseClassificationsRequest,
-        dict,
+        case_service.SearchCaseClassificationsRequest(),
+        {},
     ],
 )
 def test_search_case_classifications(request_type, transport: str = "grpc"):
@@ -3884,7 +3670,7 @@ def test_search_case_classifications(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3933,10 +3719,11 @@ def test_search_case_classifications_non_empty_request_with_auto_populated_field
         client.search_case_classifications(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == case_service.SearchCaseClassificationsRequest(
+        request_msg = case_service.SearchCaseClassificationsRequest(
             query="query_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_case_classifications_use_cached_wrapped_rpc():
@@ -4022,9 +3809,15 @@ async def test_search_case_classifications_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        case_service.SearchCaseClassificationsRequest(),
+        {},
+    ],
+)
 async def test_search_case_classifications_async(
-    transport: str = "grpc_asyncio",
-    request_type=case_service.SearchCaseClassificationsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = CaseServiceAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -4033,7 +3826,7 @@ async def test_search_case_classifications_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4056,11 +3849,6 @@ async def test_search_case_classifications_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.SearchCaseClassificationsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_search_case_classifications_async_from_dict():
-    await test_search_case_classifications_async(request_type=dict)
 
 
 def test_search_case_classifications_pager(transport_name: str = "grpc"):
@@ -4112,6 +3900,9 @@ def test_search_case_classifications_pager(transport_name: str = "grpc"):
         assert pager._metadata == expected_metadata
         assert pager._retry == retry
         assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -4205,6 +3996,8 @@ async def test_search_case_classifications_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -4309,19 +4102,19 @@ def test_get_case_rest_required_fields(request_type=case_service.GetCaseRequest)
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_case._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCase,
+        "_BaseGetCase__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_case._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -4367,15 +4160,6 @@ def test_get_case_rest_required_fields(request_type=case_service.GetCaseRequest)
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_case_rest_unset_required_fields():
-    transport = transports.CaseServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_case._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_case_rest_flattened():
@@ -4483,28 +4267,29 @@ def test_list_cases_rest_required_fields(request_type=case_service.ListCasesRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_cases._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListCases,
+        "_BaseListCases__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_cases._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
-            "product_line",
+            "pageSize",
+            "pageToken",
+            "productLine",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -4550,25 +4335,6 @@ def test_list_cases_rest_required_fields(request_type=case_service.ListCasesRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_cases_rest_unset_required_fields():
-    transport = transports.CaseServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_cases._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-                "productLine",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_cases_rest_flattened():
@@ -4679,6 +4445,9 @@ def test_list_cases_rest_pager(transport: str = "rest"):
 
         pager = client.list_cases(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, case.Case) for i in results)
@@ -4776,6 +4545,9 @@ def test_search_cases_rest_pager(transport: str = "rest"):
 
         pager = client.search_cases(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, case.Case) for i in results)
@@ -4834,19 +4606,19 @@ def test_create_case_rest_required_fields(request_type=case_service.CreateCaseRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_case._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCase,
+        "_BaseCreateCase__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_case._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -4893,23 +4665,6 @@ def test_create_case_rest_required_fields(request_type=case_service.CreateCaseRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_case_rest_unset_required_fields():
-    transport = transports.CaseServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_case._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "case",
-            )
-        )
-    )
 
 
 def test_create_case_rest_flattened():
@@ -5018,19 +4773,20 @@ def test_update_case_rest_required_fields(request_type=case_service.UpdateCaseRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_case._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateCase,
+        "_BaseUpdateCase__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_case._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -5075,15 +4831,6 @@ def test_update_case_rest_required_fields(request_type=case_service.UpdateCaseRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_case_rest_unset_required_fields():
-    transport = transports.CaseServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_case._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("case",)))
 
 
 def test_update_case_rest_flattened():
@@ -5195,19 +4942,19 @@ def test_escalate_case_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).escalate_case._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseEscalateCase,
+        "_BaseEscalateCase__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).escalate_case._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -5254,15 +5001,6 @@ def test_escalate_case_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_escalate_case_rest_unset_required_fields():
-    transport = transports.CaseServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.escalate_case._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_close_case_rest_use_cached_wrapped_rpc():
@@ -5314,19 +5052,19 @@ def test_close_case_rest_required_fields(request_type=case_service.CloseCaseRequ
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).close_case._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCloseCase,
+        "_BaseCloseCase__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).close_case._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -5373,15 +5111,6 @@ def test_close_case_rest_required_fields(request_type=case_service.CloseCaseRequ
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_close_case_rest_unset_required_fields():
-    transport = transports.CaseServiceRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.close_case._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_search_case_classifications_rest_use_cached_wrapped_rpc():
@@ -5478,6 +5207,9 @@ def test_search_case_classifications_rest_pager(transport: str = "rest"):
         sample_request = {}
 
         pager = client.search_case_classifications(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -5611,7 +5343,6 @@ def test_get_case_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.GetCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -5632,7 +5363,6 @@ def test_list_cases_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.ListCasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -5653,7 +5383,6 @@ def test_search_cases_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.SearchCasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -5674,7 +5403,6 @@ def test_create_case_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.CreateCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -5695,7 +5423,6 @@ def test_update_case_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.UpdateCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -5716,7 +5443,6 @@ def test_escalate_case_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.EscalateCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -5737,7 +5463,6 @@ def test_close_case_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.CloseCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -5760,7 +5485,6 @@ def test_search_case_classifications_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.SearchCaseClassificationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5811,7 +5535,6 @@ async def test_get_case_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.GetCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -5838,7 +5561,6 @@ async def test_list_cases_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.ListCasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -5865,7 +5587,6 @@ async def test_search_cases_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.SearchCasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -5902,7 +5623,6 @@ async def test_create_case_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.CreateCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -5939,7 +5659,6 @@ async def test_update_case_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.UpdateCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -5976,7 +5695,6 @@ async def test_escalate_case_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.EscalateCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -6013,7 +5731,6 @@ async def test_close_case_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.CloseCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -6042,7 +5759,6 @@ async def test_search_case_classifications_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.SearchCaseClassificationsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7392,7 +7108,6 @@ def test_get_case_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.GetCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -7412,7 +7127,6 @@ def test_list_cases_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.ListCasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -7432,7 +7146,6 @@ def test_search_cases_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.SearchCasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -7452,7 +7165,6 @@ def test_create_case_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.CreateCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -7472,7 +7184,6 @@ def test_update_case_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.UpdateCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -7492,7 +7203,6 @@ def test_escalate_case_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.EscalateCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -7512,7 +7222,6 @@ def test_close_case_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.CloseCaseRequest()
-
         assert args[0] == request_msg
 
 
@@ -7534,7 +7243,6 @@ def test_search_case_classifications_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = case_service.SearchCaseClassificationsRequest()
-
         assert args[0] == request_msg
 
 

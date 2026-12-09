@@ -175,11 +175,10 @@ def test_load_csv_from_file_generates_schema(mock_bigquery_client):
     ["api_method"],
     [("load_parquet",), ("load_csv",)],
 )
-def test_load_chunks_omits_policy_tags(monkeypatch, mock_bigquery_client, api_method):
-    """Ensure that policyTags are omitted.
+def test_load_chunks_keeps_policy_tags(mock_bigquery_client, api_method):
+    """Ensure that policyTags in the schema are sent with the load job.
 
-    We don't want to change the policyTags via a load job, as this can cause
-    403 error. See: https://github.com/googleapis/python-bigquery/pull/557
+    to_gbq removes the tags of an existing table before the load.
     """
     import google.cloud.bigquery
 
@@ -195,7 +194,12 @@ def test_load_chunks_omits_policy_tags(monkeypatch, mock_bigquery_client, api_me
 
     _ = list(
         load.load_chunks(
-            mock_bigquery_client, df, destination, schema=schema, api_method=api_method
+            mock_bigquery_client,
+            df,
+            destination,
+            schema=schema,
+            api_method=api_method,
+            write_disposition="WRITE_APPEND",
         )
     )
 
@@ -204,7 +208,7 @@ def test_load_chunks_omits_policy_tags(monkeypatch, mock_bigquery_client, api_me
     _, kwargs = mock_load.call_args
     assert "job_config" in kwargs
     sent_field = kwargs["job_config"].schema[0].to_api_repr()
-    assert "policyTags" not in sent_field
+    assert sent_field["policyTags"] == {"names": ["tag1", "tag2"]}
 
 
 def test_load_chunks_with_invalid_api_method():

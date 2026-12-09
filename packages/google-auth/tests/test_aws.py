@@ -16,23 +16,24 @@ import datetime
 import http.client as http_client
 import json
 import os
-from unittest import mock
 import urllib.parse
+from unittest import mock
 
 import pytest  # type: ignore
 
-from google.auth import _helpers, external_account
-from google.auth import aws
-from google.auth import environment_vars
-from google.auth import exceptions
-from google.auth import transport
+from google.auth import (
+    _helpers,
+    aws,
+    environment_vars,
+    exceptions,
+    external_account,
+    transport,
+)
 from google.auth.credentials import DEFAULT_UNIVERSE_DOMAIN
 
-IMPERSONATE_ACCESS_TOKEN_REQUEST_METRICS_HEADER_VALUE = (
-    "gl-python/3.7 auth/1.1 auth-request-type/at cred-type/imp"
-)
+IMPERSONATE_ACCESS_TOKEN_REQUEST_METRICS_HEADER_VALUE = "gl-python/<python-version> auth/<library-version> auth-request-type/at cred-type/imp"
 
-LANG_LIBRARY_METRICS_HEADER_VALUE = "gl-python/3.7 auth/1.1"
+LANG_LIBRARY_METRICS_HEADER_VALUE = "gl-python/<python-version> auth/<library-version>"
 
 CLIENT_ID = "username"
 CLIENT_SECRET = "password"
@@ -605,6 +606,32 @@ TEST_FIXTURES = [
             "data": REQUEST_PARAMS,
         },
     ),
+    # POST request with session token credentials and FIPS STS endpoint.
+    (
+        "us-east-2",
+        "2020-08-11T06:55:22Z",
+        {
+            "access_key_id": ACCESS_KEY_ID,
+            "secret_access_key": SECRET_ACCESS_KEY,
+            "security_token": TOKEN,
+        },
+        {
+            "method": "POST",
+            "url": "https://sts-fips.us-east-2.amazonaws.com?Action=GetCallerIdentity&Version=2011-06-15",
+        },
+        {
+            "url": "https://sts-fips.us-east-2.amazonaws.com?Action=GetCallerIdentity&Version=2011-06-15",
+            "method": "POST",
+            "headers": {
+                "Authorization": "AWS4-HMAC-SHA256 Credential="
+                + ACCESS_KEY_ID
+                + "/20200811/us-east-2/sts/aws4_request, SignedHeaders=host;x-amz-date;x-amz-security-token, Signature=9b27e912850bcfdde94f29f05c992022ad6ed0d40b31381a33e0da6cdb4c5a8f",
+                "host": "sts-fips.us-east-2.amazonaws.com",
+                "x-amz-date": "20200811T065522Z",
+                "x-amz-security-token": TOKEN,
+            },
+        },
+    ),
 ]
 
 
@@ -770,9 +797,11 @@ class TestCredentials(object):
                 }
             )
         # Append x-goog-cloud-target-resource header.
-        reformatted_signed_request.get("headers").append(
-            {"key": "x-goog-cloud-target-resource", "value": AUDIENCE}
-        ),
+        (
+            reformatted_signed_request.get("headers").append(
+                {"key": "x-goog-cloud-target-resource", "value": AUDIENCE}
+            ),
+        )
         return urllib.parse.quote(
             json.dumps(
                 reformatted_signed_request, separators=(",", ":"), sort_keys=True
@@ -972,7 +1001,7 @@ class TestCredentials(object):
             aws_security_credentials_supplier=None,
             quota_project_id=QUOTA_PROJECT_ID,
             workforce_pool_user_project=None,
-            universe_domain=DEFAULT_UNIVERSE_DOMAIN,
+            universe_domain=None,
             trust_boundary=None,
         )
 
@@ -1002,7 +1031,7 @@ class TestCredentials(object):
             aws_security_credentials_supplier=None,
             quota_project_id=None,
             workforce_pool_user_project=None,
-            universe_domain=DEFAULT_UNIVERSE_DOMAIN,
+            universe_domain=None,
             trust_boundary=None,
         )
 
@@ -1034,9 +1063,24 @@ class TestCredentials(object):
             aws_security_credentials_supplier=supplier,
             quota_project_id=None,
             workforce_pool_user_project=None,
-            universe_domain=DEFAULT_UNIVERSE_DOMAIN,
+            universe_domain=None,
             trust_boundary=None,
         )
+
+    @mock.patch.object(aws.Credentials, "__init__", return_value=None)
+    def test_from_info_programmatic_supplier_keyword(self, mock_init):
+        supplier = TestAwsSecurityCredentialsSupplier()
+        info = {
+            "audience": AUDIENCE,
+            "subject_token_type": SUBJECT_TOKEN_TYPE,
+            "token_url": TOKEN_URL,
+        }
+        credentials = aws.Credentials.from_info(
+            info, aws_security_credentials_supplier=supplier
+        )
+
+        assert isinstance(credentials, aws.Credentials)
+        assert mock_init.call_args[1]["aws_security_credentials_supplier"] == supplier
 
     @mock.patch.object(aws.Credentials, "__init__", return_value=None)
     def test_from_file_full_options(self, mock_init, tmpdir):
@@ -1103,7 +1147,7 @@ class TestCredentials(object):
             aws_security_credentials_supplier=None,
             quota_project_id=None,
             workforce_pool_user_project=None,
-            universe_domain=DEFAULT_UNIVERSE_DOMAIN,
+            universe_domain=None,
             trust_boundary=None,
         )
 
@@ -1179,7 +1223,6 @@ class TestCredentials(object):
             "token_url": TOKEN_URL,
             "token_info_url": TOKEN_INFO_URL,
             "credential_source": self.CREDENTIAL_SOURCE,
-            "universe_domain": DEFAULT_UNIVERSE_DOMAIN,
         }
 
     def test_token_info_url(self):
@@ -1240,7 +1283,6 @@ class TestCredentials(object):
             "subject_token_type": SUBJECT_TOKEN_TYPE,
             "token_url": TOKEN_URL,
             "credential_source": self.CREDENTIAL_SOURCE.copy(),
-            "universe_domain": DEFAULT_UNIVERSE_DOMAIN,
         }
 
     def test_info_with_default_token_url_with_universe_domain(self):
@@ -1351,9 +1393,9 @@ class TestCredentials(object):
             imdsv2_session_token_data=self.AWS_IMDSV2_SESSION_TOKEN,
         )
         credential_source_token_url = self.CREDENTIAL_SOURCE.copy()
-        credential_source_token_url[
-            "imdsv2_session_token_url"
-        ] = IMDSV2_SESSION_TOKEN_URL
+        credential_source_token_url["imdsv2_session_token_url"] = (
+            IMDSV2_SESSION_TOKEN_URL
+        )
         credentials = self.make_credentials(
             credential_source=credential_source_token_url
         )
@@ -1457,9 +1499,9 @@ class TestCredentials(object):
             imdsv2_session_token_data=self.AWS_IMDSV2_SESSION_TOKEN,
         )
         credential_source_token_url = self.CREDENTIAL_SOURCE.copy()
-        credential_source_token_url[
-            "imdsv2_session_token_url"
-        ] = IMDSV2_SESSION_TOKEN_URL
+        credential_source_token_url["imdsv2_session_token_url"] = (
+            IMDSV2_SESSION_TOKEN_URL
+        )
         credentials = self.make_credentials(
             credential_source=credential_source_token_url
         )
@@ -1513,9 +1555,9 @@ class TestCredentials(object):
             imdsv2_session_token_data=self.AWS_IMDSV2_SESSION_TOKEN,
         )
         credential_source_token_url = self.CREDENTIAL_SOURCE.copy()
-        credential_source_token_url[
-            "imdsv2_session_token_url"
-        ] = IMDSV2_SESSION_TOKEN_URL
+        credential_source_token_url["imdsv2_session_token_url"] = (
+            IMDSV2_SESSION_TOKEN_URL
+        )
         credentials = self.make_credentials(
             credential_source=credential_source_token_url
         )
@@ -1563,9 +1605,9 @@ class TestCredentials(object):
             imdsv2_session_token_data=self.AWS_IMDSV2_SESSION_TOKEN,
         )
         credential_source_token_url = self.CREDENTIAL_SOURCE.copy()
-        credential_source_token_url[
-            "imdsv2_session_token_url"
-        ] = IMDSV2_SESSION_TOKEN_URL
+        credential_source_token_url["imdsv2_session_token_url"] = (
+            IMDSV2_SESSION_TOKEN_URL
+        )
         credentials = self.make_credentials(
             credential_source=credential_source_token_url
         )
@@ -1613,9 +1655,9 @@ class TestCredentials(object):
             role_status=http_client.OK, role_name=self.AWS_ROLE
         )
         credential_source_token_url = self.CREDENTIAL_SOURCE.copy()
-        credential_source_token_url[
-            "imdsv2_session_token_url"
-        ] = IMDSV2_SESSION_TOKEN_URL
+        credential_source_token_url["imdsv2_session_token_url"] = (
+            IMDSV2_SESSION_TOKEN_URL
+        )
         credentials = self.make_credentials(
             credential_source=credential_source_token_url
         )
@@ -1693,9 +1735,9 @@ class TestCredentials(object):
             imdsv2_session_token_data="unauthorized",
         )
         credential_source_token_url = self.CREDENTIAL_SOURCE.copy()
-        credential_source_token_url[
-            "imdsv2_session_token_url"
-        ] = IMDSV2_SESSION_TOKEN_URL
+        credential_source_token_url["imdsv2_session_token_url"] = (
+            IMDSV2_SESSION_TOKEN_URL
+        )
         credentials = self.make_credentials(
             credential_source=credential_source_token_url
         )
@@ -1913,7 +1955,7 @@ class TestCredentials(object):
         token_headers = {
             "Content-Type": "application/x-www-form-urlencoded",
             "Authorization": "Basic " + BASIC_AUTH_ENCODING,
-            "x-goog-api-client": "gl-python/3.7 auth/1.1 google-byoid-sdk sa-impersonation/false config-lifetime/false source/aws",
+            "x-goog-api-client": "gl-python/<python-version> auth/<library-version> google-byoid-sdk sa-impersonation/false config-lifetime/false source/aws",
         }
         token_request_data = {
             "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
@@ -1972,7 +2014,7 @@ class TestCredentials(object):
         token_headers = {
             "Content-Type": "application/x-www-form-urlencoded",
             "Authorization": "Basic " + BASIC_AUTH_ENCODING,
-            "x-goog-api-client": "gl-python/3.7 auth/1.1 google-byoid-sdk sa-impersonation/false config-lifetime/false source/aws",
+            "x-goog-api-client": "gl-python/<python-version> auth/<library-version> google-byoid-sdk sa-impersonation/false config-lifetime/false source/aws",
         }
         token_request_data = {
             "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
@@ -2038,7 +2080,7 @@ class TestCredentials(object):
         token_headers = {
             "Content-Type": "application/x-www-form-urlencoded",
             "Authorization": "Basic " + BASIC_AUTH_ENCODING,
-            "x-goog-api-client": "gl-python/3.7 auth/1.1 google-byoid-sdk sa-impersonation/true config-lifetime/false source/aws",
+            "x-goog-api-client": "gl-python/<python-version> auth/<library-version> google-byoid-sdk sa-impersonation/true config-lifetime/false source/aws",
         }
         token_request_data = {
             "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
@@ -2133,7 +2175,7 @@ class TestCredentials(object):
         token_headers = {
             "Content-Type": "application/x-www-form-urlencoded",
             "Authorization": "Basic " + BASIC_AUTH_ENCODING,
-            "x-goog-api-client": "gl-python/3.7 auth/1.1 google-byoid-sdk sa-impersonation/true config-lifetime/false source/aws",
+            "x-goog-api-client": "gl-python/<python-version> auth/<library-version> google-byoid-sdk sa-impersonation/true config-lifetime/false source/aws",
         }
         token_request_data = {
             "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
@@ -2328,7 +2370,7 @@ class TestCredentials(object):
         token_headers = {
             "Content-Type": "application/x-www-form-urlencoded",
             "Authorization": "Basic " + BASIC_AUTH_ENCODING,
-            "x-goog-api-client": "gl-python/3.7 auth/1.1 google-byoid-sdk sa-impersonation/true config-lifetime/false source/programmatic",
+            "x-goog-api-client": "gl-python/<python-version> auth/<library-version> google-byoid-sdk sa-impersonation/true config-lifetime/false source/programmatic",
         }
         token_request_data = {
             "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
@@ -2414,7 +2456,7 @@ class TestCredentials(object):
         token_headers = {
             "Content-Type": "application/x-www-form-urlencoded",
             "Authorization": "Basic " + BASIC_AUTH_ENCODING,
-            "x-goog-api-client": "gl-python/3.7 auth/1.1 google-byoid-sdk sa-impersonation/false config-lifetime/false source/programmatic",
+            "x-goog-api-client": "gl-python/<python-version> auth/<library-version> google-byoid-sdk sa-impersonation/false config-lifetime/false source/programmatic",
         }
         token_request_data = {
             "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",

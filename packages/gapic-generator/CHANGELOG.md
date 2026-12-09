@@ -4,6 +4,210 @@
 
 [1]: https://pypi.org/project/gapic-generator/#history
 
+## [1.45.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.4...gapic-generator-v1.45.0) (2026-12-07)
+
+
+### Features
+
+* add 3.15 support to gapic library classifiers ([#18450](https://github.com/googleapis/google-cloud-python/issues/18450)) ([5fe1ef3](https://github.com/googleapis/google-cloud-python/commit/5fe1ef3b5f11155a7768660a39c3a8e964d9d652))
+* **gapic-generator:** add rpc_name metadata to mixin schema definitions ([#18516](https://github.com/googleapis/google-cloud-python/issues/18516)) ([fc1b469](https://github.com/googleapis/google-cloud-python/commit/fc1b469837256a7a3b59d1b8b0ed1ffe078aab3b))
+* **gapic-generator:** add schema support for resumable uploads ([#18480](https://github.com/googleapis/google-cloud-python/issues/18480)) ([78ff458](https://github.com/googleapis/google-cloud-python/commit/78ff458d055a6104a385dc96990773f02a138f7d))
+* **gapic-generator:** generate code samples for resumable upload RPCs ([#18501](https://github.com/googleapis/google-cloud-python/issues/18501)) ([c8926ab](https://github.com/googleapis/google-cloud-python/commit/c8926ab89d240239fee0c82be2373c752d3507c0))
+* generate client, transport, and unit test templates for resumable uploads ([#18495](https://github.com/googleapis/google-cloud-python/issues/18495)) ([3f8d00b](https://github.com/googleapis/google-cloud-python/commit/3f8d00bf5d95337a97268bcbdd7ef1ee155f7516))
+* **observability:** implement universal 4-path OpenTelemetry tracing ([#18433](https://github.com/googleapis/google-cloud-python/issues/18433)) ([7d18b25](https://github.com/googleapis/google-cloud-python/commit/7d18b2575c5170518df0ba0e425d87a41f0eba56))
+* **observability:** suppress redundant gRPC auto-instrumentation spans ([#18592](https://github.com/googleapis/google-cloud-python/issues/18592)) ([a597007](https://github.com/googleapis/google-cloud-python/commit/a5970072a0218060bc34857797c3008e0f30becf))
+
+
+### Bug Fixes
+
+* **gapic-generator:** add google-cloud-agentregistry PyPI dependency ([#19322](https://github.com/googleapis/google-cloud-python/issues/19322)) ([30706bd](https://github.com/googleapis/google-cloud-python/commit/30706bd8bcd4f0b62fb3efd24936719d63f98c10))
+* **gapic-generator:** default client_options.api_endpoint to transport host for OpenTelemetry spans ([#18869](https://github.com/googleapis/google-cloud-python/issues/18869)) ([10cdc90](https://github.com/googleapis/google-cloud-python/commit/10cdc908c0fbd146ebdb7c170ad5df474344529e))
+* **gapic-generator:** do not emit empty routing metadata on client-streaming RPCs ([#18591](https://github.com/googleapis/google-cloud-python/issues/18591)) ([bbdd643](https://github.com/googleapis/google-cloud-python/commit/bbdd643b91665b749da3fe3d5b39d2450caec2c2))
+* **gapic-generator:** forward client_options to Extended Operations sub-clients ([#19293](https://github.com/googleapis/google-cloud-python/issues/19293)) ([6dafcd3](https://github.com/googleapis/google-cloud-python/commit/6dafcd36b175883cd9be059c6e2c96e1bfdf5d2b))
+* **gapic-generator:** init mock response in version header test ([#18488](https://github.com/googleapis/google-cloud-python/issues/18488)) ([7871fa9](https://github.com/googleapis/google-cloud-python/commit/7871fa9d142807248e225cb9d24d2ffda88e1b90))
+* **gapic-generator:** resolve showcase-mypy incompatible redefinition ([7032a89](https://github.com/googleapis/google-cloud-python/commit/7032a895a891172b01844b805ac4fe4bd9ffa424))
+* **gapic-generator:** resolve showcase-mypy incompatible redefinition and add canary CI job ([#18701](https://github.com/googleapis/google-cloud-python/issues/18701)) ([7032a89](https://github.com/googleapis/google-cloud-python/commit/7032a895a891172b01844b805ac4fe4bd9ffa424))
+* **google-api-core:** align HTTP T3 and T4 OpenTelemetry span status and attributes ([#18868](https://github.com/googleapis/google-cloud-python/issues/18868)) ([deb2194](https://github.com/googleapis/google-cloud-python/commit/deb2194d3fd615e2054b165a2493cc9ddb36ee9b))
+* **google-api-core:** align OpenTelemetry span names, kinds, and T3 endpoint attributes with spec ([#18866](https://github.com/googleapis/google-cloud-python/issues/18866)) ([2a10196](https://github.com/googleapis/google-cloud-python/commit/2a1019643da54baae33e1737ee1506de178aa857))
+* include version headers in long running operations ([#19059](https://github.com/googleapis/google-cloud-python/issues/19059)) ([b91fab9](https://github.com/googleapis/google-cloud-python/commit/b91fab9bb7b407933f873f03a3efe29f148571a0))
+
+## [1.44.4](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.3...gapic-generator-v1.44.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **gapic-generator:** add google-cloud-agentregistry PyPI dependency ([#19322](https://github.com/googleapis/google-cloud-python/issues/19322)) ([30706bd](https://github.com/googleapis/google-cloud-python/commit/30706bd8bcd4f0b62fb3efd24936719d63f98c10))
+
+## [1.44.3](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.2...gapic-generator-v1.44.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **gapic-generator:** forward client_options to Extended Operations sub-clients ([#19293](https://github.com/googleapis/google-cloud-python/issues/19293)) ([6dafcd3](https://github.com/googleapis/google-cloud-python/commit/6dafcd36b175883cd9be059c6e2c96e1bfdf5d2b))
+* include version headers in long running operations ([#19059](https://github.com/googleapis/google-cloud-python/issues/19059)) ([b91fab9](https://github.com/googleapis/google-cloud-python/commit/b91fab9bb7b407933f873f03a3efe29f148571a0))
+
+## [1.44.2](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.1...gapic-generator-v1.44.2) (2026-11-05)
+
+
+### Bug Fixes
+
+* **gapic-generator:** default client_options.api_endpoint to transport host for OpenTelemetry spans ([#18869](https://github.com/googleapis/google-cloud-python/issues/18869)) ([10cdc90](https://github.com/googleapis/google-cloud-python/commit/10cdc908c0fbd146ebdb7c170ad5df474344529e))
+
+## [1.44.1](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.44.0...gapic-generator-v1.44.1) (2026-10-29)
+
+
+### Bug Fixes
+
+* **google-api-core:** align HTTP T3 and T4 OpenTelemetry span status and attributes ([#18868](https://github.com/googleapis/google-cloud-python/issues/18868)) ([deb2194](https://github.com/googleapis/google-cloud-python/commit/deb2194d3fd615e2054b165a2493cc9ddb36ee9b))
+* **google-api-core:** align OpenTelemetry span names, kinds, and T3 endpoint attributes with spec ([#18866](https://github.com/googleapis/google-cloud-python/issues/18866)) ([2a10196](https://github.com/googleapis/google-cloud-python/commit/2a1019643da54baae33e1737ee1506de178aa857))
+
+## [1.44.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.43.1...gapic-generator-v1.44.0) (2026-10-22)
+
+
+### Features
+
+* **observability:** suppress redundant gRPC auto-instrumentation spans ([#18592](https://github.com/googleapis/google-cloud-python/issues/18592)) ([a597007](https://github.com/googleapis/google-cloud-python/commit/a5970072a0218060bc34857797c3008e0f30becf))
+
+## [1.43.1](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.43.0...gapic-generator-v1.43.1) (2026-10-15)
+
+
+### Bug Fixes
+
+* **gapic-generator:** do not emit empty routing metadata on client-streaming RPCs ([#18591](https://github.com/googleapis/google-cloud-python/issues/18591)) ([bbdd643](https://github.com/googleapis/google-cloud-python/commit/bbdd643b91665b749da3fe3d5b39d2450caec2c2))
+* **gapic-generator:** resolve showcase-mypy incompatible redefinition ([7032a89](https://github.com/googleapis/google-cloud-python/commit/7032a895a891172b01844b805ac4fe4bd9ffa424))
+* **gapic-generator:** resolve showcase-mypy incompatible redefinition and add canary CI job ([#18701](https://github.com/googleapis/google-cloud-python/issues/18701)) ([7032a89](https://github.com/googleapis/google-cloud-python/commit/7032a895a891172b01844b805ac4fe4bd9ffa424))
+
+## [1.43.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.42.0...gapic-generator-v1.43.0) (2026-10-08)
+
+
+### Features
+
+* **gapic-generator:** generate code samples for resumable upload RPCs ([#18501](https://github.com/googleapis/google-cloud-python/issues/18501)) ([c8926ab](https://github.com/googleapis/google-cloud-python/commit/c8926ab89d240239fee0c82be2373c752d3507c0))
+* generate client, transport, and unit test templates for resumable uploads ([#18495](https://github.com/googleapis/google-cloud-python/issues/18495)) ([3f8d00b](https://github.com/googleapis/google-cloud-python/commit/3f8d00bf5d95337a97268bcbdd7ef1ee155f7516))
+* **observability:** implement universal 4-path OpenTelemetry tracing ([#18433](https://github.com/googleapis/google-cloud-python/issues/18433)) ([7d18b25](https://github.com/googleapis/google-cloud-python/commit/7d18b2575c5170518df0ba0e425d87a41f0eba56))
+
+## [1.42.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.41.0...gapic-generator-v1.42.0) (2026-10-01)
+
+
+### Features
+
+* **gapic-generator:** add rpc_name metadata to mixin schema definitions ([#18516](https://github.com/googleapis/google-cloud-python/issues/18516)) ([fc1b469](https://github.com/googleapis/google-cloud-python/commit/fc1b469837256a7a3b59d1b8b0ed1ffe078aab3b))
+
+## [1.41.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.40.0...gapic-generator-v1.41.0) (2026-09-29)
+
+
+### Features
+
+* **gapic-generator:** add schema support for resumable uploads ([#18480](https://github.com/googleapis/google-cloud-python/issues/18480)) ([78ff458](https://github.com/googleapis/google-cloud-python/commit/78ff458d055a6104a385dc96990773f02a138f7d))
+
+
+### Bug Fixes
+
+* **gapic-generator:** init mock response in version header test ([#18488](https://github.com/googleapis/google-cloud-python/issues/18488)) ([7871fa9](https://github.com/googleapis/google-cloud-python/commit/7871fa9d142807248e225cb9d24d2ffda88e1b90))
+
+## [1.40.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.39.0...gapic-generator-v1.40.0) (2026-09-24)
+
+
+### Features
+
+* add 3.15 support to gapic library classifiers ([#18450](https://github.com/googleapis/google-cloud-python/issues/18450)) ([5fe1ef3](https://github.com/googleapis/google-cloud-python/commit/5fe1ef3b5f11155a7768660a39c3a8e964d9d652))
+
+
+### Bug Fixes
+
+* **bazel:** allow CustomProtoInfo in gapic_compat_proto_library ([#18417](https://github.com/googleapis/google-cloud-python/issues/18417)) ([11bdf92](https://github.com/googleapis/google-cloud-python/commit/11bdf928710031cd3dd279215d1be2bd7d73e18f))
+
+## [1.39.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.38.0...gapic-generator-v1.39.0) (2026-08-21)
+
+
+### Features
+
+* **generator:** add fallback compatibility imports for google-api-core helpers ([#17999](https://github.com/googleapis/google-cloud-python/issues/17999)) ([9c13ae2](https://github.com/googleapis/google-cloud-python/commit/9c13ae2476e8ea7a5f3197ed5d094d3b1d5686a9))
+
+
+### Bug Fixes
+
+* **generator:** check for api_version header in metadata list ([#18015](https://github.com/googleapis/google-cloud-python/issues/18015)) ([0e63510](https://github.com/googleapis/google-cloud-python/commit/0e63510c3b03c14bb1f8dd473dbcdfb719a7050d))
+* **generator:** move version checks after __all__ in __init__.py temlate ([#18100](https://github.com/googleapis/google-cloud-python/issues/18100)) ([d0efb4d](https://github.com/googleapis/google-cloud-python/commit/d0efb4dd19aa21c779b20cae02d135fad9ca997e))
+* **generator:** switch core_deps_from_source to DEFAULT_PYTHON_VERSION ([#18050](https://github.com/googleapis/google-cloud-python/issues/18050)) ([895ffa2](https://github.com/googleapis/google-cloud-python/commit/895ffa29ba72f2a6e520c6d0fdf26ac9e36f8269))
+
+
+### Documentation
+
+* **handwritten:** centralize CONTRIBUTING.rst pointers ([#17642](https://github.com/googleapis/google-cloud-python/issues/17642)) ([23b9499](https://github.com/googleapis/google-cloud-python/commit/23b94994bd5251493b81d91657d1f79a5d3c4b97))
+
+## [1.38.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.37.1...gapic-generator-v1.38.0) (2026-08-06)
+
+
+### Features
+
+* **generator:** delegate REST transcoding to google-api-core ([#17766](https://github.com/googleapis/google-cloud-python/issues/17766)) ([7b05aab](https://github.com/googleapis/google-cloud-python/commit/7b05aabf2daf10c51d3ce34d6e10a5f4b4290216))
+* **generator:** gapic generator centralization routing ([#17816](https://github.com/googleapis/google-cloud-python/issues/17816)) ([32a2442](https://github.com/googleapis/google-cloud-python/commit/32a2442e73c9ec1576ca92f53469c4acb8226dba))
+
+
+### Bug Fixes
+
+* add typing for header_params ([#17914](https://github.com/googleapis/google-cloud-python/issues/17914)) ([9e98b93](https://github.com/googleapis/google-cloud-python/commit/9e98b93e89c26dfca7ca4980b2da8ff3d2303771))
+* **api-core:** use truthiness check in setup_request_id to support proto-plus messages ([#18000](https://github.com/googleapis/google-cloud-python/issues/18000)) ([ad8f93c](https://github.com/googleapis/google-cloud-python/commit/ad8f93c3211b3ae9d9b234a5b2fa52a8cbf4b206))
+* avoid retaining routing parameter instances in cache ([#17961](https://github.com/googleapis/google-cloud-python/issues/17961)) ([f64ada2](https://github.com/googleapis/google-cloud-python/commit/f64ada29ff596202a5625f71516f0215e45aa8ae))
+* bump aiohttp from 3.13.5 to 3.14.3 in /packages/gapic-generator ([#17990](https://github.com/googleapis/google-cloud-python/issues/17990)) ([6ff5815](https://github.com/googleapis/google-cloud-python/commit/6ff5815f20cc49eddeceaa8c89ac53c26b9b43fb))
+* bump cryptography from 48.0.1 to 50.0.0 in /packages/gapic-generator ([#17991](https://github.com/googleapis/google-cloud-python/issues/17991)) ([d607f25](https://github.com/googleapis/google-cloud-python/commit/d607f25aa7c0db23beff3e43430033b22e860e18))
+* bump grpcio to 1.59.0; require Python 3.10+ ([#17351](https://github.com/googleapis/google-cloud-python/issues/17351)) ([a53487a](https://github.com/googleapis/google-cloud-python/commit/a53487a009c21912ea6c99fe3a5e0e52a26b31ef))
+* **generator:** use flat_ref_types in test templates and delete remove-unused-imports ([#17900](https://github.com/googleapis/google-cloud-python/issues/17900)) ([395f764](https://github.com/googleapis/google-cloud-python/commit/395f764737bd976593b9b034130012522c44344c))
+* require Protobuf 6.33.5+ ([#17743](https://github.com/googleapis/google-cloud-python/issues/17743)) ([d267342](https://github.com/googleapis/google-cloud-python/commit/d26734293c23f06ccce048f7d9b0fa365e813410))
+* resolve collision with reserved words in samples ([#17912](https://github.com/googleapis/google-cloud-python/issues/17912)) ([588cda9](https://github.com/googleapis/google-cloud-python/commit/588cda95202e094511f39f244aa6acea654a7af6))
+* upgrade Protobuf and gRPC in WORKSPACE ([#17882](https://github.com/googleapis/google-cloud-python/issues/17882)) ([5b5ece5](https://github.com/googleapis/google-cloud-python/commit/5b5ece55d1b2a427ccc2b461442a4e7751b33919))
+
+## [1.37.1](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.37.0...gapic-generator-v1.37.1) (2026-07-22)
+
+
+### Bug Fixes
+
+* **gapic-generator:** remove lagging 3.9 refs ([#16924](https://github.com/googleapis/google-cloud-python/issues/16924)) ([a719055](https://github.com/googleapis/google-cloud-python/commit/a7190556f487028f04e42ade1f922075127028c3))
+* **gapic:** mock os.path.exists in mTLS tests to support newer google auth ([#17807](https://github.com/googleapis/google-cloud-python/issues/17807)) ([df0541a](https://github.com/googleapis/google-cloud-python/commit/df0541abf6aae710fc3e6644a5d8f3f706d29c5a))
+
+## [1.37.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.36.0...gapic-generator-v1.37.0) (2026-07-07)
+
+
+### Features
+
+* implement native PEP 0810 lazy loading ([#17591](https://github.com/googleapis/google-cloud-python/issues/17591)) ([8a1270c](https://github.com/googleapis/google-cloud-python/commit/8a1270cc29e5d8afd4edb59395ebbdac31792ebd))
+
+
+### Bug Fixes
+
+* **deps:** bump google-api-core to 2.25.0 ([#17599](https://github.com/googleapis/google-cloud-python/issues/17599)) ([8b359e2](https://github.com/googleapis/google-cloud-python/commit/8b359e24279bc9c444114a1476c715647b960c4f))
+* **tests:** add --cov-append to gapic-generator and proto-plus to preserve monorepo coverage ([#17603](https://github.com/googleapis/google-cloud-python/issues/17603)) ([2ddcf4d](https://github.com/googleapis/google-cloud-python/commit/2ddcf4dfc711771b284797569f7f8a2de902ade8))
+
+## [1.36.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.35.0...gapic-generator-v1.36.0) (2026-06-25)
+
+
+### Features
+
+* **mypy:** centralize mypy.ini and update templates ([#17523](https://github.com/googleapis/google-cloud-python/issues/17523)) ([3a67b7f](https://github.com/googleapis/google-cloud-python/commit/3a67b7f05f0e24d2e3fb826e79a5ed69257a49cd))
+
+## [1.35.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.34.1...gapic-generator-v1.35.0) (2026-06-11)
+
+
+### Features
+
+* setup.py matches prerelease versions (#17370) ([25b857e1bc196da5b56cf599ec346967c6559922](https://github.com/googleapis/google-cloud-python/commit/25b857e1bc196da5b56cf599ec346967c6559922))
+
+
+### Bug Fixes
+
+* require protobuf 6.33.5 to address CVE-2026-0994 (#17349) ([66422636633e980324877f2ff3805a284001ad38](https://github.com/googleapis/google-cloud-python/commit/66422636633e980324877f2ff3805a284001ad38))
+
+## [1.34.1](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.34.0...gapic-generator-v1.34.1) (2026-05-27)
+
+## [1.34.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.33.0...gapic-generator-v1.34.0) (2026-05-27)
+
+
+### Bug Fixes
+
+* add pragma to `constants.py` to resolve coverage failure and correct `if` block (#17268) ([1436a23c923e799f9909d039e1f418435845565d](https://github.com/googleapis/google-cloud-python/commit/1436a23c923e799f9909d039e1f418435845565d))
+* update incorrect urls in setup.py to point at monorepo vs splitrepo (#17237) ([eaed04baf3cd356c3811c66e64c277c8841c7563](https://github.com/googleapis/google-cloud-python/commit/eaed04baf3cd356c3811c66e64c277c8841c7563))
+
 ## [1.33.0](https://github.com/googleapis/google-cloud-python/compare/gapic-generator-v1.32.0...gapic-generator-v1.33.0) (2026-05-21)
 
 

@@ -43,16 +43,16 @@ class CloudVmCluster(proto.Message):
             format:
             projects/{project}/locations/{region}/cloudVmClusters/{cloud_vm_cluster}
         exadata_infrastructure (str):
-            Required. The name of the Exadata Infrastructure resource on
-            which VM cluster resource is created, in the following
-            format:
+            Required. Immutable. The name of the Exadata Infrastructure
+            resource on which VM cluster resource is created, in the
+            following format:
             projects/{project}/locations/{region}/cloudExadataInfrastuctures/{cloud_extradata_infrastructure}
         display_name (str):
-            Optional. User friendly name for this
-            resource.
+            Optional. Immutable. User friendly name for
+            this resource.
         properties (google.cloud.oracledatabase_v1.types.CloudVmClusterProperties):
-            Optional. Various properties of the VM
-            Cluster.
+            Optional. Immutable. Various properties of
+            the VM Cluster.
         labels (MutableMapping[str, str]):
             Optional. Labels or tags associated with the
             VM Cluster.
@@ -60,36 +60,54 @@ class CloudVmCluster(proto.Message):
             Output only. The date and time that the VM
             cluster was created.
         cidr (str):
-            Optional. Network settings. CIDR to use for
-            cluster IP allocation.
+            Optional. Immutable. Network settings. CIDR
+            to use for cluster IP allocation.
         backup_subnet_cidr (str):
-            Optional. CIDR range of the backup subnet.
+            Optional. Immutable. CIDR range of the backup
+            subnet.
         network (str):
-            Optional. The name of the VPC network.
-            Format:
+            Optional. Immutable. The name of the VPC
+            network. Format:
             projects/{project}/global/networks/{network}
         gcp_oracle_zone (str):
             Output only. The GCP Oracle zone where Oracle CloudVmCluster
             is hosted. This will be the same as the gcp_oracle_zone of
             the CloudExadataInfrastructure. Example: us-east4-b-r2.
         odb_network (str):
-            Optional. The name of the OdbNetwork associated with the VM
-            Cluster. Format:
+            Optional. Immutable. The name of the OdbNetwork associated
+            with the VM Cluster. Format:
             projects/{project}/locations/{location}/odbNetworks/{odb_network}
             It is optional but if specified, this should match the
             parent ODBNetwork of the odb_subnet and backup_odb_subnet.
         odb_subnet (str):
-            Optional. The name of the OdbSubnet associated with the VM
-            Cluster for IP allocation. Format:
+            Optional. Immutable. The name of the OdbSubnet associated
+            with the VM Cluster for IP allocation. Format:
             projects/{project}/locations/{location}/odbNetworks/{odb_network}/odbSubnets/{odb_subnet}
         backup_odb_subnet (str):
-            Optional. The name of the backup OdbSubnet associated with
-            the VM Cluster. Format:
+            Optional. Immutable. The name of the backup OdbSubnet
+            associated with the VM Cluster. Format:
             projects/{project}/locations/{location}/odbNetworks/{odb_network}/odbSubnets/{odb_subnet}
+        odb_dns_zone (str):
+            Optional. Immutable. The name of the OdbDnsZone for using
+            custom domain name for the VM Cluster. Format:
+            projects/{project}/locations/{location}/odbNetworks/{odb_network}/odbDnsZones/{odb_dns_zone}
         identity_connector (google.cloud.oracledatabase_v1.types.IdentityConnector):
             Output only. The identity connector details
             which will allow OCI to securely access the
             resources in the customer project.
+        exascale_db_storage_vault (str):
+            Optional. Immutable. The name of ExascaleDbStorageVault
+            associated with the VM Cluster. Format:
+            projects/{project}/locations/{location}/exascaleDbStorageVaults/{exascale_db_storage_vault}
+        identity_connector_disabled (bool):
+            Optional. Input only. Immutable. If set to
+            true, disables the automatic provisioning of the
+            Workload Identity Connector during creation. If
+            set to false or omitted, the Workload Identity
+            Connector will be automatically provisioned by
+            default. Note: Provisioning the Workload
+            Identity Connector is a prerequisite for
+            enabling Google Cloud CMEK.
     """
 
     name: str = proto.Field(
@@ -147,10 +165,22 @@ class CloudVmCluster(proto.Message):
         proto.STRING,
         number=15,
     )
+    odb_dns_zone: str = proto.Field(
+        proto.STRING,
+        number=18,
+    )
     identity_connector: common.IdentityConnector = proto.Field(
         proto.MESSAGE,
         number=16,
         message=common.IdentityConnector,
+    )
+    exascale_db_storage_vault: str = proto.Field(
+        proto.STRING,
+        number=17,
+    )
+    identity_connector_disabled: bool = proto.Field(
+        proto.BOOL,
+        number=19,
     )
 
 
@@ -202,9 +232,9 @@ class CloudVmClusterProperties(proto.Message):
         state (google.cloud.oracledatabase_v1.types.CloudVmClusterProperties.State):
             Output only. State of the cluster.
         scan_listener_port_tcp (int):
-            Output only. SCAN listener port - TCP
+            Optional. SCAN listener port - TCP
         scan_listener_port_tcp_ssl (int):
-            Output only. SCAN listener port - TLS
+            Optional. SCAN listener port - TLS
         domain (str):
             Output only. Parent DNS domain where SCAN DNS
             and hosts names are qualified. ex:
@@ -240,6 +270,17 @@ class CloudVmClusterProperties(proto.Message):
         compute_model (google.cloud.oracledatabase_v1.types.ComputeModel):
             Output only. The compute model of the VM
             Cluster.
+        storage_management_type (google.cloud.oracledatabase_v1.types.CloudVmClusterProperties.StorageManagementType):
+            Output only. The storage management type of
+            the VM Cluster.
+        vm_file_system_storage_type (google.cloud.oracledatabase_v1.types.CloudVmClusterProperties.VmFileSystemStorageType):
+            Optional. Specifies whether VM file system
+            storage / VM images are stored on local DB
+            server storage or Exascale storage.
+        vm_backup_storage_type (google.cloud.oracledatabase_v1.types.CloudVmClusterProperties.VmBackupStorageType):
+            Optional. Specifies whether VM backups are
+            stored on local DB server storage or Exascale
+            storage.
     """
 
     class LicenseType(proto.Enum):
@@ -311,6 +352,54 @@ class CloudVmClusterProperties(proto.Message):
         TERMINATED = 5
         FAILED = 6
         MAINTENANCE_IN_PROGRESS = 7
+
+    class StorageManagementType(proto.Enum):
+        r"""The type of storage management for the Cloud VM Cluster.
+
+        Values:
+            STORAGE_MANAGEMENT_TYPE_UNSPECIFIED (0):
+                Unspecified storage management type.
+            ASM (1):
+                Automatic Storage Management.
+            EXASCALE (2):
+                Exascale storage management.
+        """
+
+        STORAGE_MANAGEMENT_TYPE_UNSPECIFIED = 0
+        ASM = 1
+        EXASCALE = 2
+
+    class VmFileSystemStorageType(proto.Enum):
+        r"""Storage types for VM File System.
+
+        Values:
+            VM_FILE_SYSTEM_STORAGE_TYPE_UNSPECIFIED (0):
+                Unspecified storage type.
+            VM_FILE_SYSTEM_STORAGE_TYPE_LOCAL (1):
+                Local DB server storage.
+            VM_FILE_SYSTEM_STORAGE_TYPE_EXASCALE (2):
+                Exascale storage.
+        """
+
+        VM_FILE_SYSTEM_STORAGE_TYPE_UNSPECIFIED = 0
+        VM_FILE_SYSTEM_STORAGE_TYPE_LOCAL = 1
+        VM_FILE_SYSTEM_STORAGE_TYPE_EXASCALE = 2
+
+    class VmBackupStorageType(proto.Enum):
+        r"""Storage types for VM Backup.
+
+        Values:
+            VM_BACKUP_STORAGE_TYPE_UNSPECIFIED (0):
+                Unspecified storage type.
+            VM_BACKUP_STORAGE_TYPE_LOCAL (1):
+                Local DB server storage.
+            VM_BACKUP_STORAGE_TYPE_EXASCALE (2):
+                Exascale storage.
+        """
+
+        VM_BACKUP_STORAGE_TYPE_UNSPECIFIED = 0
+        VM_BACKUP_STORAGE_TYPE_LOCAL = 1
+        VM_BACKUP_STORAGE_TYPE_EXASCALE = 2
 
     ocid: str = proto.Field(
         proto.STRING,
@@ -449,6 +538,21 @@ class CloudVmClusterProperties(proto.Message):
         proto.ENUM,
         number=37,
         enum=common.ComputeModel,
+    )
+    storage_management_type: StorageManagementType = proto.Field(
+        proto.ENUM,
+        number=38,
+        enum=StorageManagementType,
+    )
+    vm_file_system_storage_type: VmFileSystemStorageType = proto.Field(
+        proto.ENUM,
+        number=39,
+        enum=VmFileSystemStorageType,
+    )
+    vm_backup_storage_type: VmBackupStorageType = proto.Field(
+        proto.ENUM,
+        number=40,
+        enum=VmBackupStorageType,
     )
 
 

@@ -4,6 +4,20 @@
 
 [1]: https://pypi.org/project/google-cloud-source-context/#history
 
+## [1.12.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-source-context-v1.11.0...google-cloud-source-context-v1.12.0) (2026-10-01)
+
+
+### Features
+
+* declare Python3.15 support ([8775794](https://github.com/googleapis/google-cloud-python/commit/8775794508e17150023c8e7152543410014458bf))
+
+## [1.11.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-source-context-v1.10.0...google-cloud-source-context-v1.11.0) (2026-06-02)
+
+
+### Features
+
+* regenerate google-cloud-s packages (#17086) ([40b522a8473dec7ade45113ddd44ccd960803c45](https://github.com/googleapis/google-cloud-python/commit/40b522a8473dec7ade45113ddd44ccd960803c45))
+
 ## [1.10.0](https://github.com/googleapis/google-cloud-python/compare/google-cloud-source-context-v1.9.0...google-cloud-source-context-v1.10.0) (2026-03-26)
 
 

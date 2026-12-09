@@ -4,6 +4,57 @@
 
 [1]: https://pypi.org/project/pandas-gbq/#history
 
+## [0.35.5](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.4...pandas-gbq-v0.35.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **pandas-gbq:** reuse bigquery_client in GbqConnector.get_client and support client_options ([#19295](https://github.com/googleapis/google-cloud-python/issues/19295)) ([23c3807](https://github.com/googleapis/google-cloud-python/commit/23c380725df19cbe32dd3a9d72cf773362ce0b1f))
+* update various dependencies and remove dead code ([#19026](https://github.com/googleapis/google-cloud-python/issues/19026)) ([015fbaf](https://github.com/googleapis/google-cloud-python/commit/015fbafa82e0e5cc039f4bb139a81cf6d9c9a86c))
+
+
+### Documentation
+
+* fix the credentials_cache argument name ([#19126](https://github.com/googleapis/google-cloud-python/issues/19126)) ([d1a75f4](https://github.com/googleapis/google-cloud-python/commit/d1a75f4dc5d959eff0f6d2cbe7c41b2ef949e230))
+
+## [0.35.4](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.3...pandas-gbq-v0.35.4) (2026-11-12)
+
+
+### Bug Fixes
+
+* drop support for end-of-life Python 3.10 ([#19015](https://github.com/googleapis/google-cloud-python/issues/19015)) ([13d691b](https://github.com/googleapis/google-cloud-python/commit/13d691b251654de7ca58687b60c3ecefb37e8278))
+
+## [0.35.3](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.2...pandas-gbq-v0.35.3) (2026-10-23)
+
+
+### Features
+
+* support Python 3.15 ([8fceef4](https://github.com/googleapis/google-cloud-python/commit/8fceef49c523bcc8989abf3b6b82bcf143332d50))
+
+## [0.35.2](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.1...pandas-gbq-v0.35.2) (2026-08-21)
+
+
+### Bug Fixes
+
+* **pandas-gbq:** reject backticks in parse_table_id ([#18156](https://github.com/googleapis/google-cloud-python/issues/18156)) ([f687060](https://github.com/googleapis/google-cloud-python/commit/f68706084a7c44f4fb0865230568f65ad7dff22c))
+
+## [0.35.1](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.35.0...pandas-gbq-v0.35.1) (2026-08-06)
+
+
+### Features
+
+* **pandas-gbq:** add arrow decoder for read rows response ([#17958](https://github.com/googleapis/google-cloud-python/issues/17958)) ([e1df28c](https://github.com/googleapis/google-cloud-python/commit/e1df28c5330c67f949f7b8888f4d906488e07a3b))
+
+
+### Bug Fixes
+
+* require Protobuf 6.33.5+ ([#17743](https://github.com/googleapis/google-cloud-python/issues/17743)) ([d267342](https://github.com/googleapis/google-cloud-python/commit/d26734293c23f06ccce048f7d9b0fa365e813410))
+
+
+### Documentation
+
+* add project ID to pandas-gbq run sample ([#17692](https://github.com/googleapis/google-cloud-python/issues/17692)) ([bd5d1a4](https://github.com/googleapis/google-cloud-python/commit/bd5d1a4b100cd1d22fc19da75d07a0b47396edd3))
+
 ## [0.35.0](https://github.com/googleapis/google-cloud-python/compare/pandas-gbq-v0.34.1...pandas-gbq-v0.35.0) (2026-04-09)
 
 

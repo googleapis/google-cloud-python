@@ -1,0 +1,133 @@
+ {
+  "comment": "This file maps proto services/RPCs to the corresponding library clients/methods",
+  "language": "python",
+  "libraryPackage": "google.cloud.universalledger_v1",
+  "protoPackage": "google.cloud.universalledger.v1",
+  "schema": "1.0",
+  "services": {
+    "UniversalLedger": {
+      "clients": {
+        "grpc": {
+          "libraryClient": "UniversalLedgerClient",
+          "rpcs": {
+            "GetEndpoint": {
+              "methods": [
+                "get_endpoint"
+              ]
+            },
+            "ListEndpoints": {
+              "methods": [
+                "list_endpoints"
+              ]
+            },
+            "QueryAccount": {
+              "methods": [
+                "query_account"
+              ]
+            },
+            "QueryData": {
+              "methods": [
+                "query_data"
+              ]
+            },
+            "QueryTransactionState": {
+              "methods": [
+                "query_transaction_state"
+              ]
+            },
+            "SubmitOperationalTransaction": {
+              "methods": [
+                "submit_operational_transaction"
+              ]
+            },
+            "SubmitTransaction": {
+              "methods": [
+                "submit_transaction"
+              ]
+            }
+          }
+        },
+        "grpc-async": {
+          "libraryClient": "UniversalLedgerAsyncClient",
+          "rpcs": {
+            "GetEndpoint": {
+              "methods": [
+                "get_endpoint"
+              ]
+            },
+            "ListEndpoints": {
+              "methods": [
+                "list_endpoints"
+              ]
+            },
+            "QueryAccount": {
+              "methods": [
+                "query_account"
+              ]
+            },
+            "QueryData": {
+              "methods": [
+                "query_data"
+              ]
+            },
+            "QueryTransactionState": {
+              "methods": [
+                "query_transaction_state"
+              ]
+            },
+            "SubmitOperationalTransaction": {
+              "methods": [
+                "submit_operational_transaction"
+              ]
+            },
+            "SubmitTransaction": {
+              "methods": [
+                "submit_transaction"
+              ]
+            }
+          }
+        },
+        "rest": {
+          "libraryClient": "UniversalLedgerClient",
+          "rpcs": {
+            "GetEndpoint": {
+              "methods": [
+                "get_endpoint"
+              ]
+            },
+            "ListEndpoints": {
+              "methods": [
+                "list_endpoints"
+              ]
+            },
+            "QueryAccount": {
+              "methods": [
+                "query_account"
+              ]
+            },
+            "QueryData": {
+              "methods": [
+                "query_data"
+              ]
+            },
+            "QueryTransactionState": {
+              "methods": [
+                "query_transaction_state"
+              ]
+            },
+            "SubmitOperationalTransaction": {
+              "methods": [
+                "submit_operational_transaction"
+              ]
+            },
+            "SubmitTransaction": {
+              "methods": [
+                "submit_transaction"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

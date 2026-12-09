@@ -38,15 +38,15 @@ import io
 import json
 import logging
 import re
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
-
-from google.auth import _helpers
-from google.auth import credentials
-from google.auth import exceptions
-from google.auth import iam
-from google.oauth2 import sts
-from google.oauth2 import utils
+from google.auth import (
+    _helpers,
+    _regional_access_boundary_utils,
+    credentials,
+    exceptions,
+)
+from google.oauth2 import sts, utils
 
 if TYPE_CHECKING:  # pragma: NO COVER
     import google.auth.transport
@@ -94,7 +94,7 @@ class Credentials(
         revoke_url=None,
         scopes=None,
         quota_project_id=None,
-        universe_domain=credentials.DEFAULT_UNIVERSE_DOMAIN,
+        universe_domain=None,
         trust_boundary=None,
     ):
         """Instantiates a external account authorized user credentials object.
@@ -140,7 +140,7 @@ class Credentials(
         self._revoke_url = revoke_url
         self._quota_project_id = quota_project_id
         self._scopes = scopes
-        self._universe_domain = universe_domain or credentials.DEFAULT_UNIVERSE_DOMAIN
+        self._universe_domain = universe_domain or None
         self._cred_file_path = None
         self._trust_boundary = trust_boundary
 
@@ -317,7 +317,8 @@ class Credentials(
             self._refresh_token = response_data["refresh_token"]
 
     def _build_regional_access_boundary_lookup_url(
-        self, request: "Optional[google.auth.transport.Request]" = None  # noqa: F821
+        self,
+        request: "Optional[google.auth.transport.Request]" = None,  # noqa: F821
     ):
         """Builds and returns the URL for the Regional Access Boundary lookup API.
 
@@ -337,9 +338,7 @@ class Credentials(
 
         pool_id = match.groups()[0]
 
-        return iam._WORKFORCE_POOL_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENDPOINT.format(
-            pool_id=pool_id
-        )
+        return _regional_access_boundary_utils.get_workforce_pool_rab_endpoint(pool_id)
 
     def revoke(self, request):
         """Revokes the refresh token.
@@ -440,11 +439,9 @@ class Credentials(
             revoke_url=info.get("revoke_url"),
             quota_project_id=info.get("quota_project_id"),
             scopes=info.get("scopes"),
-            universe_domain=info.get(
-                "universe_domain", credentials.DEFAULT_UNIVERSE_DOMAIN
-            ),
+            universe_domain=info.get("universe_domain"),
             trust_boundary=info.get("trust_boundary"),
-            **kwargs
+            **kwargs,
         )
 
     @classmethod

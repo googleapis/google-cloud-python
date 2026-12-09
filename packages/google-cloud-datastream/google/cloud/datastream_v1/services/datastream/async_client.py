@@ -89,6 +89,8 @@ class DatastreamAsyncClient:
     parse_connection_profile_path = staticmethod(
         DatastreamClient.parse_connection_profile_path
     )
+    database_path = staticmethod(DatastreamClient.database_path)
+    parse_database_path = staticmethod(DatastreamClient.parse_database_path)
     network_attachment_path = staticmethod(DatastreamClient.network_attachment_path)
     parse_network_attachment_path = staticmethod(
         DatastreamClient.parse_network_attachment_path
@@ -3971,9 +3973,7 @@ class DatastreamAsyncClient:
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
 )
-
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 __all__ = ("DatastreamAsyncClient",)

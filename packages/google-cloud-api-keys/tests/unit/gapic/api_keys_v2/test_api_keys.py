@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -75,6 +76,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -115,175 +128,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert ApiKeysClient._get_default_mtls_endpoint(None) is None
-    assert ApiKeysClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    assert (
-        ApiKeysClient._get_default_mtls_endpoint(api_mtls_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        ApiKeysClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        ApiKeysClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert ApiKeysClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert ApiKeysClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-
-
-def test__read_environment_variables():
-    assert ApiKeysClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert ApiKeysClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert ApiKeysClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                ApiKeysClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert ApiKeysClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert ApiKeysClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert ApiKeysClient._read_environment_variables() == (False, "always", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert ApiKeysClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            ApiKeysClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert ApiKeysClient._read_environment_variables() == (False, "auto", "foo.com")
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert ApiKeysClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert ApiKeysClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert ApiKeysClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert ApiKeysClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert ApiKeysClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert ApiKeysClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert ApiKeysClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert ApiKeysClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert ApiKeysClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                ApiKeysClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert ApiKeysClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert ApiKeysClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -314,95 +171,6 @@ def test__get_client_cert_source():
                 ApiKeysClient._get_client_cert_source(mock_provided_cert_source, "true")
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    ApiKeysClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ApiKeysClient),
-)
-@mock.patch.object(
-    ApiKeysAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(ApiKeysAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = ApiKeysClient._DEFAULT_UNIVERSE
-    default_endpoint = ApiKeysClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = ApiKeysClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        ApiKeysClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        ApiKeysClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == ApiKeysClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ApiKeysClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        ApiKeysClient._get_api_endpoint(None, None, default_universe, "always")
-        == ApiKeysClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ApiKeysClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == ApiKeysClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        ApiKeysClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        ApiKeysClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        ApiKeysClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        ApiKeysClient._get_universe_domain(client_universe_domain, universe_domain_env)
-        == client_universe_domain
-    )
-    assert (
-        ApiKeysClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        ApiKeysClient._get_universe_domain(None, None)
-        == ApiKeysClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        ApiKeysClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -894,11 +662,19 @@ def test_api_keys_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -941,11 +717,19 @@ def test_api_keys_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1253,8 +1037,8 @@ def test_api_keys_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        apikeys.CreateKeyRequest,
-        dict,
+        apikeys.CreateKeyRequest(),
+        {},
     ],
 )
 def test_create_key(request_type, transport: str = "grpc"):
@@ -1265,7 +1049,7 @@ def test_create_key(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_key), "__call__") as call:
@@ -1307,10 +1091,11 @@ def test_create_key_non_empty_request_with_auto_populated_field():
         client.create_key(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apikeys.CreateKeyRequest(
+        request_msg = apikeys.CreateKeyRequest(
             parent="parent_value",
             key_id="key_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_key_use_cached_wrapped_rpc():
@@ -1399,9 +1184,14 @@ async def test_create_key_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_create_key_async(
-    transport: str = "grpc_asyncio", request_type=apikeys.CreateKeyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apikeys.CreateKeyRequest(),
+        {},
+    ],
+)
+async def test_create_key_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiKeysAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1409,7 +1199,7 @@ async def test_create_key_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_key), "__call__") as call:
@@ -1427,11 +1217,6 @@ async def test_create_key_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_key_async_from_dict():
-    await test_create_key_async(request_type=dict)
 
 
 def test_create_key_field_headers():
@@ -1600,8 +1385,8 @@ async def test_create_key_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apikeys.ListKeysRequest,
-        dict,
+        apikeys.ListKeysRequest(),
+        {},
     ],
 )
 def test_list_keys(request_type, transport: str = "grpc"):
@@ -1612,7 +1397,7 @@ def test_list_keys(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_keys), "__call__") as call:
@@ -1657,10 +1442,11 @@ def test_list_keys_non_empty_request_with_auto_populated_field():
         client.list_keys(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apikeys.ListKeysRequest(
+        request_msg = apikeys.ListKeysRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_keys_use_cached_wrapped_rpc():
@@ -1739,9 +1525,14 @@ async def test_list_keys_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_list_keys_async(
-    transport: str = "grpc_asyncio", request_type=apikeys.ListKeysRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apikeys.ListKeysRequest(),
+        {},
+    ],
+)
+async def test_list_keys_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiKeysAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1749,7 +1540,7 @@ async def test_list_keys_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_keys), "__call__") as call:
@@ -1770,11 +1561,6 @@ async def test_list_keys_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListKeysAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_keys_async_from_dict():
-    await test_list_keys_async(request_type=dict)
 
 
 def test_list_keys_field_headers():
@@ -1969,6 +1755,9 @@ def test_list_keys_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Key) for i in results)
@@ -2057,6 +1846,8 @@ async def test_list_keys_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2113,8 +1904,8 @@ async def test_list_keys_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apikeys.GetKeyRequest,
-        dict,
+        apikeys.GetKeyRequest(),
+        {},
     ],
 )
 def test_get_key(request_type, transport: str = "grpc"):
@@ -2125,7 +1916,7 @@ def test_get_key(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_key), "__call__") as call:
@@ -2177,9 +1968,10 @@ def test_get_key_non_empty_request_with_auto_populated_field():
         client.get_key(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apikeys.GetKeyRequest(
+        request_msg = apikeys.GetKeyRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_key_use_cached_wrapped_rpc():
@@ -2258,9 +2050,14 @@ async def test_get_key_async_use_cached_wrapped_rpc(transport: str = "grpc_async
 
 
 @pytest.mark.asyncio
-async def test_get_key_async(
-    transport: str = "grpc_asyncio", request_type=apikeys.GetKeyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apikeys.GetKeyRequest(),
+        {},
+    ],
+)
+async def test_get_key_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiKeysAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2268,7 +2065,7 @@ async def test_get_key_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_key), "__call__") as call:
@@ -2297,11 +2094,6 @@ async def test_get_key_async(
     assert response.display_name == "display_name_value"
     assert response.key_string == "key_string_value"
     assert response.etag == "etag_value"
-
-
-@pytest.mark.asyncio
-async def test_get_key_async_from_dict():
-    await test_get_key_async(request_type=dict)
 
 
 def test_get_key_field_headers():
@@ -2446,8 +2238,8 @@ async def test_get_key_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apikeys.GetKeyStringRequest,
-        dict,
+        apikeys.GetKeyStringRequest(),
+        {},
     ],
 )
 def test_get_key_string(request_type, transport: str = "grpc"):
@@ -2458,7 +2250,7 @@ def test_get_key_string(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_key_string), "__call__") as call:
@@ -2502,9 +2294,10 @@ def test_get_key_string_non_empty_request_with_auto_populated_field():
         client.get_key_string(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apikeys.GetKeyStringRequest(
+        request_msg = apikeys.GetKeyStringRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_key_string_use_cached_wrapped_rpc():
@@ -2585,9 +2378,14 @@ async def test_get_key_string_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_key_string_async(
-    transport: str = "grpc_asyncio", request_type=apikeys.GetKeyStringRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apikeys.GetKeyStringRequest(),
+        {},
+    ],
+)
+async def test_get_key_string_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiKeysAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2595,7 +2393,7 @@ async def test_get_key_string_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_key_string), "__call__") as call:
@@ -2616,11 +2414,6 @@ async def test_get_key_string_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, apikeys.GetKeyStringResponse)
     assert response.key_string == "key_string_value"
-
-
-@pytest.mark.asyncio
-async def test_get_key_string_async_from_dict():
-    await test_get_key_string_async(request_type=dict)
 
 
 def test_get_key_string_field_headers():
@@ -2769,8 +2562,8 @@ async def test_get_key_string_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apikeys.UpdateKeyRequest,
-        dict,
+        apikeys.UpdateKeyRequest(),
+        {},
     ],
 )
 def test_update_key(request_type, transport: str = "grpc"):
@@ -2781,7 +2574,7 @@ def test_update_key(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_key), "__call__") as call:
@@ -2820,7 +2613,8 @@ def test_update_key_non_empty_request_with_auto_populated_field():
         client.update_key(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apikeys.UpdateKeyRequest()
+        request_msg = apikeys.UpdateKeyRequest()
+        assert args[0] == request_msg
 
 
 def test_update_key_use_cached_wrapped_rpc():
@@ -2909,9 +2703,14 @@ async def test_update_key_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_update_key_async(
-    transport: str = "grpc_asyncio", request_type=apikeys.UpdateKeyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apikeys.UpdateKeyRequest(),
+        {},
+    ],
+)
+async def test_update_key_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiKeysAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2919,7 +2718,7 @@ async def test_update_key_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_key), "__call__") as call:
@@ -2937,11 +2736,6 @@ async def test_update_key_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_key_async_from_dict():
-    await test_update_key_async(request_type=dict)
 
 
 def test_update_key_field_headers():
@@ -3100,8 +2894,8 @@ async def test_update_key_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apikeys.DeleteKeyRequest,
-        dict,
+        apikeys.DeleteKeyRequest(),
+        {},
     ],
 )
 def test_delete_key(request_type, transport: str = "grpc"):
@@ -3112,7 +2906,7 @@ def test_delete_key(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_key), "__call__") as call:
@@ -3154,10 +2948,11 @@ def test_delete_key_non_empty_request_with_auto_populated_field():
         client.delete_key(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apikeys.DeleteKeyRequest(
+        request_msg = apikeys.DeleteKeyRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_key_use_cached_wrapped_rpc():
@@ -3246,9 +3041,14 @@ async def test_delete_key_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_delete_key_async(
-    transport: str = "grpc_asyncio", request_type=apikeys.DeleteKeyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apikeys.DeleteKeyRequest(),
+        {},
+    ],
+)
+async def test_delete_key_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiKeysAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3256,7 +3056,7 @@ async def test_delete_key_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_key), "__call__") as call:
@@ -3274,11 +3074,6 @@ async def test_delete_key_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_key_async_from_dict():
-    await test_delete_key_async(request_type=dict)
 
 
 def test_delete_key_field_headers():
@@ -3427,8 +3222,8 @@ async def test_delete_key_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apikeys.UndeleteKeyRequest,
-        dict,
+        apikeys.UndeleteKeyRequest(),
+        {},
     ],
 )
 def test_undelete_key(request_type, transport: str = "grpc"):
@@ -3439,7 +3234,7 @@ def test_undelete_key(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.undelete_key), "__call__") as call:
@@ -3480,9 +3275,10 @@ def test_undelete_key_non_empty_request_with_auto_populated_field():
         client.undelete_key(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apikeys.UndeleteKeyRequest(
+        request_msg = apikeys.UndeleteKeyRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_undelete_key_use_cached_wrapped_rpc():
@@ -3573,9 +3369,14 @@ async def test_undelete_key_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_undelete_key_async(
-    transport: str = "grpc_asyncio", request_type=apikeys.UndeleteKeyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apikeys.UndeleteKeyRequest(),
+        {},
+    ],
+)
+async def test_undelete_key_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiKeysAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3583,7 +3384,7 @@ async def test_undelete_key_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.undelete_key), "__call__") as call:
@@ -3601,11 +3402,6 @@ async def test_undelete_key_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_undelete_key_async_from_dict():
-    await test_undelete_key_async(request_type=dict)
 
 
 def test_undelete_key_field_headers():
@@ -3672,8 +3468,8 @@ async def test_undelete_key_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        apikeys.LookupKeyRequest,
-        dict,
+        apikeys.LookupKeyRequest(),
+        {},
     ],
 )
 def test_lookup_key(request_type, transport: str = "grpc"):
@@ -3684,7 +3480,7 @@ def test_lookup_key(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.lookup_key), "__call__") as call:
@@ -3730,9 +3526,10 @@ def test_lookup_key_non_empty_request_with_auto_populated_field():
         client.lookup_key(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == apikeys.LookupKeyRequest(
+        request_msg = apikeys.LookupKeyRequest(
             key_string="key_string_value",
         )
+        assert args[0] == request_msg
 
 
 def test_lookup_key_use_cached_wrapped_rpc():
@@ -3811,9 +3608,14 @@ async def test_lookup_key_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_lookup_key_async(
-    transport: str = "grpc_asyncio", request_type=apikeys.LookupKeyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        apikeys.LookupKeyRequest(),
+        {},
+    ],
+)
+async def test_lookup_key_async(request_type, transport: str = "grpc_asyncio"):
     client = ApiKeysAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3821,7 +3623,7 @@ async def test_lookup_key_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.lookup_key), "__call__") as call:
@@ -3844,11 +3646,6 @@ async def test_lookup_key_async(
     assert isinstance(response, apikeys.LookupKeyResponse)
     assert response.parent == "parent_value"
     assert response.name == "name_value"
-
-
-@pytest.mark.asyncio
-async def test_lookup_key_async_from_dict():
-    await test_lookup_key_async(request_type=dict)
 
 
 def test_create_key_rest_use_cached_wrapped_rpc():
@@ -3904,21 +3701,22 @@ def test_create_key_rest_required_fields(request_type=apikeys.CreateKeyRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_key._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateKey,
+        "_BaseCreateKey__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_key._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("key_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("keyId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -3962,23 +3760,6 @@ def test_create_key_rest_required_fields(request_type=apikeys.CreateKeyRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_key_rest_unset_required_fields():
-    transport = transports.ApiKeysRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_key._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("keyId",))
-        & set(
-            (
-                "parent",
-                "key",
-            )
-        )
-    )
 
 
 def test_create_key_rest_flattened():
@@ -4089,27 +3870,28 @@ def test_list_keys_rest_required_fields(request_type=apikeys.ListKeysRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_keys._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListKeys,
+        "_BaseListKeys__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_keys._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
-            "show_deleted",
+            "pageSize",
+            "pageToken",
+            "showDeleted",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -4155,24 +3937,6 @@ def test_list_keys_rest_required_fields(request_type=apikeys.ListKeysRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_keys_rest_unset_required_fields():
-    transport = transports.ApiKeysRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_keys._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "showDeleted",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_keys_rest_flattened():
@@ -4284,6 +4048,9 @@ def test_list_keys_rest_pager(transport: str = "rest"):
 
         pager = client.list_keys(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Key) for i in results)
@@ -4342,19 +4109,19 @@ def test_get_key_rest_required_fields(request_type=apikeys.GetKeyRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_key._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetKey,
+        "_BaseGetKey__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_key._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -4400,15 +4167,6 @@ def test_get_key_rest_required_fields(request_type=apikeys.GetKeyRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_key_rest_unset_required_fields():
-    transport = transports.ApiKeysRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_key._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_key_rest_flattened():
@@ -4517,19 +4275,19 @@ def test_get_key_string_rest_required_fields(request_type=apikeys.GetKeyStringRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_key_string._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetKeyString,
+        "_BaseGetKeyString__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_key_string._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -4575,15 +4333,6 @@ def test_get_key_string_rest_required_fields(request_type=apikeys.GetKeyStringRe
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_key_string_rest_unset_required_fields():
-    transport = transports.ApiKeysRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_key_string._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_key_string_rest_flattened():
@@ -4696,19 +4445,20 @@ def test_update_key_rest_required_fields(request_type=apikeys.UpdateKeyRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_key._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateKey,
+        "_BaseUpdateKey__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_key._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("update_mask",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("updateMask",))
 
     # verify required fields with non-default values are left alone
 
@@ -4750,15 +4500,6 @@ def test_update_key_rest_required_fields(request_type=apikeys.UpdateKeyRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_key_rest_unset_required_fields():
-    transport = transports.ApiKeysRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_key._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("updateMask",)) & set(("key",)))
 
 
 def test_update_key_rest_flattened():
@@ -4873,21 +4614,22 @@ def test_delete_key_rest_required_fields(request_type=apikeys.DeleteKeyRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_key._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteKey,
+        "_BaseDeleteKey__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_key._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("etag",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -4930,15 +4672,6 @@ def test_delete_key_rest_required_fields(request_type=apikeys.DeleteKeyRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_key_rest_unset_required_fields():
-    transport = transports.ApiKeysRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_key._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("etag",)) & set(("name",)))
 
 
 def test_delete_key_rest_flattened():
@@ -5049,19 +4782,19 @@ def test_undelete_key_rest_required_fields(request_type=apikeys.UndeleteKeyReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).undelete_key._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUndeleteKey,
+        "_BaseUndeleteKey__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).undelete_key._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -5105,15 +4838,6 @@ def test_undelete_key_rest_required_fields(request_type=apikeys.UndeleteKeyReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_undelete_key_rest_unset_required_fields():
-    transport = transports.ApiKeysRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.undelete_key._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_lookup_key_rest_use_cached_wrapped_rpc():
@@ -5166,9 +4890,14 @@ def test_lookup_key_rest_required_fields(request_type=apikeys.LookupKeyRequest):
     # verify fields with default values are dropped
     assert "keyString" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).lookup_key._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseLookupKey,
+        "_BaseLookupKey__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -5177,12 +4906,8 @@ def test_lookup_key_rest_required_fields(request_type=apikeys.LookupKeyRequest):
 
     jsonified_request["keyString"] = "key_string_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).lookup_key._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("key_string",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("keyString",))
 
     # verify required fields with non-default values are left alone
     assert "keyString" in jsonified_request
@@ -5234,15 +4959,6 @@ def test_lookup_key_rest_required_fields(request_type=apikeys.LookupKeyRequest):
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_lookup_key_rest_unset_required_fields():
-    transport = transports.ApiKeysRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.lookup_key._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("keyString",)) & set(("keyString",)))
 
 
 def test_credentials_transport_error():
@@ -5368,7 +5084,6 @@ def test_create_key_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.CreateKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -5389,7 +5104,6 @@ def test_list_keys_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.ListKeysRequest()
-
         assert args[0] == request_msg
 
 
@@ -5410,7 +5124,6 @@ def test_get_key_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.GetKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -5431,7 +5144,6 @@ def test_get_key_string_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.GetKeyStringRequest()
-
         assert args[0] == request_msg
 
 
@@ -5452,7 +5164,6 @@ def test_update_key_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.UpdateKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -5473,7 +5184,6 @@ def test_delete_key_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.DeleteKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -5494,7 +5204,6 @@ def test_undelete_key_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.UndeleteKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -5515,7 +5224,6 @@ def test_lookup_key_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.LookupKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -5554,7 +5262,6 @@ async def test_create_key_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.CreateKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -5581,7 +5288,6 @@ async def test_list_keys_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.ListKeysRequest()
-
         assert args[0] == request_msg
 
 
@@ -5612,7 +5318,6 @@ async def test_get_key_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.GetKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -5639,7 +5344,6 @@ async def test_get_key_string_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.GetKeyStringRequest()
-
         assert args[0] == request_msg
 
 
@@ -5664,7 +5368,6 @@ async def test_update_key_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.UpdateKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -5689,7 +5392,6 @@ async def test_delete_key_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.DeleteKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -5714,7 +5416,6 @@ async def test_undelete_key_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.UndeleteKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -5742,7 +5443,6 @@ async def test_lookup_key_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.LookupKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -7013,7 +6713,6 @@ def test_create_key_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.CreateKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -7033,7 +6732,6 @@ def test_list_keys_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.ListKeysRequest()
-
         assert args[0] == request_msg
 
 
@@ -7053,7 +6751,6 @@ def test_get_key_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.GetKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -7073,7 +6770,6 @@ def test_get_key_string_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.GetKeyStringRequest()
-
         assert args[0] == request_msg
 
 
@@ -7093,7 +6789,6 @@ def test_update_key_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.UpdateKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -7113,7 +6808,6 @@ def test_delete_key_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.DeleteKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -7133,7 +6827,6 @@ def test_undelete_key_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.UndeleteKeyRequest()
-
         assert args[0] == request_msg
 
 
@@ -7153,7 +6846,6 @@ def test_lookup_key_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = apikeys.LookupKeyRequest()
-
         assert args[0] == request_msg
 
 

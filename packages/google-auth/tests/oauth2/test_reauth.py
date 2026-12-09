@@ -20,7 +20,6 @@ import pytest  # type: ignore
 from google.auth import exceptions
 from google.oauth2 import reauth
 
-
 MOCK_REQUEST = mock.Mock()
 CHALLENGES_RESPONSE_TEMPLATE = {
     "status": "CHALLENGE_REQUIRED",
@@ -40,11 +39,15 @@ CHALLENGES_RESPONSE_AUTHENTICATED = {
     "encodedProofOfReauthToken": "new_rapt_token",
 }
 
-REAUTH_START_METRICS_HEADER_VALUE = "gl-python/3.7 auth/1.1 auth-request-type/re-start"
-REAUTH_CONTINUE_METRICS_HEADER_VALUE = (
-    "gl-python/3.7 auth/1.1 auth-request-type/re-cont"
+REAUTH_START_METRICS_HEADER_VALUE = (
+    "gl-python/<python-version> auth/<library-version> auth-request-type/re-start"
 )
-TOKEN_REQUEST_METRICS_HEADER_VALUE = "gl-python/3.7 auth/1.1 cred-type/u"
+REAUTH_CONTINUE_METRICS_HEADER_VALUE = (
+    "gl-python/<python-version> auth/<library-version> auth-request-type/re-cont"
+)
+TOKEN_REQUEST_METRICS_HEADER_VALUE = (
+    "gl-python/<python-version> auth/<library-version> cred-type/u"
+)
 
 
 class MockChallenge(object):

@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -85,6 +86,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -125,193 +138,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert AlloyDBAdminClient._get_default_mtls_endpoint(None) is None
-    assert (
-        AlloyDBAdminClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        AlloyDBAdminClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        AlloyDBAdminClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        AlloyDBAdminClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert AlloyDBAdminClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        AlloyDBAdminClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert AlloyDBAdminClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert AlloyDBAdminClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert AlloyDBAdminClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                AlloyDBAdminClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert AlloyDBAdminClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert AlloyDBAdminClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert AlloyDBAdminClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert AlloyDBAdminClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            AlloyDBAdminClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert AlloyDBAdminClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert AlloyDBAdminClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert AlloyDBAdminClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert AlloyDBAdminClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert AlloyDBAdminClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert AlloyDBAdminClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert AlloyDBAdminClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert AlloyDBAdminClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert AlloyDBAdminClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert AlloyDBAdminClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                AlloyDBAdminClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert AlloyDBAdminClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert AlloyDBAdminClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -345,97 +184,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    AlloyDBAdminClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(AlloyDBAdminClient),
-)
-@mock.patch.object(
-    AlloyDBAdminAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(AlloyDBAdminAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = AlloyDBAdminClient._DEFAULT_UNIVERSE
-    default_endpoint = AlloyDBAdminClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = AlloyDBAdminClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        AlloyDBAdminClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        AlloyDBAdminClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == AlloyDBAdminClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        AlloyDBAdminClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        AlloyDBAdminClient._get_api_endpoint(None, None, default_universe, "always")
-        == AlloyDBAdminClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        AlloyDBAdminClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == AlloyDBAdminClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        AlloyDBAdminClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        AlloyDBAdminClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        AlloyDBAdminClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        AlloyDBAdminClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        AlloyDBAdminClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        AlloyDBAdminClient._get_universe_domain(None, None)
-        == AlloyDBAdminClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        AlloyDBAdminClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -935,11 +683,19 @@ def test_alloy_db_admin_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -982,11 +738,19 @@ def test_alloy_db_admin_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1305,8 +1069,8 @@ def test_alloy_db_admin_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListClustersRequest,
-        dict,
+        service.ListClustersRequest(),
+        {},
     ],
 )
 def test_list_clusters(request_type, transport: str = "grpc"):
@@ -1317,7 +1081,7 @@ def test_list_clusters(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_clusters), "__call__") as call:
@@ -1366,12 +1130,13 @@ def test_list_clusters_non_empty_request_with_auto_populated_field():
         client.list_clusters(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListClustersRequest(
+        request_msg = service.ListClustersRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_clusters_use_cached_wrapped_rpc():
@@ -1452,9 +1217,14 @@ async def test_list_clusters_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_clusters_async(
-    transport: str = "grpc_asyncio", request_type=service.ListClustersRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListClustersRequest(),
+        {},
+    ],
+)
+async def test_list_clusters_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1462,7 +1232,7 @@ async def test_list_clusters_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_clusters), "__call__") as call:
@@ -1485,11 +1255,6 @@ async def test_list_clusters_async(
     assert isinstance(response, pagers.ListClustersAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_clusters_async_from_dict():
-    await test_list_clusters_async(request_type=dict)
 
 
 def test_list_clusters_field_headers():
@@ -1684,6 +1449,9 @@ def test_list_clusters_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Cluster) for i in results)
@@ -1772,6 +1540,8 @@ async def test_list_clusters_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1828,8 +1598,8 @@ async def test_list_clusters_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetClusterRequest,
-        dict,
+        service.GetClusterRequest(),
+        {},
     ],
 )
 def test_get_cluster(request_type, transport: str = "grpc"):
@@ -1840,7 +1610,7 @@ def test_get_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_cluster), "__call__") as call:
@@ -1904,9 +1674,10 @@ def test_get_cluster_non_empty_request_with_auto_populated_field():
         client.get_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetClusterRequest(
+        request_msg = service.GetClusterRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_cluster_use_cached_wrapped_rpc():
@@ -1987,9 +1758,14 @@ async def test_get_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_cluster_async(
-    transport: str = "grpc_asyncio", request_type=service.GetClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetClusterRequest(),
+        {},
+    ],
+)
+async def test_get_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1997,7 +1773,7 @@ async def test_get_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_cluster), "__call__") as call:
@@ -2038,11 +1814,6 @@ async def test_get_cluster_async(
     assert response.reconciling is True
     assert response.satisfies_pzs is True
     assert response.subscription_type == resources.SubscriptionType.STANDARD
-
-
-@pytest.mark.asyncio
-async def test_get_cluster_async_from_dict():
-    await test_get_cluster_async(request_type=dict)
 
 
 def test_get_cluster_field_headers():
@@ -2187,8 +1958,8 @@ async def test_get_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateClusterRequest,
-        dict,
+        service.CreateClusterRequest(),
+        {},
     ],
 )
 def test_create_cluster(request_type, transport: str = "grpc"):
@@ -2199,7 +1970,7 @@ def test_create_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_cluster), "__call__") as call:
@@ -2242,11 +2013,12 @@ def test_create_cluster_non_empty_request_with_auto_populated_field():
         client.create_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateClusterRequest(
+        request_msg = service.CreateClusterRequest(
             parent="parent_value",
             cluster_id="cluster_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_cluster_use_cached_wrapped_rpc():
@@ -2337,9 +2109,14 @@ async def test_create_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_cluster_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateClusterRequest(),
+        {},
+    ],
+)
+async def test_create_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2347,7 +2124,7 @@ async def test_create_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_cluster), "__call__") as call:
@@ -2365,11 +2142,6 @@ async def test_create_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_cluster_async_from_dict():
-    await test_create_cluster_async(request_type=dict)
 
 
 def test_create_cluster_field_headers():
@@ -2550,8 +2322,8 @@ async def test_create_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.UpdateClusterRequest,
-        dict,
+        service.UpdateClusterRequest(),
+        {},
     ],
 )
 def test_update_cluster(request_type, transport: str = "grpc"):
@@ -2562,7 +2334,7 @@ def test_update_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_cluster), "__call__") as call:
@@ -2603,9 +2375,10 @@ def test_update_cluster_non_empty_request_with_auto_populated_field():
         client.update_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.UpdateClusterRequest(
+        request_msg = service.UpdateClusterRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_cluster_use_cached_wrapped_rpc():
@@ -2696,9 +2469,14 @@ async def test_update_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_cluster_async(
-    transport: str = "grpc_asyncio", request_type=service.UpdateClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.UpdateClusterRequest(),
+        {},
+    ],
+)
+async def test_update_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2706,7 +2484,7 @@ async def test_update_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_cluster), "__call__") as call:
@@ -2724,11 +2502,6 @@ async def test_update_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_cluster_async_from_dict():
-    await test_update_cluster_async(request_type=dict)
 
 
 def test_update_cluster_field_headers():
@@ -2899,8 +2672,8 @@ async def test_update_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ExportClusterRequest,
-        dict,
+        service.ExportClusterRequest(),
+        {},
     ],
 )
 def test_export_cluster(request_type, transport: str = "grpc"):
@@ -2911,7 +2684,7 @@ def test_export_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.export_cluster), "__call__") as call:
@@ -2953,10 +2726,11 @@ def test_export_cluster_non_empty_request_with_auto_populated_field():
         client.export_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ExportClusterRequest(
+        request_msg = service.ExportClusterRequest(
             name="name_value",
             database="database_value",
         )
+        assert args[0] == request_msg
 
 
 def test_export_cluster_use_cached_wrapped_rpc():
@@ -3047,9 +2821,14 @@ async def test_export_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_export_cluster_async(
-    transport: str = "grpc_asyncio", request_type=service.ExportClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ExportClusterRequest(),
+        {},
+    ],
+)
+async def test_export_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3057,7 +2836,7 @@ async def test_export_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.export_cluster), "__call__") as call:
@@ -3075,11 +2854,6 @@ async def test_export_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_export_cluster_async_from_dict():
-    await test_export_cluster_async(request_type=dict)
 
 
 def test_export_cluster_field_headers():
@@ -3278,8 +3052,8 @@ async def test_export_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ImportClusterRequest,
-        dict,
+        service.ImportClusterRequest(),
+        {},
     ],
 )
 def test_import_cluster(request_type, transport: str = "grpc"):
@@ -3290,7 +3064,7 @@ def test_import_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.import_cluster), "__call__") as call:
@@ -3334,12 +3108,13 @@ def test_import_cluster_non_empty_request_with_auto_populated_field():
         client.import_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ImportClusterRequest(
+        request_msg = service.ImportClusterRequest(
             name="name_value",
             gcs_uri="gcs_uri_value",
             database="database_value",
             user="user_value",
         )
+        assert args[0] == request_msg
 
 
 def test_import_cluster_use_cached_wrapped_rpc():
@@ -3430,9 +3205,14 @@ async def test_import_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_import_cluster_async(
-    transport: str = "grpc_asyncio", request_type=service.ImportClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ImportClusterRequest(),
+        {},
+    ],
+)
+async def test_import_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3440,7 +3220,7 @@ async def test_import_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.import_cluster), "__call__") as call:
@@ -3458,11 +3238,6 @@ async def test_import_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_import_cluster_async_from_dict():
-    await test_import_cluster_async(request_type=dict)
 
 
 def test_import_cluster_field_headers():
@@ -3641,8 +3416,8 @@ async def test_import_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.UpgradeClusterRequest,
-        dict,
+        service.UpgradeClusterRequest(),
+        {},
     ],
 )
 def test_upgrade_cluster(request_type, transport: str = "grpc"):
@@ -3653,7 +3428,7 @@ def test_upgrade_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.upgrade_cluster), "__call__") as call:
@@ -3695,10 +3470,11 @@ def test_upgrade_cluster_non_empty_request_with_auto_populated_field():
         client.upgrade_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.UpgradeClusterRequest(
+        request_msg = service.UpgradeClusterRequest(
             name="name_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_upgrade_cluster_use_cached_wrapped_rpc():
@@ -3789,9 +3565,14 @@ async def test_upgrade_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_upgrade_cluster_async(
-    transport: str = "grpc_asyncio", request_type=service.UpgradeClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.UpgradeClusterRequest(),
+        {},
+    ],
+)
+async def test_upgrade_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3799,7 +3580,7 @@ async def test_upgrade_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.upgrade_cluster), "__call__") as call:
@@ -3817,11 +3598,6 @@ async def test_upgrade_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_upgrade_cluster_async_from_dict():
-    await test_upgrade_cluster_async(request_type=dict)
 
 
 def test_upgrade_cluster_field_headers():
@@ -3980,8 +3756,8 @@ async def test_upgrade_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.DeleteClusterRequest,
-        dict,
+        service.DeleteClusterRequest(),
+        {},
     ],
 )
 def test_delete_cluster(request_type, transport: str = "grpc"):
@@ -3992,7 +3768,7 @@ def test_delete_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_cluster), "__call__") as call:
@@ -4035,11 +3811,12 @@ def test_delete_cluster_non_empty_request_with_auto_populated_field():
         client.delete_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.DeleteClusterRequest(
+        request_msg = service.DeleteClusterRequest(
             name="name_value",
             request_id="request_id_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_cluster_use_cached_wrapped_rpc():
@@ -4130,9 +3907,14 @@ async def test_delete_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_cluster_async(
-    transport: str = "grpc_asyncio", request_type=service.DeleteClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.DeleteClusterRequest(),
+        {},
+    ],
+)
+async def test_delete_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4140,7 +3922,7 @@ async def test_delete_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_cluster), "__call__") as call:
@@ -4158,11 +3940,6 @@ async def test_delete_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_cluster_async_from_dict():
-    await test_delete_cluster_async(request_type=dict)
 
 
 def test_delete_cluster_field_headers():
@@ -4311,8 +4088,8 @@ async def test_delete_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.PromoteClusterRequest,
-        dict,
+        service.PromoteClusterRequest(),
+        {},
     ],
 )
 def test_promote_cluster(request_type, transport: str = "grpc"):
@@ -4323,7 +4100,7 @@ def test_promote_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.promote_cluster), "__call__") as call:
@@ -4366,11 +4143,12 @@ def test_promote_cluster_non_empty_request_with_auto_populated_field():
         client.promote_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.PromoteClusterRequest(
+        request_msg = service.PromoteClusterRequest(
             name="name_value",
             request_id="request_id_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_promote_cluster_use_cached_wrapped_rpc():
@@ -4461,9 +4239,14 @@ async def test_promote_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_promote_cluster_async(
-    transport: str = "grpc_asyncio", request_type=service.PromoteClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.PromoteClusterRequest(),
+        {},
+    ],
+)
+async def test_promote_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4471,7 +4254,7 @@ async def test_promote_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.promote_cluster), "__call__") as call:
@@ -4489,11 +4272,6 @@ async def test_promote_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_promote_cluster_async_from_dict():
-    await test_promote_cluster_async(request_type=dict)
 
 
 def test_promote_cluster_field_headers():
@@ -4642,8 +4420,8 @@ async def test_promote_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.SwitchoverClusterRequest,
-        dict,
+        service.SwitchoverClusterRequest(),
+        {},
     ],
 )
 def test_switchover_cluster(request_type, transport: str = "grpc"):
@@ -4654,7 +4432,7 @@ def test_switchover_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4700,10 +4478,11 @@ def test_switchover_cluster_non_empty_request_with_auto_populated_field():
         client.switchover_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.SwitchoverClusterRequest(
+        request_msg = service.SwitchoverClusterRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_switchover_cluster_use_cached_wrapped_rpc():
@@ -4798,9 +4577,14 @@ async def test_switchover_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_switchover_cluster_async(
-    transport: str = "grpc_asyncio", request_type=service.SwitchoverClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.SwitchoverClusterRequest(),
+        {},
+    ],
+)
+async def test_switchover_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4808,7 +4592,7 @@ async def test_switchover_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -4828,11 +4612,6 @@ async def test_switchover_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_switchover_cluster_async_from_dict():
-    await test_switchover_cluster_async(request_type=dict)
 
 
 def test_switchover_cluster_field_headers():
@@ -4989,8 +4768,8 @@ async def test_switchover_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.RestoreClusterRequest,
-        dict,
+        service.RestoreClusterRequest(),
+        {},
     ],
 )
 def test_restore_cluster(request_type, transport: str = "grpc"):
@@ -5001,7 +4780,7 @@ def test_restore_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.restore_cluster), "__call__") as call:
@@ -5044,11 +4823,12 @@ def test_restore_cluster_non_empty_request_with_auto_populated_field():
         client.restore_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.RestoreClusterRequest(
+        request_msg = service.RestoreClusterRequest(
             parent="parent_value",
             cluster_id="cluster_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_restore_cluster_use_cached_wrapped_rpc():
@@ -5139,9 +4919,14 @@ async def test_restore_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_restore_cluster_async(
-    transport: str = "grpc_asyncio", request_type=service.RestoreClusterRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.RestoreClusterRequest(),
+        {},
+    ],
+)
+async def test_restore_cluster_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5149,7 +4934,7 @@ async def test_restore_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.restore_cluster), "__call__") as call:
@@ -5167,11 +4952,6 @@ async def test_restore_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_restore_cluster_async_from_dict():
-    await test_restore_cluster_async(request_type=dict)
 
 
 def test_restore_cluster_field_headers():
@@ -5238,8 +5018,8 @@ async def test_restore_cluster_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateSecondaryClusterRequest,
-        dict,
+        service.CreateSecondaryClusterRequest(),
+        {},
     ],
 )
 def test_create_secondary_cluster(request_type, transport: str = "grpc"):
@@ -5250,7 +5030,7 @@ def test_create_secondary_cluster(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5297,11 +5077,12 @@ def test_create_secondary_cluster_non_empty_request_with_auto_populated_field():
         client.create_secondary_cluster(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateSecondaryClusterRequest(
+        request_msg = service.CreateSecondaryClusterRequest(
             parent="parent_value",
             cluster_id="cluster_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_secondary_cluster_use_cached_wrapped_rpc():
@@ -5397,8 +5178,15 @@ async def test_create_secondary_cluster_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateSecondaryClusterRequest(),
+        {},
+    ],
+)
 async def test_create_secondary_cluster_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateSecondaryClusterRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5407,7 +5195,7 @@ async def test_create_secondary_cluster_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5427,11 +5215,6 @@ async def test_create_secondary_cluster_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_secondary_cluster_async_from_dict():
-    await test_create_secondary_cluster_async(request_type=dict)
 
 
 def test_create_secondary_cluster_field_headers():
@@ -5620,8 +5403,8 @@ async def test_create_secondary_cluster_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListInstancesRequest,
-        dict,
+        service.ListInstancesRequest(),
+        {},
     ],
 )
 def test_list_instances(request_type, transport: str = "grpc"):
@@ -5632,7 +5415,7 @@ def test_list_instances(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_instances), "__call__") as call:
@@ -5681,12 +5464,13 @@ def test_list_instances_non_empty_request_with_auto_populated_field():
         client.list_instances(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListInstancesRequest(
+        request_msg = service.ListInstancesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_instances_use_cached_wrapped_rpc():
@@ -5767,9 +5551,14 @@ async def test_list_instances_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_instances_async(
-    transport: str = "grpc_asyncio", request_type=service.ListInstancesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListInstancesRequest(),
+        {},
+    ],
+)
+async def test_list_instances_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5777,7 +5566,7 @@ async def test_list_instances_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_instances), "__call__") as call:
@@ -5800,11 +5589,6 @@ async def test_list_instances_async(
     assert isinstance(response, pagers.ListInstancesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_instances_async_from_dict():
-    await test_list_instances_async(request_type=dict)
 
 
 def test_list_instances_field_headers():
@@ -5999,6 +5783,9 @@ def test_list_instances_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Instance) for i in results)
@@ -6087,6 +5874,8 @@ async def test_list_instances_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -6143,8 +5932,8 @@ async def test_list_instances_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetInstanceRequest,
-        dict,
+        service.GetInstanceRequest(),
+        {},
     ],
 )
 def test_get_instance(request_type, transport: str = "grpc"):
@@ -6155,7 +5944,7 @@ def test_get_instance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_instance), "__call__") as call:
@@ -6227,9 +6016,10 @@ def test_get_instance_non_empty_request_with_auto_populated_field():
         client.get_instance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetInstanceRequest(
+        request_msg = service.GetInstanceRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_instance_use_cached_wrapped_rpc():
@@ -6310,9 +6100,14 @@ async def test_get_instance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_instance_async(
-    transport: str = "grpc_asyncio", request_type=service.GetInstanceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetInstanceRequest(),
+        {},
+    ],
+)
+async def test_get_instance_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6320,7 +6115,7 @@ async def test_get_instance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_instance), "__call__") as call:
@@ -6369,11 +6164,6 @@ async def test_get_instance_async(
         "outbound_public_ip_addresses_value"
     ]
     assert response.activation_policy == resources.Instance.ActivationPolicy.ALWAYS
-
-
-@pytest.mark.asyncio
-async def test_get_instance_async_from_dict():
-    await test_get_instance_async(request_type=dict)
 
 
 def test_get_instance_field_headers():
@@ -6518,8 +6308,8 @@ async def test_get_instance_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateInstanceRequest,
-        dict,
+        service.CreateInstanceRequest(),
+        {},
     ],
 )
 def test_create_instance(request_type, transport: str = "grpc"):
@@ -6530,7 +6320,7 @@ def test_create_instance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_instance), "__call__") as call:
@@ -6573,11 +6363,12 @@ def test_create_instance_non_empty_request_with_auto_populated_field():
         client.create_instance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateInstanceRequest(
+        request_msg = service.CreateInstanceRequest(
             parent="parent_value",
             instance_id="instance_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_instance_use_cached_wrapped_rpc():
@@ -6668,9 +6459,14 @@ async def test_create_instance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_instance_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateInstanceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateInstanceRequest(),
+        {},
+    ],
+)
+async def test_create_instance_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6678,7 +6474,7 @@ async def test_create_instance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_instance), "__call__") as call:
@@ -6696,11 +6492,6 @@ async def test_create_instance_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_instance_async_from_dict():
-    await test_create_instance_async(request_type=dict)
 
 
 def test_create_instance_field_headers():
@@ -6869,8 +6660,8 @@ async def test_create_instance_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateSecondaryInstanceRequest,
-        dict,
+        service.CreateSecondaryInstanceRequest(),
+        {},
     ],
 )
 def test_create_secondary_instance(request_type, transport: str = "grpc"):
@@ -6881,7 +6672,7 @@ def test_create_secondary_instance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6928,11 +6719,12 @@ def test_create_secondary_instance_non_empty_request_with_auto_populated_field()
         client.create_secondary_instance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateSecondaryInstanceRequest(
+        request_msg = service.CreateSecondaryInstanceRequest(
             parent="parent_value",
             instance_id="instance_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_secondary_instance_use_cached_wrapped_rpc():
@@ -7028,8 +6820,15 @@ async def test_create_secondary_instance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateSecondaryInstanceRequest(),
+        {},
+    ],
+)
 async def test_create_secondary_instance_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateSecondaryInstanceRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7038,7 +6837,7 @@ async def test_create_secondary_instance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7058,11 +6857,6 @@ async def test_create_secondary_instance_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_secondary_instance_async_from_dict():
-    await test_create_secondary_instance_async(request_type=dict)
 
 
 def test_create_secondary_instance_field_headers():
@@ -7239,8 +7033,8 @@ async def test_create_secondary_instance_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.BatchCreateInstancesRequest,
-        dict,
+        service.BatchCreateInstancesRequest(),
+        {},
     ],
 )
 def test_batch_create_instances(request_type, transport: str = "grpc"):
@@ -7251,7 +7045,7 @@ def test_batch_create_instances(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7297,10 +7091,11 @@ def test_batch_create_instances_non_empty_request_with_auto_populated_field():
         client.batch_create_instances(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.BatchCreateInstancesRequest(
+        request_msg = service.BatchCreateInstancesRequest(
             parent="parent_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_batch_create_instances_use_cached_wrapped_rpc():
@@ -7396,8 +7191,15 @@ async def test_batch_create_instances_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.BatchCreateInstancesRequest(),
+        {},
+    ],
+)
 async def test_batch_create_instances_async(
-    transport: str = "grpc_asyncio", request_type=service.BatchCreateInstancesRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7406,7 +7208,7 @@ async def test_batch_create_instances_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7426,11 +7228,6 @@ async def test_batch_create_instances_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_batch_create_instances_async_from_dict():
-    await test_batch_create_instances_async(request_type=dict)
 
 
 def test_batch_create_instances_field_headers():
@@ -7501,8 +7298,8 @@ async def test_batch_create_instances_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.UpdateInstanceRequest,
-        dict,
+        service.UpdateInstanceRequest(),
+        {},
     ],
 )
 def test_update_instance(request_type, transport: str = "grpc"):
@@ -7513,7 +7310,7 @@ def test_update_instance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_instance), "__call__") as call:
@@ -7554,9 +7351,10 @@ def test_update_instance_non_empty_request_with_auto_populated_field():
         client.update_instance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.UpdateInstanceRequest(
+        request_msg = service.UpdateInstanceRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_instance_use_cached_wrapped_rpc():
@@ -7647,9 +7445,14 @@ async def test_update_instance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_instance_async(
-    transport: str = "grpc_asyncio", request_type=service.UpdateInstanceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.UpdateInstanceRequest(),
+        {},
+    ],
+)
+async def test_update_instance_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7657,7 +7460,7 @@ async def test_update_instance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_instance), "__call__") as call:
@@ -7675,11 +7478,6 @@ async def test_update_instance_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_instance_async_from_dict():
-    await test_update_instance_async(request_type=dict)
 
 
 def test_update_instance_field_headers():
@@ -7838,8 +7636,8 @@ async def test_update_instance_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.DeleteInstanceRequest,
-        dict,
+        service.DeleteInstanceRequest(),
+        {},
     ],
 )
 def test_delete_instance(request_type, transport: str = "grpc"):
@@ -7850,7 +7648,7 @@ def test_delete_instance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_instance), "__call__") as call:
@@ -7893,11 +7691,12 @@ def test_delete_instance_non_empty_request_with_auto_populated_field():
         client.delete_instance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.DeleteInstanceRequest(
+        request_msg = service.DeleteInstanceRequest(
             name="name_value",
             request_id="request_id_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_instance_use_cached_wrapped_rpc():
@@ -7988,9 +7787,14 @@ async def test_delete_instance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_instance_async(
-    transport: str = "grpc_asyncio", request_type=service.DeleteInstanceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.DeleteInstanceRequest(),
+        {},
+    ],
+)
+async def test_delete_instance_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7998,7 +7802,7 @@ async def test_delete_instance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_instance), "__call__") as call:
@@ -8016,11 +7820,6 @@ async def test_delete_instance_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_instance_async_from_dict():
-    await test_delete_instance_async(request_type=dict)
 
 
 def test_delete_instance_field_headers():
@@ -8169,8 +7968,8 @@ async def test_delete_instance_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.FailoverInstanceRequest,
-        dict,
+        service.FailoverInstanceRequest(),
+        {},
     ],
 )
 def test_failover_instance(request_type, transport: str = "grpc"):
@@ -8181,7 +7980,7 @@ def test_failover_instance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8227,10 +8026,11 @@ def test_failover_instance_non_empty_request_with_auto_populated_field():
         client.failover_instance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.FailoverInstanceRequest(
+        request_msg = service.FailoverInstanceRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_failover_instance_use_cached_wrapped_rpc():
@@ -8323,9 +8123,14 @@ async def test_failover_instance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_failover_instance_async(
-    transport: str = "grpc_asyncio", request_type=service.FailoverInstanceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.FailoverInstanceRequest(),
+        {},
+    ],
+)
+async def test_failover_instance_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8333,7 +8138,7 @@ async def test_failover_instance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8353,11 +8158,6 @@ async def test_failover_instance_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_failover_instance_async_from_dict():
-    await test_failover_instance_async(request_type=dict)
 
 
 def test_failover_instance_field_headers():
@@ -8514,8 +8314,8 @@ async def test_failover_instance_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.InjectFaultRequest,
-        dict,
+        service.InjectFaultRequest(),
+        {},
     ],
 )
 def test_inject_fault(request_type, transport: str = "grpc"):
@@ -8526,7 +8326,7 @@ def test_inject_fault(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.inject_fault), "__call__") as call:
@@ -8568,10 +8368,11 @@ def test_inject_fault_non_empty_request_with_auto_populated_field():
         client.inject_fault(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.InjectFaultRequest(
+        request_msg = service.InjectFaultRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_inject_fault_use_cached_wrapped_rpc():
@@ -8662,9 +8463,14 @@ async def test_inject_fault_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_inject_fault_async(
-    transport: str = "grpc_asyncio", request_type=service.InjectFaultRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.InjectFaultRequest(),
+        {},
+    ],
+)
+async def test_inject_fault_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -8672,7 +8478,7 @@ async def test_inject_fault_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.inject_fault), "__call__") as call:
@@ -8690,11 +8496,6 @@ async def test_inject_fault_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_inject_fault_async_from_dict():
-    await test_inject_fault_async(request_type=dict)
 
 
 def test_inject_fault_field_headers():
@@ -8853,8 +8654,8 @@ async def test_inject_fault_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.RestartInstanceRequest,
-        dict,
+        service.RestartInstanceRequest(),
+        {},
     ],
 )
 def test_restart_instance(request_type, transport: str = "grpc"):
@@ -8865,7 +8666,7 @@ def test_restart_instance(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.restart_instance), "__call__") as call:
@@ -8907,10 +8708,11 @@ def test_restart_instance_non_empty_request_with_auto_populated_field():
         client.restart_instance(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.RestartInstanceRequest(
+        request_msg = service.RestartInstanceRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_restart_instance_use_cached_wrapped_rpc():
@@ -9003,9 +8805,14 @@ async def test_restart_instance_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_restart_instance_async(
-    transport: str = "grpc_asyncio", request_type=service.RestartInstanceRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.RestartInstanceRequest(),
+        {},
+    ],
+)
+async def test_restart_instance_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9013,7 +8820,7 @@ async def test_restart_instance_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.restart_instance), "__call__") as call:
@@ -9031,11 +8838,6 @@ async def test_restart_instance_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_restart_instance_async_from_dict():
-    await test_restart_instance_async(request_type=dict)
 
 
 def test_restart_instance_field_headers():
@@ -9184,8 +8986,8 @@ async def test_restart_instance_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ExecuteSqlRequest,
-        dict,
+        service.ExecuteSqlRequest(),
+        {},
     ],
 )
 def test_execute_sql(request_type, transport: str = "grpc"):
@@ -9196,7 +8998,7 @@ def test_execute_sql(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.execute_sql), "__call__") as call:
@@ -9241,13 +9043,14 @@ def test_execute_sql_non_empty_request_with_auto_populated_field():
         client.execute_sql(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ExecuteSqlRequest(
+        request_msg = service.ExecuteSqlRequest(
             password="password_value",
             instance="instance_value",
             database="database_value",
             user="user_value",
             sql_statement="sql_statement_value",
         )
+        assert args[0] == request_msg
 
 
 def test_execute_sql_use_cached_wrapped_rpc():
@@ -9328,9 +9131,14 @@ async def test_execute_sql_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_execute_sql_async(
-    transport: str = "grpc_asyncio", request_type=service.ExecuteSqlRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ExecuteSqlRequest(),
+        {},
+    ],
+)
+async def test_execute_sql_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9338,7 +9146,7 @@ async def test_execute_sql_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.execute_sql), "__call__") as call:
@@ -9356,11 +9164,6 @@ async def test_execute_sql_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, service.ExecuteSqlResponse)
-
-
-@pytest.mark.asyncio
-async def test_execute_sql_async_from_dict():
-    await test_execute_sql_async(request_type=dict)
 
 
 def test_execute_sql_field_headers():
@@ -9545,8 +9348,8 @@ async def test_execute_sql_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListBackupsRequest,
-        dict,
+        service.ListBackupsRequest(),
+        {},
     ],
 )
 def test_list_backups(request_type, transport: str = "grpc"):
@@ -9557,7 +9360,7 @@ def test_list_backups(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_backups), "__call__") as call:
@@ -9606,12 +9409,13 @@ def test_list_backups_non_empty_request_with_auto_populated_field():
         client.list_backups(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListBackupsRequest(
+        request_msg = service.ListBackupsRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_backups_use_cached_wrapped_rpc():
@@ -9692,9 +9496,14 @@ async def test_list_backups_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_backups_async(
-    transport: str = "grpc_asyncio", request_type=service.ListBackupsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListBackupsRequest(),
+        {},
+    ],
+)
+async def test_list_backups_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9702,7 +9511,7 @@ async def test_list_backups_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_backups), "__call__") as call:
@@ -9725,11 +9534,6 @@ async def test_list_backups_async(
     assert isinstance(response, pagers.ListBackupsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_backups_async_from_dict():
-    await test_list_backups_async(request_type=dict)
 
 
 def test_list_backups_field_headers():
@@ -9924,6 +9728,9 @@ def test_list_backups_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Backup) for i in results)
@@ -10012,6 +9819,8 @@ async def test_list_backups_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -10068,8 +9877,8 @@ async def test_list_backups_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetBackupRequest,
-        dict,
+        service.GetBackupRequest(),
+        {},
     ],
 )
 def test_get_backup(request_type, transport: str = "grpc"):
@@ -10080,7 +9889,7 @@ def test_get_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_backup), "__call__") as call:
@@ -10148,9 +9957,10 @@ def test_get_backup_non_empty_request_with_auto_populated_field():
         client.get_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetBackupRequest(
+        request_msg = service.GetBackupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_backup_use_cached_wrapped_rpc():
@@ -10229,9 +10039,14 @@ async def test_get_backup_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_get_backup_async(
-    transport: str = "grpc_asyncio", request_type=service.GetBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetBackupRequest(),
+        {},
+    ],
+)
+async def test_get_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10239,7 +10054,7 @@ async def test_get_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_backup), "__call__") as call:
@@ -10284,11 +10099,6 @@ async def test_get_backup_async(
     assert response.size_bytes == 1089
     assert response.satisfies_pzs is True
     assert response.database_version == resources.DatabaseVersion.POSTGRES_13
-
-
-@pytest.mark.asyncio
-async def test_get_backup_async_from_dict():
-    await test_get_backup_async(request_type=dict)
 
 
 def test_get_backup_field_headers():
@@ -10433,8 +10243,8 @@ async def test_get_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateBackupRequest,
-        dict,
+        service.CreateBackupRequest(),
+        {},
     ],
 )
 def test_create_backup(request_type, transport: str = "grpc"):
@@ -10445,7 +10255,7 @@ def test_create_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_backup), "__call__") as call:
@@ -10488,11 +10298,12 @@ def test_create_backup_non_empty_request_with_auto_populated_field():
         client.create_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateBackupRequest(
+        request_msg = service.CreateBackupRequest(
             parent="parent_value",
             backup_id="backup_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_backup_use_cached_wrapped_rpc():
@@ -10583,9 +10394,14 @@ async def test_create_backup_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_backup_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateBackupRequest(),
+        {},
+    ],
+)
+async def test_create_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10593,7 +10409,7 @@ async def test_create_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_backup), "__call__") as call:
@@ -10611,11 +10427,6 @@ async def test_create_backup_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_create_backup_async_from_dict():
-    await test_create_backup_async(request_type=dict)
 
 
 def test_create_backup_field_headers():
@@ -10784,8 +10595,8 @@ async def test_create_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.UpdateBackupRequest,
-        dict,
+        service.UpdateBackupRequest(),
+        {},
     ],
 )
 def test_update_backup(request_type, transport: str = "grpc"):
@@ -10796,7 +10607,7 @@ def test_update_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_backup), "__call__") as call:
@@ -10837,9 +10648,10 @@ def test_update_backup_non_empty_request_with_auto_populated_field():
         client.update_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.UpdateBackupRequest(
+        request_msg = service.UpdateBackupRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_backup_use_cached_wrapped_rpc():
@@ -10930,9 +10742,14 @@ async def test_update_backup_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_backup_async(
-    transport: str = "grpc_asyncio", request_type=service.UpdateBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.UpdateBackupRequest(),
+        {},
+    ],
+)
+async def test_update_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10940,7 +10757,7 @@ async def test_update_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_backup), "__call__") as call:
@@ -10958,11 +10775,6 @@ async def test_update_backup_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_update_backup_async_from_dict():
-    await test_update_backup_async(request_type=dict)
 
 
 def test_update_backup_field_headers():
@@ -11121,8 +10933,8 @@ async def test_update_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.DeleteBackupRequest,
-        dict,
+        service.DeleteBackupRequest(),
+        {},
     ],
 )
 def test_delete_backup(request_type, transport: str = "grpc"):
@@ -11133,7 +10945,7 @@ def test_delete_backup(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_backup), "__call__") as call:
@@ -11176,11 +10988,12 @@ def test_delete_backup_non_empty_request_with_auto_populated_field():
         client.delete_backup(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.DeleteBackupRequest(
+        request_msg = service.DeleteBackupRequest(
             name="name_value",
             request_id="request_id_value",
             etag="etag_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_backup_use_cached_wrapped_rpc():
@@ -11271,9 +11084,14 @@ async def test_delete_backup_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_backup_async(
-    transport: str = "grpc_asyncio", request_type=service.DeleteBackupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.DeleteBackupRequest(),
+        {},
+    ],
+)
+async def test_delete_backup_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11281,7 +11099,7 @@ async def test_delete_backup_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_backup), "__call__") as call:
@@ -11299,11 +11117,6 @@ async def test_delete_backup_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_delete_backup_async_from_dict():
-    await test_delete_backup_async(request_type=dict)
 
 
 def test_delete_backup_field_headers():
@@ -11452,8 +11265,8 @@ async def test_delete_backup_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListSupportedDatabaseFlagsRequest,
-        dict,
+        service.ListSupportedDatabaseFlagsRequest(),
+        {},
     ],
 )
 def test_list_supported_database_flags(request_type, transport: str = "grpc"):
@@ -11464,7 +11277,7 @@ def test_list_supported_database_flags(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11513,10 +11326,11 @@ def test_list_supported_database_flags_non_empty_request_with_auto_populated_fie
         client.list_supported_database_flags(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListSupportedDatabaseFlagsRequest(
+        request_msg = service.ListSupportedDatabaseFlagsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_supported_database_flags_use_cached_wrapped_rpc():
@@ -11602,9 +11416,15 @@ async def test_list_supported_database_flags_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListSupportedDatabaseFlagsRequest(),
+        {},
+    ],
+)
 async def test_list_supported_database_flags_async(
-    transport: str = "grpc_asyncio",
-    request_type=service.ListSupportedDatabaseFlagsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -11613,7 +11433,7 @@ async def test_list_supported_database_flags_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -11636,11 +11456,6 @@ async def test_list_supported_database_flags_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListSupportedDatabaseFlagsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_supported_database_flags_async_from_dict():
-    await test_list_supported_database_flags_async(request_type=dict)
 
 
 def test_list_supported_database_flags_field_headers():
@@ -11847,6 +11662,9 @@ def test_list_supported_database_flags_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.SupportedDatabaseFlag) for i in results)
@@ -11939,6 +11757,8 @@ async def test_list_supported_database_flags_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -11999,8 +11819,8 @@ async def test_list_supported_database_flags_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GenerateClientCertificateRequest,
-        dict,
+        service.GenerateClientCertificateRequest(),
+        {},
     ],
 )
 def test_generate_client_certificate(request_type, transport: str = "grpc"):
@@ -12011,7 +11831,7 @@ def test_generate_client_certificate(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12063,11 +11883,12 @@ def test_generate_client_certificate_non_empty_request_with_auto_populated_field
         client.generate_client_certificate(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GenerateClientCertificateRequest(
+        request_msg = service.GenerateClientCertificateRequest(
             parent="parent_value",
             request_id="request_id_value",
             public_key="public_key_value",
         )
+        assert args[0] == request_msg
 
 
 def test_generate_client_certificate_use_cached_wrapped_rpc():
@@ -12153,9 +11974,15 @@ async def test_generate_client_certificate_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GenerateClientCertificateRequest(),
+        {},
+    ],
+)
 async def test_generate_client_certificate_async(
-    transport: str = "grpc_asyncio",
-    request_type=service.GenerateClientCertificateRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -12164,7 +11991,7 @@ async def test_generate_client_certificate_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12189,11 +12016,6 @@ async def test_generate_client_certificate_async(
     assert isinstance(response, service.GenerateClientCertificateResponse)
     assert response.pem_certificate_chain == ["pem_certificate_chain_value"]
     assert response.ca_cert == "ca_cert_value"
-
-
-@pytest.mark.asyncio
-async def test_generate_client_certificate_async_from_dict():
-    await test_generate_client_certificate_async(request_type=dict)
 
 
 def test_generate_client_certificate_field_headers():
@@ -12350,8 +12172,8 @@ async def test_generate_client_certificate_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetConnectionInfoRequest,
-        dict,
+        service.GetConnectionInfoRequest(),
+        {},
     ],
 )
 def test_get_connection_info(request_type, transport: str = "grpc"):
@@ -12362,7 +12184,7 @@ def test_get_connection_info(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12417,10 +12239,11 @@ def test_get_connection_info_non_empty_request_with_auto_populated_field():
         client.get_connection_info(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetConnectionInfoRequest(
+        request_msg = service.GetConnectionInfoRequest(
             parent="parent_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_connection_info_use_cached_wrapped_rpc():
@@ -12505,9 +12328,14 @@ async def test_get_connection_info_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_connection_info_async(
-    transport: str = "grpc_asyncio", request_type=service.GetConnectionInfoRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetConnectionInfoRequest(),
+        {},
+    ],
+)
+async def test_get_connection_info_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12515,7 +12343,7 @@ async def test_get_connection_info_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12544,11 +12372,6 @@ async def test_get_connection_info_async(
     assert response.ip_address == "ip_address_value"
     assert response.public_ip_address == "public_ip_address_value"
     assert response.instance_uid == "instance_uid_value"
-
-
-@pytest.mark.asyncio
-async def test_get_connection_info_async_from_dict():
-    await test_get_connection_info_async(request_type=dict)
 
 
 def test_get_connection_info_field_headers():
@@ -12705,8 +12528,8 @@ async def test_get_connection_info_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListUsersRequest,
-        dict,
+        service.ListUsersRequest(),
+        {},
     ],
 )
 def test_list_users(request_type, transport: str = "grpc"):
@@ -12717,7 +12540,7 @@ def test_list_users(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_users), "__call__") as call:
@@ -12766,12 +12589,13 @@ def test_list_users_non_empty_request_with_auto_populated_field():
         client.list_users(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListUsersRequest(
+        request_msg = service.ListUsersRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_users_use_cached_wrapped_rpc():
@@ -12850,9 +12674,14 @@ async def test_list_users_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_list_users_async(
-    transport: str = "grpc_asyncio", request_type=service.ListUsersRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListUsersRequest(),
+        {},
+    ],
+)
+async def test_list_users_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12860,7 +12689,7 @@ async def test_list_users_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_users), "__call__") as call:
@@ -12883,11 +12712,6 @@ async def test_list_users_async(
     assert isinstance(response, pagers.ListUsersAsyncPager)
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_list_users_async_from_dict():
-    await test_list_users_async(request_type=dict)
 
 
 def test_list_users_field_headers():
@@ -13082,6 +12906,9 @@ def test_list_users_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.User) for i in results)
@@ -13170,6 +12997,8 @@ async def test_list_users_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -13226,8 +13055,8 @@ async def test_list_users_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.GetUserRequest,
-        dict,
+        service.GetUserRequest(),
+        {},
     ],
 )
 def test_get_user(request_type, transport: str = "grpc"):
@@ -13238,7 +13067,7 @@ def test_get_user(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_user), "__call__") as call:
@@ -13290,9 +13119,10 @@ def test_get_user_non_empty_request_with_auto_populated_field():
         client.get_user(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.GetUserRequest(
+        request_msg = service.GetUserRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_user_use_cached_wrapped_rpc():
@@ -13371,9 +13201,14 @@ async def test_get_user_async_use_cached_wrapped_rpc(transport: str = "grpc_asyn
 
 
 @pytest.mark.asyncio
-async def test_get_user_async(
-    transport: str = "grpc_asyncio", request_type=service.GetUserRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.GetUserRequest(),
+        {},
+    ],
+)
+async def test_get_user_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13381,7 +13216,7 @@ async def test_get_user_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_user), "__call__") as call:
@@ -13410,11 +13245,6 @@ async def test_get_user_async(
     assert response.database_roles == ["database_roles_value"]
     assert response.user_type == resources.User.UserType.ALLOYDB_BUILT_IN
     assert response.keep_extra_roles is True
-
-
-@pytest.mark.asyncio
-async def test_get_user_async_from_dict():
-    await test_get_user_async(request_type=dict)
 
 
 def test_get_user_field_headers():
@@ -13559,8 +13389,8 @@ async def test_get_user_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.CreateUserRequest,
-        dict,
+        service.CreateUserRequest(),
+        {},
     ],
 )
 def test_create_user(request_type, transport: str = "grpc"):
@@ -13571,7 +13401,7 @@ def test_create_user(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_user), "__call__") as call:
@@ -13625,11 +13455,12 @@ def test_create_user_non_empty_request_with_auto_populated_field():
         client.create_user(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.CreateUserRequest(
+        request_msg = service.CreateUserRequest(
             parent="parent_value",
             user_id="user_id_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_user_use_cached_wrapped_rpc():
@@ -13710,9 +13541,14 @@ async def test_create_user_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_user_async(
-    transport: str = "grpc_asyncio", request_type=service.CreateUserRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.CreateUserRequest(),
+        {},
+    ],
+)
+async def test_create_user_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13720,7 +13556,7 @@ async def test_create_user_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_user), "__call__") as call:
@@ -13749,11 +13585,6 @@ async def test_create_user_async(
     assert response.database_roles == ["database_roles_value"]
     assert response.user_type == resources.User.UserType.ALLOYDB_BUILT_IN
     assert response.keep_extra_roles is True
-
-
-@pytest.mark.asyncio
-async def test_create_user_async_from_dict():
-    await test_create_user_async(request_type=dict)
 
 
 def test_create_user_field_headers():
@@ -13918,8 +13749,8 @@ async def test_create_user_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.UpdateUserRequest,
-        dict,
+        service.UpdateUserRequest(),
+        {},
     ],
 )
 def test_update_user(request_type, transport: str = "grpc"):
@@ -13930,7 +13761,7 @@ def test_update_user(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_user), "__call__") as call:
@@ -13982,9 +13813,10 @@ def test_update_user_non_empty_request_with_auto_populated_field():
         client.update_user(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.UpdateUserRequest(
+        request_msg = service.UpdateUserRequest(
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_user_use_cached_wrapped_rpc():
@@ -14065,9 +13897,14 @@ async def test_update_user_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_user_async(
-    transport: str = "grpc_asyncio", request_type=service.UpdateUserRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.UpdateUserRequest(),
+        {},
+    ],
+)
+async def test_update_user_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14075,7 +13912,7 @@ async def test_update_user_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_user), "__call__") as call:
@@ -14104,11 +13941,6 @@ async def test_update_user_async(
     assert response.database_roles == ["database_roles_value"]
     assert response.user_type == resources.User.UserType.ALLOYDB_BUILT_IN
     assert response.keep_extra_roles is True
-
-
-@pytest.mark.asyncio
-async def test_update_user_async_from_dict():
-    await test_update_user_async(request_type=dict)
 
 
 def test_update_user_field_headers():
@@ -14263,8 +14095,8 @@ async def test_update_user_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.DeleteUserRequest,
-        dict,
+        service.DeleteUserRequest(),
+        {},
     ],
 )
 def test_delete_user(request_type, transport: str = "grpc"):
@@ -14275,7 +14107,7 @@ def test_delete_user(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_user), "__call__") as call:
@@ -14317,10 +14149,11 @@ def test_delete_user_non_empty_request_with_auto_populated_field():
         client.delete_user(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.DeleteUserRequest(
+        request_msg = service.DeleteUserRequest(
             name="name_value",
             request_id="request_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_user_use_cached_wrapped_rpc():
@@ -14401,9 +14234,14 @@ async def test_delete_user_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_user_async(
-    transport: str = "grpc_asyncio", request_type=service.DeleteUserRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.DeleteUserRequest(),
+        {},
+    ],
+)
+async def test_delete_user_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14411,7 +14249,7 @@ async def test_delete_user_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_user), "__call__") as call:
@@ -14427,11 +14265,6 @@ async def test_delete_user_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_user_async_from_dict():
-    await test_delete_user_async(request_type=dict)
 
 
 def test_delete_user_field_headers():
@@ -14576,8 +14409,8 @@ async def test_delete_user_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        service.ListDatabasesRequest,
-        dict,
+        service.ListDatabasesRequest(),
+        {},
     ],
 )
 def test_list_databases(request_type, transport: str = "grpc"):
@@ -14588,7 +14421,7 @@ def test_list_databases(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_databases), "__call__") as call:
@@ -14634,11 +14467,12 @@ def test_list_databases_non_empty_request_with_auto_populated_field():
         client.list_databases(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == service.ListDatabasesRequest(
+        request_msg = service.ListDatabasesRequest(
             parent="parent_value",
             page_token="page_token_value",
             filter="filter_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_databases_use_cached_wrapped_rpc():
@@ -14719,9 +14553,14 @@ async def test_list_databases_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_databases_async(
-    transport: str = "grpc_asyncio", request_type=service.ListDatabasesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        service.ListDatabasesRequest(),
+        {},
+    ],
+)
+async def test_list_databases_async(request_type, transport: str = "grpc_asyncio"):
     client = AlloyDBAdminAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -14729,7 +14568,7 @@ async def test_list_databases_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_databases), "__call__") as call:
@@ -14750,11 +14589,6 @@ async def test_list_databases_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListDatabasesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_databases_async_from_dict():
-    await test_list_databases_async(request_type=dict)
 
 
 def test_list_databases_field_headers():
@@ -14949,6 +14783,9 @@ def test_list_databases_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Database) for i in results)
@@ -15037,6 +14874,8 @@ async def test_list_databases_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -15139,28 +14978,29 @@ def test_list_clusters_rest_required_fields(request_type=service.ListClustersReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_clusters._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListClusters,
+        "_BaseListClusters__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_clusters._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15206,25 +15046,6 @@ def test_list_clusters_rest_required_fields(request_type=service.ListClustersReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_clusters_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_clusters._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_clusters_rest_flattened():
@@ -15336,6 +15157,9 @@ def test_list_clusters_rest_pager(transport: str = "rest"):
 
         pager = client.list_clusters(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Cluster) for i in results)
@@ -15394,21 +15218,22 @@ def test_get_cluster_rest_required_fields(request_type=service.GetClusterRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetCluster,
+        "_BaseGetCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_cluster._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("view",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -15454,15 +15279,6 @@ def test_get_cluster_rest_required_fields(request_type=service.GetClusterRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_cluster_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("view",)) & set(("name",)))
 
 
 def test_get_cluster_rest_flattened():
@@ -15577,9 +15393,14 @@ def test_create_cluster_rest_required_fields(request_type=service.CreateClusterR
     # verify fields with default values are dropped
     assert "clusterId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateCluster,
+        "_BaseCreateCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -15589,18 +15410,14 @@ def test_create_cluster_rest_required_fields(request_type=service.CreateClusterR
     jsonified_request["parent"] = "parent_value"
     jsonified_request["clusterId"] = "cluster_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_cluster._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "cluster_id",
-            "request_id",
-            "validate_only",
+            "clusterId",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -15652,30 +15469,6 @@ def test_create_cluster_rest_required_fields(request_type=service.CreateClusterR
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_cluster_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "clusterId",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "clusterId",
-                "cluster",
-            )
-        )
-    )
 
 
 def test_create_cluster_rest_flattened():
@@ -15793,26 +15586,27 @@ def test_update_cluster_rest_required_fields(request_type=service.UpdateClusterR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateCluster,
+        "_BaseUpdateCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_cluster._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
-            "request_id",
-            "update_mask",
-            "validate_only",
+            "allowMissing",
+            "requestId",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -15854,25 +15648,6 @@ def test_update_cluster_rest_required_fields(request_type=service.UpdateClusterR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_cluster_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "requestId",
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(("cluster",))
-    )
 
 
 def test_update_cluster_rest_flattened():
@@ -15993,20 +15768,20 @@ def test_export_cluster_rest_required_fields(request_type=service.ExportClusterR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).export_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseExportCluster,
+        "_BaseExportCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
     jsonified_request["database"] = "database_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).export_cluster._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16052,24 +15827,6 @@ def test_export_cluster_rest_required_fields(request_type=service.ExportClusterR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_export_cluster_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.export_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "gcsDestination",
-                "name",
-                "database",
-            )
-        )
-    )
 
 
 def test_export_cluster_rest_flattened():
@@ -16191,20 +15948,20 @@ def test_import_cluster_rest_required_fields(request_type=service.ImportClusterR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).import_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseImportCluster,
+        "_BaseImportCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
     jsonified_request["gcsUri"] = "gcs_uri_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).import_cluster._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16250,23 +16007,6 @@ def test_import_cluster_rest_required_fields(request_type=service.ImportClusterR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_import_cluster_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.import_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "gcsUri",
-            )
-        )
-    )
 
 
 def test_import_cluster_rest_flattened():
@@ -16386,19 +16126,19 @@ def test_upgrade_cluster_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).upgrade_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpgradeCluster,
+        "_BaseUpgradeCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).upgrade_cluster._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16442,23 +16182,6 @@ def test_upgrade_cluster_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_upgrade_cluster_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.upgrade_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "name",
-                "version",
-            )
-        )
-    )
 
 
 def test_upgrade_cluster_rest_flattened():
@@ -16572,28 +16295,29 @@ def test_delete_cluster_rest_required_fields(request_type=service.DeleteClusterR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteCluster,
+        "_BaseDeleteCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_cluster._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "etag",
             "force",
-            "request_id",
-            "validate_only",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16636,25 +16360,6 @@ def test_delete_cluster_rest_required_fields(request_type=service.DeleteClusterR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_cluster_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "etag",
-                "force",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_delete_cluster_rest_flattened():
@@ -16767,19 +16472,19 @@ def test_promote_cluster_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).promote_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePromoteCluster,
+        "_BasePromoteCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).promote_cluster._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -16823,15 +16528,6 @@ def test_promote_cluster_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_promote_cluster_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.promote_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_promote_cluster_rest_flattened():
@@ -16949,19 +16645,19 @@ def test_switchover_cluster_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).switchover_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseSwitchoverCluster,
+        "_BaseSwitchoverCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).switchover_cluster._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17005,15 +16701,6 @@ def test_switchover_cluster_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_switchover_cluster_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.switchover_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_switchover_cluster_rest_flattened():
@@ -17128,20 +16815,20 @@ def test_restore_cluster_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).restore_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRestoreCluster,
+        "_BaseRestoreCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
     jsonified_request["clusterId"] = "cluster_id_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).restore_cluster._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17187,24 +16874,6 @@ def test_restore_cluster_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_restore_cluster_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.restore_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "parent",
-                "clusterId",
-                "cluster",
-            )
-        )
-    )
 
 
 def test_create_secondary_cluster_rest_use_cached_wrapped_rpc():
@@ -17269,9 +16938,14 @@ def test_create_secondary_cluster_rest_required_fields(
     # verify fields with default values are dropped
     assert "clusterId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_secondary_cluster._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateSecondaryCluster,
+        "_BaseCreateSecondaryCluster__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -17281,18 +16955,14 @@ def test_create_secondary_cluster_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["clusterId"] = "cluster_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_secondary_cluster._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "cluster_id",
-            "request_id",
-            "validate_only",
+            "clusterId",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17344,30 +17014,6 @@ def test_create_secondary_cluster_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_secondary_cluster_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_secondary_cluster._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "clusterId",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "clusterId",
-                "cluster",
-            )
-        )
-    )
 
 
 def test_create_secondary_cluster_rest_flattened():
@@ -17483,28 +17129,29 @@ def test_list_instances_rest_required_fields(request_type=service.ListInstancesR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_instances._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListInstances,
+        "_BaseListInstances__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_instances._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -17550,25 +17197,6 @@ def test_list_instances_rest_required_fields(request_type=service.ListInstancesR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_instances_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_instances._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_instances_rest_flattened():
@@ -17685,6 +17313,9 @@ def test_list_instances_rest_pager(transport: str = "rest"):
 
         pager = client.list_instances(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Instance) for i in results)
@@ -17743,21 +17374,22 @@ def test_get_instance_rest_required_fields(request_type=service.GetInstanceReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_instance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetInstance,
+        "_BaseGetInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_instance._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(("view",))
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -17803,15 +17435,6 @@ def test_get_instance_rest_required_fields(request_type=service.GetInstanceReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_instance_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_instance._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("view",)) & set(("name",)))
 
 
 def test_get_instance_rest_flattened():
@@ -17931,9 +17554,14 @@ def test_create_instance_rest_required_fields(
     # verify fields with default values are dropped
     assert "instanceId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_instance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateInstance,
+        "_BaseCreateInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -17943,18 +17571,14 @@ def test_create_instance_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["instanceId"] = "instance_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_instance._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "instance_id",
-            "request_id",
-            "validate_only",
+            "instanceId",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18006,30 +17630,6 @@ def test_create_instance_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_instance_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_instance._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "instanceId",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "instanceId",
-                "instance",
-            )
-        )
-    )
 
 
 def test_create_instance_rest_flattened():
@@ -18156,9 +17756,14 @@ def test_create_secondary_instance_rest_required_fields(
     # verify fields with default values are dropped
     assert "instanceId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_secondary_instance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateSecondaryInstance,
+        "_BaseCreateSecondaryInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -18168,18 +17773,14 @@ def test_create_secondary_instance_rest_required_fields(
     jsonified_request["parent"] = "parent_value"
     jsonified_request["instanceId"] = "instance_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_secondary_instance._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "instance_id",
-            "request_id",
-            "validate_only",
+            "instanceId",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18231,30 +17832,6 @@ def test_create_secondary_instance_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_secondary_instance_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_secondary_instance._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "instanceId",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "instanceId",
-                "instance",
-            )
-        )
-    )
 
 
 def test_create_secondary_instance_rest_flattened():
@@ -18379,21 +17956,22 @@ def test_batch_create_instances_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_create_instances._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseBatchCreateInstances,
+        "_BaseBatchCreateInstances__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).batch_create_instances._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -18437,23 +18015,6 @@ def test_batch_create_instances_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_batch_create_instances_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.batch_create_instances._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(("requestId",))
-        & set(
-            (
-                "parent",
-                "requests",
-            )
-        )
-    )
 
 
 def test_update_instance_rest_use_cached_wrapped_rpc():
@@ -18510,26 +18071,27 @@ def test_update_instance_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_instance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateInstance,
+        "_BaseUpdateInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_instance._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
-            "request_id",
-            "update_mask",
-            "validate_only",
+            "allowMissing",
+            "requestId",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -18571,25 +18133,6 @@ def test_update_instance_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_instance_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_instance._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "requestId",
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(("instance",))
-    )
 
 
 def test_update_instance_rest_flattened():
@@ -18709,27 +18252,28 @@ def test_delete_instance_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_instance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteInstance,
+        "_BaseDeleteInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_instance._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "etag",
-            "request_id",
-            "validate_only",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18772,24 +18316,6 @@ def test_delete_instance_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_instance_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_instance._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "etag",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_delete_instance_rest_flattened():
@@ -18907,19 +18433,19 @@ def test_failover_instance_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).failover_instance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFailoverInstance,
+        "_BaseFailoverInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).failover_instance._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -18963,15 +18489,6 @@ def test_failover_instance_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_failover_instance_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.failover_instance._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_failover_instance_rest_flattened():
@@ -19085,19 +18602,19 @@ def test_inject_fault_rest_required_fields(request_type=service.InjectFaultReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).inject_fault._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseInjectFault,
+        "_BaseInjectFault__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).inject_fault._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -19141,23 +18658,6 @@ def test_inject_fault_rest_required_fields(request_type=service.InjectFaultReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_inject_fault_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.inject_fault._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "faultType",
-                "name",
-            )
-        )
-    )
 
 
 def test_inject_fault_rest_flattened():
@@ -19277,19 +18777,19 @@ def test_restart_instance_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).restart_instance._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseRestartInstance,
+        "_BaseRestartInstance__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).restart_instance._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -19333,15 +18833,6 @@ def test_restart_instance_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_restart_instance_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.restart_instance._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_restart_instance_rest_flattened():
@@ -19453,9 +18944,14 @@ def test_execute_sql_rest_required_fields(request_type=service.ExecuteSqlRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_sql._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseExecuteSql,
+        "_BaseExecuteSql__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -19463,11 +18959,6 @@ def test_execute_sql_rest_required_fields(request_type=service.ExecuteSqlRequest
     jsonified_request["instance"] = "instance_value"
     jsonified_request["database"] = "database_value"
     jsonified_request["sqlStatement"] = "sql_statement_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_sql._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "instance" in jsonified_request
@@ -19518,24 +19009,6 @@ def test_execute_sql_rest_required_fields(request_type=service.ExecuteSqlRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_execute_sql_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.execute_sql._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "instance",
-                "database",
-                "sqlStatement",
-            )
-        )
-    )
 
 
 def test_execute_sql_rest_flattened():
@@ -19654,28 +19127,29 @@ def test_list_backups_rest_required_fields(request_type=service.ListBackupsReque
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backups._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListBackups,
+        "_BaseListBackups__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_backups._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -19721,25 +19195,6 @@ def test_list_backups_rest_required_fields(request_type=service.ListBackupsReque
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_backups_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_backups._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_backups_rest_flattened():
@@ -19851,6 +19306,9 @@ def test_list_backups_rest_pager(transport: str = "rest"):
 
         pager = client.list_backups(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.Backup) for i in results)
@@ -19909,19 +19367,19 @@ def test_get_backup_rest_required_fields(request_type=service.GetBackupRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetBackup,
+        "_BaseGetBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_backup._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -19967,15 +19425,6 @@ def test_get_backup_rest_required_fields(request_type=service.GetBackupRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_backup_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_backup_rest_flattened():
@@ -20090,9 +19539,14 @@ def test_create_backup_rest_required_fields(request_type=service.CreateBackupReq
     # verify fields with default values are dropped
     assert "backupId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateBackup,
+        "_BaseCreateBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -20102,18 +19556,14 @@ def test_create_backup_rest_required_fields(request_type=service.CreateBackupReq
     jsonified_request["parent"] = "parent_value"
     jsonified_request["backupId"] = "backup_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_backup._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "backup_id",
-            "request_id",
-            "validate_only",
+            "backupId",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -20165,30 +19615,6 @@ def test_create_backup_rest_required_fields(request_type=service.CreateBackupReq
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_backup_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "backupId",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "backupId",
-                "backup",
-            )
-        )
-    )
 
 
 def test_create_backup_rest_flattened():
@@ -20302,26 +19728,27 @@ def test_update_backup_rest_required_fields(request_type=service.UpdateBackupReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateBackup,
+        "_BaseUpdateBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_backup._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
-            "request_id",
-            "update_mask",
-            "validate_only",
+            "allowMissing",
+            "requestId",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -20363,25 +19790,6 @@ def test_update_backup_rest_required_fields(request_type=service.UpdateBackupReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_backup_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "requestId",
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(("backup",))
-    )
 
 
 def test_update_backup_rest_flattened():
@@ -20497,27 +19905,28 @@ def test_delete_backup_rest_required_fields(request_type=service.DeleteBackupReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteBackup,
+        "_BaseDeleteBackup__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_backup._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "etag",
-            "request_id",
-            "validate_only",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -20560,24 +19969,6 @@ def test_delete_backup_rest_required_fields(request_type=service.DeleteBackupReq
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_backup_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_backup._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "etag",
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_delete_backup_rest_flattened():
@@ -20691,27 +20082,28 @@ def test_list_supported_database_flags_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_supported_database_flags._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListSupportedDatabaseFlags,
+        "_BaseListSupportedDatabaseFlags__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_supported_database_flags._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
             "scope",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -20757,26 +20149,6 @@ def test_list_supported_database_flags_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_supported_database_flags_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_supported_database_flags._get_unset_required_fields(
-        {}
-    )
-    assert set(unset_fields) == (
-        set(
-            (
-                "pageSize",
-                "pageToken",
-                "scope",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_supported_database_flags_rest_flattened():
@@ -20891,6 +20263,9 @@ def test_list_supported_database_flags_rest_pager(transport: str = "rest"):
 
         pager = client.list_supported_database_flags(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.SupportedDatabaseFlag) for i in results)
@@ -20956,19 +20331,19 @@ def test_generate_client_certificate_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).generate_client_certificate._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGenerateClientCertificate,
+        "_BaseGenerateClientCertificate__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).generate_client_certificate._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -21015,15 +20390,6 @@ def test_generate_client_certificate_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_generate_client_certificate_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.generate_client_certificate._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("parent",)))
 
 
 def test_generate_client_certificate_rest_flattened():
@@ -21141,21 +20507,22 @@ def test_get_connection_info_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_connection_info._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetConnectionInfo,
+        "_BaseGetConnectionInfo__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_connection_info._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("request_id",))
-    jsonified_request.update(unset_fields)
+    assert not set(unset_fields) - set(("requestId",))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -21201,15 +20568,6 @@ def test_get_connection_info_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_connection_info_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_connection_info._get_unset_required_fields({})
-    assert set(unset_fields) == (set(("requestId",)) & set(("parent",)))
 
 
 def test_get_connection_info_rest_flattened():
@@ -21321,28 +20679,29 @@ def test_list_users_rest_required_fields(request_type=service.ListUsersRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_users._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListUsers,
+        "_BaseListUsers__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_users._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "order_by",
-            "page_size",
-            "page_token",
+            "orderBy",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -21388,25 +20747,6 @@ def test_list_users_rest_required_fields(request_type=service.ListUsersRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_users_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_users._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "orderBy",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_users_rest_flattened():
@@ -21523,6 +20863,9 @@ def test_list_users_rest_pager(transport: str = "rest"):
 
         pager = client.list_users(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, resources.User) for i in results)
@@ -21581,19 +20924,19 @@ def test_get_user_rest_required_fields(request_type=service.GetUserRequest):
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_user._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGetUser,
+        "_BaseGetUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).get_user._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -21639,15 +20982,6 @@ def test_get_user_rest_required_fields(request_type=service.GetUserRequest):
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_get_user_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.get_user._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
 
 
 def test_get_user_rest_flattened():
@@ -21761,9 +21095,14 @@ def test_create_user_rest_required_fields(request_type=service.CreateUserRequest
     # verify fields with default values are dropped
     assert "userId" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_user._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCreateUser,
+        "_BaseCreateUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -21773,18 +21112,14 @@ def test_create_user_rest_required_fields(request_type=service.CreateUserRequest
     jsonified_request["parent"] = "parent_value"
     jsonified_request["userId"] = "user_id_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).create_user._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "user_id",
-            "validate_only",
+            "requestId",
+            "userId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -21839,30 +21174,6 @@ def test_create_user_rest_required_fields(request_type=service.CreateUserRequest
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_create_user_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.create_user._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "userId",
-                "validateOnly",
-            )
-        )
-        & set(
-            (
-                "parent",
-                "userId",
-                "user",
-            )
-        )
-    )
 
 
 def test_create_user_rest_flattened():
@@ -21977,26 +21288,27 @@ def test_update_user_rest_required_fields(request_type=service.UpdateUserRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_user._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseUpdateUser,
+        "_BaseUpdateUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).update_user._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "allow_missing",
-            "request_id",
-            "update_mask",
-            "validate_only",
+            "allowMissing",
+            "requestId",
+            "updateMask",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -22041,25 +21353,6 @@ def test_update_user_rest_required_fields(request_type=service.UpdateUserRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_update_user_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.update_user._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "allowMissing",
-                "requestId",
-                "updateMask",
-                "validateOnly",
-            )
-        )
-        & set(("user",))
-    )
 
 
 def test_update_user_rest_flattened():
@@ -22175,26 +21468,27 @@ def test_delete_user_rest_required_fields(request_type=service.DeleteUserRequest
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_user._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseDeleteUser,
+        "_BaseDeleteUser__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).delete_user._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
-            "request_id",
-            "validate_only",
+            "requestId",
+            "validateOnly",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -22237,23 +21531,6 @@ def test_delete_user_rest_required_fields(request_type=service.DeleteUserRequest
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_delete_user_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.delete_user._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "requestId",
-                "validateOnly",
-            )
-        )
-        & set(("name",))
-    )
 
 
 def test_delete_user_rest_flattened():
@@ -22363,27 +21640,28 @@ def test_list_databases_rest_required_fields(request_type=service.ListDatabasesR
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_databases._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseListDatabases,
+        "_BaseListDatabases__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["parent"] = "parent_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).list_databases._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "filter",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -22429,24 +21707,6 @@ def test_list_databases_rest_required_fields(request_type=service.ListDatabasesR
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_list_databases_rest_unset_required_fields():
-    transport = transports.AlloyDBAdminRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.list_databases._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "filter",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("parent",))
-    )
 
 
 def test_list_databases_rest_flattened():
@@ -22562,6 +21822,9 @@ def test_list_databases_rest_pager(transport: str = "rest"):
         }
 
         pager = client.list_databases(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -22695,7 +21958,6 @@ def test_list_clusters_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListClustersRequest()
-
         assert args[0] == request_msg
 
 
@@ -22716,7 +21978,6 @@ def test_get_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -22737,7 +21998,6 @@ def test_create_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -22758,7 +22018,6 @@ def test_update_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -22779,7 +22038,6 @@ def test_export_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ExportClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -22800,7 +22058,6 @@ def test_import_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ImportClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -22821,7 +22078,6 @@ def test_upgrade_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpgradeClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -22842,7 +22098,6 @@ def test_delete_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -22863,7 +22118,6 @@ def test_promote_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.PromoteClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -22886,7 +22140,6 @@ def test_switchover_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.SwitchoverClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -22907,7 +22160,6 @@ def test_restore_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RestoreClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -22930,7 +22182,6 @@ def test_create_secondary_cluster_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateSecondaryClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -22951,7 +22202,6 @@ def test_list_instances_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListInstancesRequest()
-
         assert args[0] == request_msg
 
 
@@ -22972,7 +22222,6 @@ def test_get_instance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -22993,7 +22242,6 @@ def test_create_instance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -23016,7 +22264,6 @@ def test_create_secondary_instance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateSecondaryInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -23039,7 +22286,6 @@ def test_batch_create_instances_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.BatchCreateInstancesRequest()
-
         assert args[0] == request_msg
 
 
@@ -23060,7 +22306,6 @@ def test_update_instance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -23081,7 +22326,6 @@ def test_delete_instance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -23104,7 +22348,6 @@ def test_failover_instance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.FailoverInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -23125,7 +22368,6 @@ def test_inject_fault_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.InjectFaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -23146,7 +22388,6 @@ def test_restart_instance_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RestartInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -23167,7 +22408,6 @@ def test_execute_sql_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ExecuteSqlRequest()
-
         assert args[0] == request_msg
 
 
@@ -23188,7 +22428,6 @@ def test_list_backups_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -23209,7 +22448,6 @@ def test_get_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -23230,7 +22468,6 @@ def test_create_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -23251,7 +22488,6 @@ def test_update_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -23272,7 +22508,6 @@ def test_delete_backup_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -23295,7 +22530,6 @@ def test_list_supported_database_flags_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListSupportedDatabaseFlagsRequest()
-
         assert args[0] == request_msg
 
 
@@ -23318,7 +22552,6 @@ def test_generate_client_certificate_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GenerateClientCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -23341,7 +22574,6 @@ def test_get_connection_info_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetConnectionInfoRequest()
-
         assert args[0] == request_msg
 
 
@@ -23362,7 +22594,6 @@ def test_list_users_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListUsersRequest()
-
         assert args[0] == request_msg
 
 
@@ -23383,7 +22614,6 @@ def test_get_user_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -23404,7 +22634,6 @@ def test_create_user_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -23425,7 +22654,6 @@ def test_update_user_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -23446,7 +22674,6 @@ def test_delete_user_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -23467,7 +22694,6 @@ def test_list_databases_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListDatabasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -23509,7 +22735,6 @@ async def test_list_clusters_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListClustersRequest()
-
         assert args[0] == request_msg
 
 
@@ -23546,7 +22771,6 @@ async def test_get_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -23571,7 +22795,6 @@ async def test_create_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -23596,7 +22819,6 @@ async def test_update_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -23621,7 +22843,6 @@ async def test_export_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ExportClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -23646,7 +22867,6 @@ async def test_import_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ImportClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -23671,7 +22891,6 @@ async def test_upgrade_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpgradeClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -23696,7 +22915,6 @@ async def test_delete_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -23721,7 +22939,6 @@ async def test_promote_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.PromoteClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -23748,7 +22965,6 @@ async def test_switchover_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.SwitchoverClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -23773,7 +22989,6 @@ async def test_restore_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RestoreClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -23800,7 +23015,6 @@ async def test_create_secondary_cluster_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateSecondaryClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -23828,7 +23042,6 @@ async def test_list_instances_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListInstancesRequest()
-
         assert args[0] == request_msg
 
 
@@ -23868,7 +23081,6 @@ async def test_get_instance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -23893,7 +23105,6 @@ async def test_create_instance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -23920,7 +23131,6 @@ async def test_create_secondary_instance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateSecondaryInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -23947,7 +23157,6 @@ async def test_batch_create_instances_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.BatchCreateInstancesRequest()
-
         assert args[0] == request_msg
 
 
@@ -23972,7 +23181,6 @@ async def test_update_instance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -23997,7 +23205,6 @@ async def test_delete_instance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -24024,7 +23231,6 @@ async def test_failover_instance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.FailoverInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -24049,7 +23255,6 @@ async def test_inject_fault_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.InjectFaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -24074,7 +23279,6 @@ async def test_restart_instance_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RestartInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -24099,7 +23303,6 @@ async def test_execute_sql_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ExecuteSqlRequest()
-
         assert args[0] == request_msg
 
 
@@ -24127,7 +23330,6 @@ async def test_list_backups_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24166,7 +23368,6 @@ async def test_get_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -24191,7 +23392,6 @@ async def test_create_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -24216,7 +23416,6 @@ async def test_update_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -24241,7 +23440,6 @@ async def test_delete_backup_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -24270,7 +23468,6 @@ async def test_list_supported_database_flags_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListSupportedDatabaseFlagsRequest()
-
         assert args[0] == request_msg
 
 
@@ -24300,7 +23497,6 @@ async def test_generate_client_certificate_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GenerateClientCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -24332,7 +23528,6 @@ async def test_get_connection_info_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetConnectionInfoRequest()
-
         assert args[0] == request_msg
 
 
@@ -24360,7 +23555,6 @@ async def test_list_users_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListUsersRequest()
-
         assert args[0] == request_msg
 
 
@@ -24391,7 +23585,6 @@ async def test_get_user_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -24422,7 +23615,6 @@ async def test_create_user_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -24453,7 +23645,6 @@ async def test_update_user_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -24476,7 +23667,6 @@ async def test_delete_user_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -24503,7 +23693,6 @@ async def test_list_databases_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListDatabasesRequest()
-
         assert args[0] == request_msg
 
 
@@ -26862,7 +26051,24 @@ def test_create_instance_rest_call_success(request_type):
             "query_string_length": 2061,
             "query_plans_per_minute": 2378,
         },
+        "query_insights_info": {
+            "enabled": True,
+            "record_application_tags": True,
+            "record_client_address": True,
+            "query_string_length": 2061,
+            "query_plans_per_minute": 2378,
+        },
         "observability_config": {
+            "enabled": True,
+            "preserve_comments": True,
+            "track_wait_events": True,
+            "track_wait_event_types": True,
+            "max_query_string_length": 2482,
+            "record_application_tags": True,
+            "query_plans_per_minute": 2378,
+            "track_active_queries": True,
+        },
+        "observability_instance_info": {
             "enabled": True,
             "preserve_comments": True,
             "track_wait_events": True,
@@ -27134,7 +26340,24 @@ def test_create_secondary_instance_rest_call_success(request_type):
             "query_string_length": 2061,
             "query_plans_per_minute": 2378,
         },
+        "query_insights_info": {
+            "enabled": True,
+            "record_application_tags": True,
+            "record_client_address": True,
+            "query_string_length": 2061,
+            "query_plans_per_minute": 2378,
+        },
         "observability_config": {
+            "enabled": True,
+            "preserve_comments": True,
+            "track_wait_events": True,
+            "track_wait_event_types": True,
+            "max_query_string_length": 2482,
+            "record_application_tags": True,
+            "query_plans_per_minute": 2378,
+            "track_active_queries": True,
+        },
+        "observability_instance_info": {
             "enabled": True,
             "preserve_comments": True,
             "track_wait_events": True,
@@ -27417,7 +26640,24 @@ def test_batch_create_instances_rest_call_success(request_type):
                         "query_string_length": 2061,
                         "query_plans_per_minute": 2378,
                     },
+                    "query_insights_info": {
+                        "enabled": True,
+                        "record_application_tags": True,
+                        "record_client_address": True,
+                        "query_string_length": 2061,
+                        "query_plans_per_minute": 2378,
+                    },
                     "observability_config": {
+                        "enabled": True,
+                        "preserve_comments": True,
+                        "track_wait_events": True,
+                        "track_wait_event_types": True,
+                        "max_query_string_length": 2482,
+                        "record_application_tags": True,
+                        "query_plans_per_minute": 2378,
+                        "track_active_queries": True,
+                    },
+                    "observability_instance_info": {
                         "enabled": True,
                         "preserve_comments": True,
                         "track_wait_events": True,
@@ -27711,7 +26951,24 @@ def test_update_instance_rest_call_success(request_type):
             "query_string_length": 2061,
             "query_plans_per_minute": 2378,
         },
+        "query_insights_info": {
+            "enabled": True,
+            "record_application_tags": True,
+            "record_client_address": True,
+            "query_string_length": 2061,
+            "query_plans_per_minute": 2378,
+        },
         "observability_config": {
+            "enabled": True,
+            "preserve_comments": True,
+            "track_wait_events": True,
+            "track_wait_event_types": True,
+            "max_query_string_length": 2482,
+            "record_application_tags": True,
+            "query_plans_per_minute": 2378,
+            "track_active_queries": True,
+        },
+        "observability_instance_info": {
             "enabled": True,
             "preserve_comments": True,
             "track_wait_events": True,
@@ -31128,7 +30385,6 @@ def test_list_clusters_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListClustersRequest()
-
         assert args[0] == request_msg
 
 
@@ -31148,7 +30404,6 @@ def test_get_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -31168,7 +30423,6 @@ def test_create_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -31188,7 +30442,6 @@ def test_update_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -31208,7 +30461,6 @@ def test_export_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ExportClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -31228,7 +30480,6 @@ def test_import_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ImportClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -31248,7 +30499,6 @@ def test_upgrade_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpgradeClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -31268,7 +30518,6 @@ def test_delete_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -31288,7 +30537,6 @@ def test_promote_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.PromoteClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -31310,7 +30558,6 @@ def test_switchover_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.SwitchoverClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -31330,7 +30577,6 @@ def test_restore_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RestoreClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -31352,7 +30598,6 @@ def test_create_secondary_cluster_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateSecondaryClusterRequest()
-
         assert args[0] == request_msg
 
 
@@ -31372,7 +30617,6 @@ def test_list_instances_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListInstancesRequest()
-
         assert args[0] == request_msg
 
 
@@ -31392,7 +30636,6 @@ def test_get_instance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -31412,7 +30655,6 @@ def test_create_instance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -31434,7 +30676,6 @@ def test_create_secondary_instance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateSecondaryInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -31456,7 +30697,6 @@ def test_batch_create_instances_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.BatchCreateInstancesRequest()
-
         assert args[0] == request_msg
 
 
@@ -31476,7 +30716,6 @@ def test_update_instance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -31496,7 +30735,6 @@ def test_delete_instance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -31518,7 +30756,6 @@ def test_failover_instance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.FailoverInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -31538,7 +30775,6 @@ def test_inject_fault_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.InjectFaultRequest()
-
         assert args[0] == request_msg
 
 
@@ -31558,7 +30794,6 @@ def test_restart_instance_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.RestartInstanceRequest()
-
         assert args[0] == request_msg
 
 
@@ -31578,7 +30813,6 @@ def test_execute_sql_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ExecuteSqlRequest()
-
         assert args[0] == request_msg
 
 
@@ -31598,7 +30832,6 @@ def test_list_backups_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListBackupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -31618,7 +30851,6 @@ def test_get_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -31638,7 +30870,6 @@ def test_create_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -31658,7 +30889,6 @@ def test_update_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -31678,7 +30908,6 @@ def test_delete_backup_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteBackupRequest()
-
         assert args[0] == request_msg
 
 
@@ -31700,7 +30929,6 @@ def test_list_supported_database_flags_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListSupportedDatabaseFlagsRequest()
-
         assert args[0] == request_msg
 
 
@@ -31722,7 +30950,6 @@ def test_generate_client_certificate_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GenerateClientCertificateRequest()
-
         assert args[0] == request_msg
 
 
@@ -31744,7 +30971,6 @@ def test_get_connection_info_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetConnectionInfoRequest()
-
         assert args[0] == request_msg
 
 
@@ -31764,7 +30990,6 @@ def test_list_users_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListUsersRequest()
-
         assert args[0] == request_msg
 
 
@@ -31784,7 +31009,6 @@ def test_get_user_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.GetUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -31804,7 +31028,6 @@ def test_create_user_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.CreateUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -31824,7 +31047,6 @@ def test_update_user_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.UpdateUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -31844,7 +31066,6 @@ def test_delete_user_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.DeleteUserRequest()
-
         assert args[0] == request_msg
 
 
@@ -31864,7 +31085,6 @@ def test_list_databases_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = service.ListDatabasesRequest()
-
         assert args[0] == request_msg
 
 

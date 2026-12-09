@@ -14,37 +14,45 @@
 
 import datetime
 
+import google.cloud.spanner_v1.types.result_set as result_set
+import google.cloud.spanner_v1.types.type as spanner_type
+import pytest
 from google.cloud.spanner_admin_database_v1 import UpdateDatabaseDdlRequest
 from google.cloud.spanner_dbapi.parsed_statement import AutocommitDmlMode
-from sqlalchemy import (
-    create_engine,
-    select,
-    MetaData,
-    Table,
-    Column,
-    Index,
-    Integer,
-    String,
-    func,
-    text,
-    BigInteger,
-    Enum,
-)
-from sqlalchemy.orm import Session, DeclarativeBase, Mapped, mapped_column
-from sqlalchemy.testing import eq_, is_instance_of
 from google.cloud.spanner_v1 import (
     CreateSessionRequest,
     ExecuteSqlRequest,
-    ResultSet,
     TypeCode,
 )
+from google.protobuf.struct_pb2 import NULL_VALUE, ListValue, Value
+from sqlalchemy import (
+    BigInteger,
+    Column,
+    Enum,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    create_engine,
+    func,
+    inspect,
+    select,
+    text,
+)
+from sqlalchemy.exc import NoSuchTableError
+from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
+from sqlalchemy.pool import QueuePool
+from sqlalchemy.testing import eq_, is_instance_of
+
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
-    add_select1_result,
+    add_has_table_result,
     add_result,
+    add_select1_result,
+    add_singer_query_result,
     add_single_result,
     add_update_count,
-    add_singer_query_result,
 )
 
 
@@ -96,14 +104,7 @@ class TestBasics(MockServerTestBase):
             eq_(spanner_now.timestamp(), now.timestamp())
 
     def test_create_table(self):
-        add_result(
-            """SELECT true
-FROM INFORMATION_SCHEMA.TABLES
-WHERE TABLE_SCHEMA="" AND TABLE_NAME="users"
-LIMIT 1
-""",
-            ResultSet(),
-        )
+        add_has_table_result("users")
         engine = self.create_engine()
         metadata = MetaData()
         Table(
@@ -130,14 +131,7 @@ LIMIT 1
         )
 
     def test_create_table_in_schema(self):
-        add_result(
-            """SELECT true
-FROM INFORMATION_SCHEMA.TABLES
-WHERE TABLE_SCHEMA="schema" AND TABLE_NAME="users"
-LIMIT 1
-""",
-            ResultSet(),
-        )
+        add_has_table_result("users", schema="schema")
         engine = self.create_engine()
         metadata = MetaData()
         Table(
@@ -169,14 +163,7 @@ LIMIT 1
 
     def test_create_multiple_tables(self):
         for i in range(2):
-            add_result(
-                f"""SELECT true
-FROM INFORMATION_SCHEMA.TABLES
-WHERE TABLE_SCHEMA="" AND TABLE_NAME="table{i}"
-LIMIT 1
-""",
-                ResultSet(),
-            )
+            add_has_table_result(f"table{i}")
         engine = self.create_engine()
         metadata = MetaData()
         for i in range(2):
@@ -317,3 +304,196 @@ LIMIT 1
             singer = session.query(Singer).filter(Singer.id == 1).first()
             session.delete(singer)
             session.commit()
+
+    def test_engine_to_connection_returns_pooled_connection(self):
+        add_has_table_result("singers")
+        add_result(
+            """
+            SELECT view_definition
+            FROM information_schema.views
+            WHERE TABLE_SCHEMA = @table_schema AND TABLE_NAME = @view_name
+            """,
+            result_set.ResultSet(),
+            params={"table_schema": "", "view_name": "missing_view"},
+        )
+        engine = create_engine(
+            "spanner:///projects/p/instances/i/databases/d",
+            poolclass=QueuePool,
+            pool_size=1,
+            max_overflow=0,
+            pool_timeout=1,
+            connect_args={
+                "client": self.client,
+                "logger": MockServerTestBase.logger,
+            },
+        )
+        try:
+            assert engine.dialect.has_table(engine, "singers") is False
+            eq_(engine.pool.checkedout(), 0)
+
+            with pytest.raises(NoSuchTableError, match=r"\.missing_view") as exc_info:
+                engine.dialect.get_view_definition(engine, "missing_view")
+            # Verify the pooled connection is returned even while the exception
+            # traceback remains referenced.
+            assert exc_info.value is not None
+            eq_(engine.pool.checkedout(), 0)
+
+            with engine.connect() as connection:
+                eq_(engine.pool.checkedout(), 1)
+                assert connection is not None
+            eq_(engine.pool.checkedout(), 0)
+        finally:
+            engine.dispose()
+
+    def test_engine_to_connection_consecutive_checkouts_single_connection_pool(self):
+        add_result(
+            """
+            SELECT view_definition
+            FROM information_schema.views
+            WHERE TABLE_SCHEMA = @table_schema AND TABLE_NAME = @view_name
+            """,
+            result_set.ResultSet(),
+            params={"table_schema": "", "view_name": "missing_view"},
+        )
+        add_has_table_result("singers")
+        engine = create_engine(
+            "spanner:///projects/p/instances/i/databases/d",
+            poolclass=QueuePool,
+            pool_size=1,
+            max_overflow=0,
+            pool_timeout=0.1,
+            connect_args={
+                "client": self.client,
+                "logger": MockServerTestBase.logger,
+            },
+        )
+        try:
+            caught = False
+            try:
+                engine.dialect.get_view_definition(engine, "missing_view")
+            except NoSuchTableError:
+                caught = True
+                # Verify the sole pooled connection is returned before entering
+                # the handler so subsequent checkouts succeed while the traceback
+                # is active.
+                assert engine.dialect.has_table(engine, "singers") is False
+                with engine.connect() as connection:
+                    eq_(engine.pool.checkedout(), 1)
+                    assert connection is not None
+            assert caught is True
+            eq_(engine.pool.checkedout(), 0)
+        finally:
+            engine.dispose()
+
+    def test_reflection_sends_parameterized_execute_sql_requests(self):
+        malicious_schema = 's" OR "1"="1'
+        malicious_table = "t' OR '1'='1\" UNION ALL SELECT 'x' --"
+
+        add_has_table_result(malicious_table, schema=malicious_schema)
+        engine = self.create_engine()
+        inspector = inspect(engine)
+        eq_(
+            False,
+            inspector.has_table(malicious_table, schema=malicious_schema),
+        )
+
+        execute_requests = [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, ExecuteSqlRequest)
+        ]
+        eq_(1, len(execute_requests))
+        execute_request = execute_requests[0]
+        assert malicious_schema not in execute_request.sql
+        assert malicious_table not in execute_request.sql
+        eq_(malicious_schema, execute_request.params["table_schema"])
+        eq_(malicious_table, execute_request.params["table_name"])
+        eq_("STRING", execute_request.param_types["table_schema"].code.name)
+        eq_("STRING", execute_request.param_types["table_name"].code.name)
+
+    def test_get_multi_columns_sends_array_parameter_over_grpc(self):
+        malicious_schema = "s' OR '1'='1"
+        malicious_table = "t' OR '1'='1 --"
+        fields = [
+            ("table_schema", spanner_type.TypeCode.STRING),
+            ("table_name", spanner_type.TypeCode.STRING),
+            ("column_name", spanner_type.TypeCode.STRING),
+            ("spanner_type", spanner_type.TypeCode.STRING),
+            ("is_nullable", spanner_type.TypeCode.STRING),
+            ("generation_expression", spanner_type.TypeCode.STRING),
+            ("column_default", spanner_type.TypeCode.STRING),
+        ]
+        columns_result = result_set.ResultSet(
+            metadata=result_set.ResultSetMetadata(
+                row_type=spanner_type.StructType(
+                    fields=[
+                        spanner_type.StructType.Field(
+                            name=name, type=spanner_type.Type(code=code)
+                        )
+                        for name, code in fields
+                    ]
+                )
+            ),
+            rows=[
+                ListValue(
+                    values=[
+                        Value(string_value="my_schema"),
+                        Value(string_value="users"),
+                        Value(string_value="id"),
+                        Value(string_value="INT64"),
+                        Value(string_value="NO"),
+                        Value(null_value=NULL_VALUE),
+                        Value(null_value=NULL_VALUE),
+                    ]
+                )
+            ],
+        )
+        add_result(
+            """SELECT col.table_schema, col.table_name, col.column_name,
+                col.spanner_type, col.is_nullable, col.generation_expression,
+                col.column_default
+            FROM information_schema.columns as col
+            JOIN information_schema.tables AS t
+                USING (TABLE_CATALOG, TABLE_SCHEMA, TABLE_NAME)
+            WHERE
+                (col.table_name IN UNNEST(@table_names)) AND
+                (t.table_type = 'BASE TABLE') AND
+                col.table_schema = @table_schema AND
+                col.table_catalog = ''
+            ORDER BY
+                col.table_catalog,
+                col.table_schema,
+                col.table_name,
+                col.ordinal_position""",
+            columns_result,
+            params={
+                "table_schema": malicious_schema,
+                "table_names": ["users", malicious_table],
+            },
+        )
+        engine = self.create_engine()
+        inspector = inspect(engine)
+        reflected = inspector.get_multi_columns(
+            schema=malicious_schema, filter_names=["users", malicious_table]
+        )
+        assert ("my_schema", "users") in reflected
+        eq_("id", reflected[("my_schema", "users")][0]["name"])
+        eq_(False, reflected[("my_schema", "users")][0]["nullable"])
+
+        execute_requests = [
+            request
+            for request in self.spanner_service.requests
+            if isinstance(request, ExecuteSqlRequest)
+        ]
+        eq_(1, len(execute_requests))
+        execute_request = execute_requests[0]
+        assert malicious_schema not in execute_request.sql
+        assert malicious_table not in execute_request.sql
+        eq_(malicious_schema, execute_request.params["table_schema"])
+        eq_(["users", malicious_table], list(execute_request.params["table_names"]))
+        eq_("STRING", execute_request.param_types["table_schema"].code.name)
+        eq_("ARRAY", execute_request.param_types["table_names"].code.name)
+        eq_(
+            "STRING",
+            execute_request.param_types["table_names"].array_element_type.code.name,
+        )

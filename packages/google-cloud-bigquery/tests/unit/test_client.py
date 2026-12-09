@@ -12,8 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import copy
 import collections
+import copy
 import datetime
 import decimal
 import gzip
@@ -24,16 +24,15 @@ import json
 import operator
 import os
 import unittest
-from unittest import mock
 import warnings
+from unittest import mock
 
 import packaging
 import pytest
 import requests
 
-
 try:
-    import opentelemetry
+    import opentelemetry.sdk as opentelemetry
 except ImportError:
     opentelemetry = None
 
@@ -50,26 +49,18 @@ if opentelemetry is not None:
         raise ImportError(msg) from exc
 
 import google.api_core.exceptions
-from google.api_core import client_info
 import google.cloud._helpers
-from google.cloud import bigquery
-
-from google.cloud.bigquery.dataset import DatasetReference, Dataset
-from google.cloud.bigquery.enums import UpdateMode, DatasetView, TimestampPrecision
-from google.cloud.bigquery import exceptions
-from google.cloud.bigquery import ParquetOptions
 import google.cloud.bigquery.retry
-from google.cloud.bigquery.retry import DEFAULT_TIMEOUT
 import google.cloud.bigquery.table
-
+from google.api_core import client_info
+from google.cloud import bigquery
+from google.cloud.bigquery import ParquetOptions, exceptions, version
+from google.cloud.bigquery.dataset import Dataset, DatasetReference
+from google.cloud.bigquery.enums import DatasetView, TimestampPrecision, UpdateMode
+from google.cloud.bigquery.retry import DEFAULT_TIMEOUT
 from test_utils.imports import maybe_fail_import
-from tests.unit.helpers import make_connection
 
-
-def _make_credentials():
-    import google.auth.credentials
-
-    return mock.Mock(spec=google.auth.credentials.Credentials)
+from .helpers import make_connection, make_credentials as _make_credentials
 
 
 def _make_list_partitons_meta_info(project, dataset_id, table_id, num_rows=0):
@@ -152,7 +143,7 @@ class TestClient(unittest.TestCase):
 
     @mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"})
     def test_ctor_w_only_env_universe(self):
-        creds = _make_credentials()
+        creds = _make_credentials(universe_domain="foo.com")
         http = object()
         client = self._make_one(
             project=self.PROJECT,
@@ -197,7 +188,7 @@ class TestClient(unittest.TestCase):
         reason="universe_domain not supported with google-api-core < 2.15.0",
     )
     def test_ctor_w_client_options_universe(self):
-        creds = _make_credentials()
+        creds = _make_credentials(universe_domain="foo.com")
         http = object()
         client_options = {"universe_domain": "foo.com"}
         client = self._make_one(
@@ -234,8 +225,8 @@ class TestClient(unittest.TestCase):
         self.assertEqual(client.location, location)
 
     def test_ctor_w_query_job_config(self):
-        from google.cloud.bigquery._http import Connection
         from google.cloud.bigquery import QueryJobConfig
+        from google.cloud.bigquery._http import Connection
 
         creds = _make_credentials()
         http = object()
@@ -259,8 +250,8 @@ class TestClient(unittest.TestCase):
         self.assertTrue(client._default_query_job_config.dry_run)
 
     def test_ctor_w_load_job_config(self):
-        from google.cloud.bigquery._http import Connection
         from google.cloud.bigquery import LoadJobConfig
+        from google.cloud.bigquery._http import Connection
 
         creds = _make_credentials()
         http = object()
@@ -309,6 +300,7 @@ class TestClient(unittest.TestCase):
 
     def test__call_api_span_creator_not_called(self):
         from concurrent.futures import TimeoutError
+
         from google.cloud.bigquery.retry import DEFAULT_RETRY
 
         creds = _make_credentials()
@@ -333,6 +325,7 @@ class TestClient(unittest.TestCase):
 
     def test__call_api_span_creator_called(self):
         from concurrent.futures import TimeoutError
+
         from google.cloud.bigquery.retry import DEFAULT_RETRY
 
         creds = _make_credentials()
@@ -482,8 +475,8 @@ class TestClient(unittest.TestCase):
         self.assertTrue(query_results.complete)
 
     def test__list_rows_from_query_results_w_none_timeout(self):
-        from google.cloud.exceptions import NotFound
         from google.cloud.bigquery.schema import SchemaField
+        from google.cloud.exceptions import NotFound
 
         creds = _make_credentials()
         client = self._make_one(self.PROJECT, creds)
@@ -517,8 +510,8 @@ class TestClient(unittest.TestCase):
 
     def test__list_rows_from_query_results_w_default_timeout(self):
         import google.cloud.bigquery.client
-        from google.cloud.exceptions import NotFound
         from google.cloud.bigquery.schema import SchemaField
+        from google.cloud.exceptions import NotFound
 
         creds = _make_credentials()
         client = self._make_one(self.PROJECT, creds)
@@ -814,6 +807,7 @@ class TestClient(unittest.TestCase):
 
     def test_ensure_bqstorage_client_creating_new_instance(self):
         bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
+        import google.api_core.gapic_v1.client_info
 
         mock_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
         mock_client_instance = object()
@@ -821,19 +815,188 @@ class TestClient(unittest.TestCase):
         creds = _make_credentials()
         client = self._make_one(project=self.PROJECT, credentials=creds)
 
+        client_options = google.api_core.client_options.ClientOptions(
+            universe_domain="googleapis.com"
+        )
+        client_info = google.api_core.gapic_v1.client_info.ClientInfo(
+            user_agent="test-agent"
+        )
+
         with mock.patch(
             "google.cloud.bigquery_storage.BigQueryReadClient", mock_client
         ):
             bqstorage_client = client._ensure_bqstorage_client(
-                client_options=mock.sentinel.client_options,
-                client_info=mock.sentinel.client_info,
+                client_options=client_options,
+                client_info=client_info,
             )
 
         self.assertIs(bqstorage_client, mock_client_instance)
-        mock_client.assert_called_once_with(
+        mock_client.assert_called_once()
+        _, kwargs = mock_client.call_args
+        self.assertIs(kwargs["credentials"], creds)
+        self.assertIs(kwargs["client_options"], client_options)
+        self.assertIn("test-agent", kwargs["client_info"].user_agent)
+        self.assertIn("pandas-gbq", kwargs["client_info"].user_agent)
+        self.assertIn(
+            f"legacy-gcb/{version.__version__}", kwargs["client_info"].user_agent
+        )
+
+    def test_ensure_bqstorage_client_default_universe(self):
+        bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
+
+        mock_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
+        creds = _make_credentials()
+        client = self._make_one(project=self.PROJECT, credentials=creds)
+
+        with mock.patch(
+            "google.cloud.bigquery_storage.BigQueryReadClient", mock_client
+        ):
+            client._ensure_bqstorage_client()
+
+        _, kwargs = mock_client.call_args
+        self.assertIsNone(kwargs["client_options"])
+
+    def test_ensure_bqstorage_client_uses_client_universe(self):
+        bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
+
+        mock_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
+        creds = _make_credentials(universe_domain="foo.com")
+        client = self._make_one(
+            project=self.PROJECT,
             credentials=creds,
-            client_options=mock.sentinel.client_options,
-            client_info=mock.sentinel.client_info,
+            client_options={"universe_domain": "foo.com"},
+        )
+
+        with mock.patch(
+            "google.cloud.bigquery_storage.BigQueryReadClient", mock_client
+        ):
+            client._ensure_bqstorage_client()
+
+        _, kwargs = mock_client.call_args
+        self.assertEqual(kwargs["client_options"].universe_domain, "foo.com")
+
+    def test_ensure_bqstorage_client_keeps_given_client_options(self):
+        bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
+
+        mock_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
+        creds = _make_credentials(universe_domain="foo.com")
+        client = self._make_one(
+            project=self.PROJECT,
+            credentials=creds,
+            client_options={"universe_domain": "foo.com"},
+        )
+
+        client_options = google.api_core.client_options.ClientOptions(
+            universe_domain="foo.com"
+        )
+
+        with mock.patch(
+            "google.cloud.bigquery_storage.BigQueryReadClient", mock_client
+        ):
+            client._ensure_bqstorage_client(client_options=client_options)
+
+        _, kwargs = mock_client.call_args
+        self.assertIs(kwargs["client_options"], client_options)
+
+    def test_ensure_bqstorage_client_pandas_gbq_installed(self):
+        bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
+        import sys
+
+        import google.api_core.gapic_v1.client_info
+
+        mock_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
+        creds = _make_credentials()
+        client = self._make_one(project=self.PROJECT, credentials=creds)
+        client_info = google.api_core.gapic_v1.client_info.ClientInfo(
+            user_agent="app-agent"
+        )
+
+        mock_pandas = mock.Mock()
+        mock_pandas.__version__ = "0.13.0"
+
+        with (
+            mock.patch("google.cloud.bigquery_storage.BigQueryReadClient", mock_client),
+            mock.patch.dict(sys.modules, {"pandas_gbq": mock_pandas}),
+        ):
+            client._ensure_bqstorage_client(client_info=client_info)
+
+        mock_client.assert_called_once()
+        _, kwargs = mock_client.call_args
+        self.assertEqual(
+            kwargs["client_info"].user_agent,
+            f"app-agent legacy-gcb/{version.__version__} pandas-gbq/0.13.0",
+        )
+
+    def test_ensure_bqstorage_client_pandas_gbq_not_installed(self):
+        bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
+        import sys
+
+        import google.api_core.gapic_v1.client_info
+
+        mock_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
+        creds = _make_credentials()
+        client = self._make_one(project=self.PROJECT, credentials=creds)
+        client_info = google.api_core.gapic_v1.client_info.ClientInfo(
+            user_agent="app-agent"
+        )
+
+        with (
+            mock.patch("google.cloud.bigquery_storage.BigQueryReadClient", mock_client),
+            mock.patch.dict(sys.modules, {"pandas_gbq": None}),
+        ):
+            client._ensure_bqstorage_client(client_info=client_info)
+
+        mock_client.assert_called_once()
+        _, kwargs = mock_client.call_args
+        self.assertEqual(
+            kwargs["client_info"].user_agent,
+            f"app-agent legacy-gcb/{version.__version__} pandas-gbq/0.0.0",
+        )
+
+    def test_ensure_bqstorage_client_client_info_none(self):
+        bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
+        import sys
+
+        mock_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
+        creds = _make_credentials()
+        client = self._make_one(project=self.PROJECT, credentials=creds)
+
+        with (
+            mock.patch("google.cloud.bigquery_storage.BigQueryReadClient", mock_client),
+            mock.patch.dict(sys.modules, {"pandas_gbq": None}),
+        ):
+            client._ensure_bqstorage_client(client_info=None)
+
+        mock_client.assert_called_once()
+        _, kwargs = mock_client.call_args
+        self.assertEqual(
+            kwargs["client_info"].user_agent,
+            f"legacy-gcb/{version.__version__} pandas-gbq/0.0.0",
+        )
+
+    def test_ensure_bqstorage_client_client_info_user_agent_none(self):
+        bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
+        import sys
+
+        import google.api_core.gapic_v1.client_info
+
+        mock_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
+        creds = _make_credentials()
+        client = self._make_one(project=self.PROJECT, credentials=creds)
+
+        client_info = google.api_core.gapic_v1.client_info.ClientInfo(user_agent=None)
+
+        with (
+            mock.patch("google.cloud.bigquery_storage.BigQueryReadClient", mock_client),
+            mock.patch.dict(sys.modules, {"pandas_gbq": None}),
+        ):
+            client._ensure_bqstorage_client(client_info=client_info)
+
+        mock_client.assert_called_once()
+        _, kwargs = mock_client.call_args
+        self.assertEqual(
+            kwargs["client_info"].user_agent,
+            f"legacy-gcb/{version.__version__} pandas-gbq/0.0.0",
         )
 
     def test_ensure_bqstorage_client_missing_dependency(self):
@@ -924,9 +1087,128 @@ class TestClient(unittest.TestCase):
         ]
         assert matching_warnings, "Obsolete dependency warning not raised."
 
+    def test_get_shared_bqstorage_client_creates_one_client(self):
+        bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
+        from google.cloud.bigquery import client as client_module
+
+        mock_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
+        creds = _make_credentials()
+        client = self._make_one(project=self.PROJECT, credentials=creds)
+
+        with mock.patch(
+            "google.cloud.bigquery_storage.BigQueryReadClient", mock_client
+        ):
+            first = client._get_shared_bqstorage_client()
+            second = client._get_shared_bqstorage_client()
+
+        self.assertIs(first, mock_client.return_value)
+        self.assertIs(second, first)
+        mock_client.assert_called_once_with(
+            credentials=creds,
+            client_options=None,
+            client_info=mock.ANY,
+            transport=client_module._create_bqstorage_transport,
+        )
+
+    @pytest.mark.skipif(
+        packaging.version.parse(getattr(google.api_core, "__version__", "0.0.0"))
+        < packaging.version.Version("2.15.0"),
+        reason="universe_domain not supported with google-api-core < 2.15.0",
+    )
+    def test_get_shared_bqstorage_client_uses_universe_domain(self):
+        bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
+
+        mock_client = mock.create_autospec(bigquery_storage.BigQueryReadClient)
+        creds = _make_credentials(universe_domain="foo.com")
+        client = self._make_one(
+            project=self.PROJECT,
+            credentials=creds,
+            client_options={"universe_domain": "foo.com"},
+        )
+
+        with mock.patch(
+            "google.cloud.bigquery_storage.BigQueryReadClient", mock_client
+        ):
+            client._get_shared_bqstorage_client()
+
+        _, kwargs = mock_client.call_args
+        self.assertEqual(kwargs["client_options"].universe_domain, "foo.com")
+
+    def test_get_shared_bqstorage_client_tries_again_if_unavailable(self):
+        from google.cloud.bigquery import client as client_module
+
+        creds = _make_credentials()
+        client = self._make_one(project=self.PROJECT, credentials=creds)
+
+        with mock.patch.object(
+            client, "_ensure_bqstorage_client", return_value=None
+        ) as ensure:
+            self.assertIsNone(client._get_shared_bqstorage_client())
+            self.assertIsNone(client._get_shared_bqstorage_client())
+
+        expected = mock.call(transport=client_module._create_bqstorage_transport)
+        self.assertEqual(ensure.call_args_list, [expected, expected])
+
+    def test_get_shared_bqstorage_client_creates_one_client_across_threads(self):
+        import threading
+        import time
+
+        from google.cloud.bigquery import client as client_module
+
+        creds = _make_credentials()
+        client = self._make_one(project=self.PROJECT, credentials=creds)
+
+        def slow_create(**kwargs):
+            time.sleep(0.05)
+            return mock.Mock()
+
+        results = []
+
+        def get_client():
+            results.append(client._get_shared_bqstorage_client())
+
+        with mock.patch.object(
+            client, "_ensure_bqstorage_client", side_effect=slow_create
+        ) as ensure:
+            threads = [threading.Thread(target=get_client) for _ in range(5)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+
+        ensure.assert_called_once_with(
+            transport=client_module._create_bqstorage_transport
+        )
+        self.assertEqual(len(results), 5)
+        self.assertTrue(all(result is results[0] for result in results))
+
+    def test_get_shared_bqstorage_client_channel_sends_keepalive_pings(self):
+        bigquery_storage = pytest.importorskip("google.cloud.bigquery_storage")
+        import google.auth.credentials
+        import grpc
+
+        transport_class = bigquery_storage.BigQueryReadClient.get_transport_class(
+            "grpc"
+        )
+        creds = google.auth.credentials.AnonymousCredentials()
+        client = self._make_one(project=self.PROJECT, credentials=creds)
+        channel = grpc.insecure_channel("localhost:1")
+
+        with mock.patch.object(
+            transport_class, "create_channel", return_value=channel
+        ) as create_channel:
+            bqstorage_client = client._get_shared_bqstorage_client()
+        channel.close()
+
+        self.assertIsInstance(bqstorage_client._transport, transport_class)
+        options = create_channel.call_args.kwargs["options"]
+        self.assertIn(("grpc.keepalive_time_ms", 60000), options)
+        self.assertIn(("grpc.keepalive_timeout_ms", 60000), options)
+        # The transport's own options are kept.
+        self.assertIn(("grpc.max_receive_message_length", -1), options)
+
     def test_create_routine_w_minimal_resource(self):
-        from google.cloud.bigquery.routine import Routine
-        from google.cloud.bigquery.routine import RoutineReference
+        from google.cloud.bigquery.routine import Routine, RoutineReference
 
         creds = _make_credentials()
         path = "/projects/test-routine-project/datasets/test_routines/routines"
@@ -993,7 +1275,7 @@ class TestClient(unittest.TestCase):
         )
 
     def test_span_status_is_set(self):
-        pytest.importorskip("opentelemetry")
+        pytest.importorskip("opentelemetry.sdk")
         from google.cloud.bigquery.routine import Routine
 
         tracer_provider = TracerProvider()
@@ -1081,9 +1363,40 @@ class TestClient(unittest.TestCase):
             ]
         )
 
+    def test_create_routine_w_conflict_exists_ok_w_timeout(self):
+        from google.cloud.bigquery.routine import Routine
+
+        creds = _make_credentials()
+        client = self._make_one(project=self.PROJECT, credentials=creds)
+        resource = {
+            "routineReference": {
+                "projectId": "test-routine-project",
+                "datasetId": "test_routines",
+                "routineId": "minimal_routine",
+            }
+        }
+        path = "/projects/test-routine-project/datasets/test_routines/routines"
+        conn = client._connection = make_connection(
+            google.api_core.exceptions.AlreadyExists("routine already exists"), resource
+        )
+        routine = Routine("test-routine-project.test_routines.minimal_routine")
+
+        client.create_routine(routine, exists_ok=True, timeout=7.5)
+
+        # The lookup after the conflict must keep the caller's timeout.
+        conn.api_request.assert_has_calls(
+            [
+                mock.call(method="POST", path=path, data=resource, timeout=7.5),
+                mock.call(
+                    method="GET",
+                    path="/projects/test-routine-project/datasets/test_routines/routines/minimal_routine",
+                    timeout=7.5,
+                ),
+            ]
+        )
+
     def test_create_table_w_day_partition(self):
-        from google.cloud.bigquery.table import Table
-        from google.cloud.bigquery.table import TimePartitioning
+        from google.cloud.bigquery.table import Table, TimePartitioning
 
         path = "projects/%s/datasets/%s/tables" % (self.PROJECT, self.DS_ID)
         creds = _make_credentials()
@@ -1198,8 +1511,7 @@ class TestClient(unittest.TestCase):
         self.assertEqual(got.table_id, self.TABLE_ID)
 
     def test_create_table_w_day_partition_and_expire(self):
-        from google.cloud.bigquery.table import Table
-        from google.cloud.bigquery.table import TimePartitioning
+        from google.cloud.bigquery.table import Table, TimePartitioning
 
         path = "projects/%s/datasets/%s/tables" % (self.PROJECT, self.DS_ID)
         creds = _make_credentials()
@@ -1536,6 +1848,32 @@ class TestClient(unittest.TestCase):
             ]
         )
 
+    def test_create_table_alreadyexists_w_exists_ok_true_w_timeout(self):
+        post_path = "/projects/{}/datasets/{}/tables".format(self.PROJECT, self.DS_ID)
+        get_path = "/projects/{}/datasets/{}/tables/{}".format(
+            self.PROJECT, self.DS_ID, self.TABLE_ID
+        )
+        resource = self._make_table_resource()
+        creds = _make_credentials()
+        client = self._make_one(
+            project=self.PROJECT, credentials=creds, location=self.LOCATION
+        )
+        conn = client._connection = make_connection(
+            google.api_core.exceptions.AlreadyExists("table already exists"), resource
+        )
+
+        client.create_table(
+            "{}.{}".format(self.DS_ID, self.TABLE_ID), exists_ok=True, timeout=7.5
+        )
+
+        # The lookup after the conflict must keep the caller's timeout.
+        conn.api_request.assert_has_calls(
+            [
+                mock.call(method="POST", path=post_path, data=mock.ANY, timeout=7.5),
+                mock.call(method="GET", path=get_path, timeout=7.5),
+            ]
+        )
+
     def test_close(self):
         creds = _make_credentials()
         http = mock.Mock()
@@ -1546,6 +1884,23 @@ class TestClient(unittest.TestCase):
 
         http.close.assert_called_once()
         http._auth_request.session.close.assert_called_once()
+
+    def test_close_closes_shared_bqstorage_client(self):
+        creds = _make_credentials()
+        http = mock.Mock()
+        http._auth_request.session = mock.Mock()
+        client = self._make_one(project=self.PROJECT, credentials=creds, _http=http)
+        first, second = mock.Mock(), mock.Mock()
+
+        with mock.patch.object(
+            client, "_ensure_bqstorage_client", side_effect=[first, second]
+        ):
+            self.assertIs(client._get_shared_bqstorage_client(), first)
+            client.close()
+            self.assertIs(client._get_shared_bqstorage_client(), second)
+
+        first._transport.close.assert_called_once_with()
+        second._transport.close.assert_not_called()
 
     def test_get_model(self):
         path = "projects/%s/datasets/%s/models/%s" % (
@@ -1610,8 +1965,7 @@ class TestClient(unittest.TestCase):
         self.assertEqual(got.model_id, self.MODEL_ID)
 
     def test_get_routine(self):
-        from google.cloud.bigquery.routine import Routine
-        from google.cloud.bigquery.routine import RoutineReference
+        from google.cloud.bigquery.routine import Routine, RoutineReference
 
         full_routine_id = "test-routine-project.test_routines.minimal_routine"
         routines = [
@@ -1710,21 +2064,29 @@ class TestClient(unittest.TestCase):
         http.request.assert_called_once_with(
             url=mock.ANY,
             method="GET",
-            headers={
-                "X-Goog-API-Client": expected_user_agent,
-                "Accept-Encoding": "gzip",
-                "User-Agent": expected_user_agent,
-            },
+            headers=mock.ANY,
             data=mock.ANY,
             timeout=DEFAULT_TIMEOUT,
+        )
+        _, kwargs = http.request.call_args
+        actual_headers = {k.lower(): v for k, v in kwargs["headers"].items()}
+        self.assertEqual(
+            actual_headers,
+            {
+                "x-goog-api-client": expected_user_agent,
+                "accept-encoding": "gzip",
+                "user-agent": expected_user_agent,
+            },
         )
         self.assertIn("my-application/1.2.3", expected_user_agent)
 
     def test_get_iam_policy(self):
-        from google.cloud.bigquery.iam import BIGQUERY_DATA_OWNER_ROLE
-        from google.cloud.bigquery.iam import BIGQUERY_DATA_EDITOR_ROLE
-        from google.cloud.bigquery.iam import BIGQUERY_DATA_VIEWER_ROLE
         from google.api_core.iam import Policy
+        from google.cloud.bigquery.iam import (
+            BIGQUERY_DATA_EDITOR_ROLE,
+            BIGQUERY_DATA_OWNER_ROLE,
+            BIGQUERY_DATA_VIEWER_ROLE,
+        )
 
         PATH = "/projects/{}/datasets/{}/tables/{}:getIamPolicy".format(
             self.PROJECT,
@@ -1797,10 +2159,12 @@ class TestClient(unittest.TestCase):
             client.get_iam_policy(self.TABLE_REF, requested_policy_version=2)
 
     def test_set_iam_policy(self):
-        from google.cloud.bigquery.iam import BIGQUERY_DATA_OWNER_ROLE
-        from google.cloud.bigquery.iam import BIGQUERY_DATA_EDITOR_ROLE
-        from google.cloud.bigquery.iam import BIGQUERY_DATA_VIEWER_ROLE
         from google.api_core.iam import Policy
+        from google.cloud.bigquery.iam import (
+            BIGQUERY_DATA_EDITOR_ROLE,
+            BIGQUERY_DATA_OWNER_ROLE,
+            BIGQUERY_DATA_VIEWER_ROLE,
+        )
 
         PATH = "/projects/%s/datasets/%s/tables/%s:setIamPolicy" % (
             self.PROJECT,
@@ -1851,10 +2215,12 @@ class TestClient(unittest.TestCase):
         self.assertEqual(dict(returned_policy), dict(policy))
 
     def test_set_iam_policy_updateMask(self):
-        from google.cloud.bigquery.iam import BIGQUERY_DATA_OWNER_ROLE
-        from google.cloud.bigquery.iam import BIGQUERY_DATA_EDITOR_ROLE
-        from google.cloud.bigquery.iam import BIGQUERY_DATA_VIEWER_ROLE
         from google.api_core.iam import Policy
+        from google.cloud.bigquery.iam import (
+            BIGQUERY_DATA_EDITOR_ROLE,
+            BIGQUERY_DATA_OWNER_ROLE,
+            BIGQUERY_DATA_VIEWER_ROLE,
+        )
 
         PATH = "/projects/%s/datasets/%s/tables/%s:setIamPolicy" % (
             self.PROJECT,
@@ -2029,7 +2395,7 @@ class TestClient(unittest.TestCase):
             )
 
     def test_update_dataset(self):
-        from google.cloud.bigquery.dataset import Dataset, AccessEntry
+        from google.cloud.bigquery.dataset import AccessEntry, Dataset
 
         PATH = "projects/%s/datasets/%s" % (self.PROJECT, self.DS_ID)
         DESCRIPTION = "DESCRIPTION"
@@ -2301,8 +2667,7 @@ class TestClient(unittest.TestCase):
         self.assertEqual(req[1]["headers"]["If-Match"], "etag")
 
     def test_update_routine(self):
-        from google.cloud.bigquery.routine import Routine
-        from google.cloud.bigquery.routine import RoutineArgument
+        from google.cloud.bigquery.routine import Routine, RoutineArgument
 
         full_routine_id = "routines-project.test_routines.updated_routine"
         resource = {
@@ -2385,8 +2750,7 @@ class TestClient(unittest.TestCase):
         self.assertEqual(req[1]["headers"]["If-Match"], "im-an-etag")
 
     def test_update_table(self):
-        from google.cloud.bigquery.schema import SchemaField
-        from google.cloud.bigquery.schema import PolicyTagList
+        from google.cloud.bigquery.schema import PolicyTagList, SchemaField
         from google.cloud.bigquery.table import Table
 
         path = "projects/%s/datasets/%s/tables/%s" % (
@@ -2577,8 +2941,8 @@ class TestClient(unittest.TestCase):
 
     def test_update_table_w_query(self):
         import datetime
-        from google.cloud._helpers import UTC
-        from google.cloud._helpers import _millis
+
+        from google.cloud._helpers import UTC, _millis
         from google.cloud.bigquery.schema import SchemaField
         from google.cloud.bigquery.table import Table
 
@@ -2918,8 +3282,7 @@ class TestClient(unittest.TestCase):
         )
 
     def test_delete_routine(self):
-        from google.cloud.bigquery.routine import Routine
-        from google.cloud.bigquery.routine import RoutineReference
+        from google.cloud.bigquery.routine import Routine, RoutineReference
 
         full_routine_id = "test-routine-project.test_routines.minimal_routine"
         routines = [
@@ -3201,8 +3564,8 @@ class TestClient(unittest.TestCase):
         self._create_job_helper(configuration)
 
     def test_create_job_query_config_w_rateLimitExceeded_error(self):
-        from google.cloud.exceptions import Forbidden
         from google.cloud.bigquery.retry import DEFAULT_RETRY
+        from google.cloud.exceptions import Forbidden
 
         query = "select count(*) from persons"
         configuration = {
@@ -3283,8 +3646,8 @@ class TestClient(unittest.TestCase):
         self.assertEqual(got.project, self.PROJECT)
 
     def test_get_job_miss_w_explict_project(self):
-        from google.cloud.exceptions import NotFound
         from google.cloud.bigquery.retry import DEFAULT_GET_JOB_TIMEOUT
+        from google.cloud.exceptions import NotFound
 
         OTHER_PROJECT = "OTHER_PROJECT"
         JOB_ID = "NONESUCH"
@@ -3303,8 +3666,8 @@ class TestClient(unittest.TestCase):
         )
 
     def test_get_job_miss_w_client_location(self):
-        from google.cloud.exceptions import NotFound
         from google.cloud.bigquery.retry import DEFAULT_GET_JOB_TIMEOUT
+        from google.cloud.exceptions import NotFound
 
         JOB_ID = "NONESUCH"
         creds = _make_credentials()
@@ -3322,9 +3685,11 @@ class TestClient(unittest.TestCase):
         )
 
     def test_get_job_hit_w_timeout(self):
-        from google.cloud.bigquery.job import CreateDisposition
-        from google.cloud.bigquery.job import QueryJob
-        from google.cloud.bigquery.job import WriteDisposition
+        from google.cloud.bigquery.job import (
+            CreateDisposition,
+            QueryJob,
+            WriteDisposition,
+        )
 
         JOB_ID = "query_job"
         QUERY_DESTINATION_TABLE = "query_destination_table"
@@ -4237,9 +4602,11 @@ class TestClient(unittest.TestCase):
         )
 
     def test_extract_table_generated_job_id(self):
-        from google.cloud.bigquery.job import ExtractJob
-        from google.cloud.bigquery.job import ExtractJobConfig
-        from google.cloud.bigquery.job import DestinationFormat
+        from google.cloud.bigquery.job import (
+            DestinationFormat,
+            ExtractJob,
+            ExtractJobConfig,
+        )
 
         JOB = "job_id"
         SOURCE = "source_table"
@@ -4740,7 +5107,7 @@ class TestClient(unittest.TestCase):
         creds = _make_credentials()
         http = object()
 
-        from google.cloud.bigquery import QueryJobConfig, DatasetReference
+        from google.cloud.bigquery import DatasetReference, QueryJobConfig
 
         default_job_config = QueryJobConfig()
         default_job_config.default_dataset = DatasetReference(
@@ -4860,7 +5227,7 @@ class TestClient(unittest.TestCase):
         creds = _make_credentials()
         http = object()
 
-        from google.cloud.bigquery import QueryJobConfig, DatasetReference
+        from google.cloud.bigquery import DatasetReference, QueryJobConfig
 
         default_job_config = QueryJobConfig()
         default_job_config.default_dataset = DatasetReference(
@@ -4897,8 +5264,7 @@ class TestClient(unittest.TestCase):
         assert default_job_config.to_api_repr() == default_config_copy.to_api_repr()
 
     def test_query_w_invalid_job_config(self):
-        from google.cloud.bigquery import QueryJobConfig, DatasetReference
-        from google.cloud.bigquery import job
+        from google.cloud.bigquery import DatasetReference, QueryJobConfig, job
 
         job_id = "some-job-id"
         query = "select count(*) from persons"
@@ -4952,7 +5318,7 @@ class TestClient(unittest.TestCase):
         creds = _make_credentials()
         http = object()
 
-        from google.cloud.bigquery import QueryJobConfig, DatasetReference
+        from google.cloud.bigquery import DatasetReference, QueryJobConfig
 
         default_job_config = QueryJobConfig()
         default_job_config.default_dataset = DatasetReference(
@@ -5103,8 +5469,7 @@ class TestClient(unittest.TestCase):
         self.assertIsNone(sent["jobReference"].get("location"))
 
     def test_query_w_udf_resources(self):
-        from google.cloud.bigquery.job import QueryJob
-        from google.cloud.bigquery.job import QueryJobConfig
+        from google.cloud.bigquery.job import QueryJob, QueryJobConfig
         from google.cloud.bigquery.query import UDFResource
 
         RESOURCE_URI = "gs://some-bucket/js/lib.js"
@@ -5155,8 +5520,7 @@ class TestClient(unittest.TestCase):
         )
 
     def test_query_w_query_parameters(self):
-        from google.cloud.bigquery.job import QueryJob
-        from google.cloud.bigquery.job import QueryJobConfig
+        from google.cloud.bigquery.job import QueryJob, QueryJobConfig
         from google.cloud.bigquery.query import ScalarQueryParameter
 
         JOB = "job_name"
@@ -5297,8 +5661,7 @@ class TestClient(unittest.TestCase):
                 client.query("SELECT 1;", job_id="123", job_retry=None)
 
     def test_query_job_rpc_fail_w_conflict_random_id_job_fetch_fails(self):
-        from google.api_core.exceptions import Conflict
-        from google.api_core.exceptions import DataLoss
+        from google.api_core.exceptions import Conflict, DataLoss
         from google.cloud.bigquery.job import QueryJob
 
         creds = _make_credentials()
@@ -5321,8 +5684,7 @@ class TestClient(unittest.TestCase):
                 client.query("SELECT 1;", job_id=None)
 
     def test_query_job_rpc_fail_w_conflict_random_id_job_fetch_fails_no_retries(self):
-        from google.api_core.exceptions import Conflict
-        from google.api_core.exceptions import DataLoss
+        from google.api_core.exceptions import Conflict, DataLoss
         from google.cloud.bigquery.job import QueryJob
 
         creds = _make_credentials()
@@ -5693,9 +6055,8 @@ class TestClient(unittest.TestCase):
 
     def test_insert_rows_w_schema(self):
         import datetime
-        from google.cloud._helpers import UTC
-        from google.cloud._helpers import _datetime_to_rfc3339
-        from google.cloud._helpers import _RFC3339_MICROS
+
+        from google.cloud._helpers import _RFC3339_MICROS, UTC, _datetime_to_rfc3339
         from google.cloud.bigquery.schema import SchemaField
 
         WHEN_TS = 1437767599.006
@@ -5753,9 +6114,8 @@ class TestClient(unittest.TestCase):
 
     def test_insert_rows_w_list_of_dictionaries(self):
         import datetime
-        from google.cloud._helpers import UTC
-        from google.cloud._helpers import _datetime_to_rfc3339
-        from google.cloud._helpers import _RFC3339_MICROS
+
+        from google.cloud._helpers import _RFC3339_MICROS, UTC, _datetime_to_rfc3339
         from google.cloud.bigquery.schema import SchemaField
         from google.cloud.bigquery.table import Table
 
@@ -5822,8 +6182,7 @@ class TestClient(unittest.TestCase):
 
     def test_insert_rows_w_list_of_Rows(self):
         from google.cloud.bigquery.schema import SchemaField
-        from google.cloud.bigquery.table import Table
-        from google.cloud.bigquery.table import Row
+        from google.cloud.bigquery.table import Row, Table
 
         PATH = "projects/%s/datasets/%s/tables/%s/insertAll" % (
             self.PROJECT,
@@ -6492,6 +6851,26 @@ class TestClient(unittest.TestCase):
             timeout=DEFAULT_TIMEOUT,
         )
 
+    def test_insert_rows_from_dataframe_emits_pending_deprecation_warning(self):
+        pandas = pytest.importorskip("pandas")
+        from google.cloud.bigquery.schema import SchemaField
+        from google.cloud.bigquery.table import Table
+
+        creds = _make_credentials()
+        http = object()
+        client = self._make_one(project=self.PROJECT, credentials=creds, _http=http)
+        client._connection = make_connection({}, {})
+
+        schema = [SchemaField("name", "STRING", mode="REQUIRED")]
+        table = Table(self.TABLE_REF, schema=schema)
+        dataframe = pandas.DataFrame([{"name": "Alice"}])
+
+        with pytest.warns(
+            PendingDeprecationWarning,
+            match="Inserting rows from DataFrames via google-cloud-bigquery is deprecated",
+        ):
+            client.insert_rows_from_dataframe(table, dataframe)
+
     def test_insert_rows_json_default_behavior(self):
         from google.cloud.bigquery.dataset import DatasetReference
         from google.cloud.bigquery.schema import SchemaField
@@ -6753,6 +7132,105 @@ class TestClient(unittest.TestCase):
         with self.assertRaises(TypeError):
             client.insert_rows_json(table, ROW)
 
+    def test_insert_rows_json_w_ssl_error(self):
+        import requests.exceptions
+        from google.cloud.bigquery.dataset import DatasetReference
+        from google.cloud.bigquery.schema import SchemaField
+        from google.cloud.bigquery.table import Table
+
+        PROJECT = "PROJECT"
+        DS_ID = "DS_ID"
+        TABLE_ID = "TABLE_ID"
+        ROWS = [{"full_name": "Bhettye Rhubble", "age": "27", "joined": None}]
+
+        creds = _make_credentials()
+        client = self._make_one(project=PROJECT, credentials=creds, _http=object())
+        conn = client._connection = make_connection({})
+
+        # Make the connection raise an SSLError
+        conn.api_request.side_effect = requests.exceptions.SSLError("EOF occurred")
+
+        table_ref = DatasetReference(PROJECT, DS_ID).table(TABLE_ID)
+        schema = [
+            SchemaField("full_name", "STRING", mode="REQUIRED"),
+            SchemaField("age", "INTEGER", mode="REQUIRED"),
+            SchemaField("joined", "TIMESTAMP", mode="NULLABLE"),
+        ]
+        table = Table(table_ref, schema=schema)
+
+        with self.assertRaises(requests.exceptions.SSLError) as context:
+            client.insert_rows_json(table, ROWS)
+
+        # The default retry for streaming inserts does not retry SSLErrors.
+        self.assertEqual(conn.api_request.call_count, 1)
+        self.assertIn("invalid table schema", str(context.exception))
+        self.assertIn("SSL/Connection error occurred", str(context.exception))
+
+    def test_insert_rows_json_w_ssl_error_w_default_retry(self):
+        """When a caller opts into DEFAULT_RETRY, SSLErrors are retried until
+        the deadline, and the resulting RetryError is still surfaced as a
+        descriptive SSLError."""
+        import requests.exceptions
+        from google.api_core import exceptions as core_exceptions
+        from google.cloud.bigquery.dataset import DatasetReference
+        from google.cloud.bigquery.retry import DEFAULT_RETRY
+        from google.cloud.bigquery.table import Table
+
+        PROJECT = "PROJECT"
+        DS_ID = "DS_ID"
+        TABLE_ID = "TABLE_ID"
+        ROWS = [{"full_name": "Bhettye Rhubble", "age": "27", "joined": None}]
+
+        creds = _make_credentials()
+        client = self._make_one(project=PROJECT, credentials=creds, _http=object())
+        conn = client._connection = make_connection({})
+        conn.api_request.side_effect = requests.exceptions.SSLError("EOF occurred")
+
+        table_ref = DatasetReference(PROJECT, DS_ID).table(TABLE_ID)
+        table = Table(table_ref)
+
+        # Keep the test fast: negligible backoff and a very short deadline.
+        retry = DEFAULT_RETRY.with_delay(initial=0.001, maximum=0.001).with_deadline(
+            0.05
+        )
+        with self.assertRaises(requests.exceptions.SSLError) as context:
+            client.insert_rows_json(table, ROWS, retry=retry)
+
+        self.assertGreater(conn.api_request.call_count, 1)
+        self.assertIn("invalid table schema", str(context.exception))
+        self.assertIn("SSL/Connection error occurred", str(context.exception))
+        self.assertIsInstance(context.exception.__cause__, core_exceptions.RetryError)
+
+    def test_insert_rows_json_w_retry_error_non_ssl_cause(self):
+        """A RetryError caused by something other than an SSLError is re-raised
+        unchanged."""
+        import requests.exceptions
+        from google.api_core import exceptions as core_exceptions
+        from google.cloud.bigquery.dataset import DatasetReference
+        from google.cloud.bigquery.table import Table
+
+        PROJECT = "PROJECT"
+        DS_ID = "DS_ID"
+        TABLE_ID = "TABLE_ID"
+        ROWS = [{"full_name": "Bhettye Rhubble", "age": "27", "joined": None}]
+
+        creds = _make_credentials()
+        client = self._make_one(project=PROJECT, credentials=creds, _http=object())
+        conn = client._connection = make_connection({})
+        retry_error = core_exceptions.RetryError(
+            "Deadline exceeded",
+            cause=requests.exceptions.ConnectionError("connection reset"),
+        )
+        conn.api_request.side_effect = retry_error
+
+        table_ref = DatasetReference(PROJECT, DS_ID).table(TABLE_ID)
+        table = Table(table_ref)
+
+        with self.assertRaises(core_exceptions.RetryError) as context:
+            client.insert_rows_json(table, ROWS)
+
+        self.assertIs(context.exception, retry_error)
+
     def test_list_partitions(self):
         from google.cloud.bigquery.table import Table
 
@@ -6797,10 +7275,10 @@ class TestClient(unittest.TestCase):
 
     def test_list_rows(self):
         import datetime
+
         from google.cloud._helpers import UTC
         from google.cloud.bigquery.schema import SchemaField
-        from google.cloud.bigquery.table import Table
-        from google.cloud.bigquery.table import Row
+        from google.cloud.bigquery.table import Row, Table
 
         PATH = "projects/%s/datasets/%s/tables/%s/data" % (
             self.PROJECT,
@@ -6902,8 +7380,7 @@ class TestClient(unittest.TestCase):
 
     def test_list_rows_w_start_index_w_page_size(self):
         from google.cloud.bigquery.schema import SchemaField
-        from google.cloud.bigquery.table import Table
-        from google.cloud.bigquery.table import Row
+        from google.cloud.bigquery.table import Row, Table
 
         PATH = "projects/%s/datasets/%s/tables/%s/data" % (
             self.PROJECT,
@@ -7312,8 +7789,7 @@ class TestClientUpload(object):
 
     @classmethod
     def _make_client(cls, transport=None, location=None):
-        from google.cloud.bigquery import _http
-        from google.cloud.bigquery import client
+        from google.cloud.bigquery import _http, client
 
         cl = client.Client(
             project=cls.PROJECT,
@@ -7375,8 +7851,7 @@ class TestClientUpload(object):
 
     @staticmethod
     def _make_config():
-        from google.cloud.bigquery.job import LoadJobConfig
-        from google.cloud.bigquery.job import SourceFormat
+        from google.cloud.bigquery.job import LoadJobConfig, SourceFormat
 
         config = LoadJobConfig()
         config.source_format = SourceFormat.CSV
@@ -7480,8 +7955,7 @@ class TestClientUpload(object):
 
     def test_load_table_from_file_resumable_metadata(self):
         from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
-        from google.cloud.bigquery.job import CreateDisposition
-        from google.cloud.bigquery.job import WriteDisposition
+        from google.cloud.bigquery.job import CreateDisposition, WriteDisposition
 
         client = self._make_client()
         file_obj = self._make_file_obj()
@@ -7644,8 +8118,8 @@ class TestClientUpload(object):
             )
 
     def test_load_table_from_file_failure(self):
-        from google.resumable_media import InvalidResponse
         from google.cloud import exceptions
+        from google.resumable_media import InvalidResponse
 
         client = self._make_client()
         file_obj = self._make_file_obj()
@@ -7800,8 +8274,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import PolicyTagList, SchemaField
 
         client = self._make_client()
@@ -7896,8 +8370,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe_w_client_location(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client(location=self.LOCATION)
@@ -7941,8 +8415,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe_w_custom_job_config_wihtout_source_format(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -7996,8 +8470,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe_w_custom_job_config_w_source_format(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -8052,8 +8526,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe_w_parquet_options_none(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -8104,8 +8578,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe_w_list_inference_none(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -8164,8 +8638,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe_w_explicit_job_config_override(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -8225,8 +8699,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe_w_default_load_config(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -8275,8 +8749,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe_w_list_inference_false(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -8356,8 +8830,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe_w_automatic_schema(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -8457,8 +8931,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe_w_automatic_schema_detection_fails(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
 
         client = self._make_client()
 
@@ -8521,8 +8995,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe_w_index_and_auto_schema(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -8619,8 +9093,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe_w_nullable_int64_datatype(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -8663,8 +9137,8 @@ class TestClientUpload(object):
 
     def test_load_table_from_dataframe_w_nullable_int64_datatype_automatic_schema(self):
         pandas = pytest.importorskip("pandas")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -8711,8 +9185,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe_struct_fields(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -8775,8 +9249,8 @@ class TestClientUpload(object):
         """
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -8840,8 +9314,8 @@ class TestClientUpload(object):
         """
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -8910,8 +9384,8 @@ class TestClientUpload(object):
     def test_load_table_from_dataframe_w_partial_schema(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -9016,9 +9490,10 @@ class TestClientUpload(object):
             SchemaField("unknown_col", "BYTES"),
         )
         job_config = job.LoadJobConfig(schema=schema)
-        with load_patch as load_table_from_file, pytest.raises(
-            ValueError
-        ) as exc_context:
+        with (
+            load_patch as load_table_from_file,
+            pytest.raises(ValueError) as exc_context,
+        ):
             client.load_table_from_dataframe(
                 dataframe, self.TABLE_REF, job_config=job_config, location=self.LOCATION
             )
@@ -9126,9 +9601,9 @@ class TestClientUpload(object):
         """
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.schema import SchemaField
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
+        from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
         records = [{"name": None, "age": None}, {"name": None, "age": None}]
@@ -9183,8 +9658,8 @@ class TestClientUpload(object):
 
     def test_load_table_from_dataframe_with_csv_source_format(self):
         pandas = pytest.importorskip("pandas")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
@@ -9231,13 +9706,109 @@ class TestClientUpload(object):
         sent_config = load_table_from_file.mock_calls[0][2]["job_config"]
         assert sent_config.source_format == job.SourceFormat.CSV
 
+    def test_load_table_from_dataframe_with_csv_source_format_datetime_objects(self):
+        pandas = pytest.importorskip("pandas")
+        from google.cloud.bigquery import job
+        from google.cloud.bigquery.schema import SchemaField
+
+        client = self._make_client()
+        schema = [
+            SchemaField("dt_col", "DATETIME"),
+            SchemaField("ts_col", "TIMESTAMP"),
+            SchemaField("str_col", "STRING"),
+        ]
+        dataframe = pandas.DataFrame(
+            {
+                "dt_col": [
+                    datetime.datetime(1, 1, 1, 0, 0, 0),
+                    None,
+                    pandas.NaT,
+                    datetime.datetime(9999, 12, 31, 23, 59, 59, 999999),
+                ],
+                "ts_col": [
+                    datetime.datetime(1, 1, 1, 0, 0, 0, tzinfo=datetime.timezone.utc),
+                    None,
+                    "0002-01-01 00:00:00+00:00",
+                    datetime.datetime(
+                        9999, 12, 31, 23, 59, 59, 999999, tzinfo=datetime.timezone.utc
+                    ),
+                ],
+                "str_col": ["a", None, "b", "c"],
+            },
+            dtype="object",
+        )
+        job_config = job.LoadJobConfig(
+            schema=schema,
+            source_format=job.SourceFormat.CSV,
+        )
+
+        captured_csv = []
+
+        def fake_load_table_from_file(self_client, file_obj, *args, **kwargs):
+            captured_csv.append(file_obj.read().decode("utf-8"))
+            return mock.Mock()
+
+        load_patch = mock.patch(
+            "google.cloud.bigquery.client.Client.load_table_from_file",
+            autospec=True,
+            side_effect=fake_load_table_from_file,
+        )
+        with load_patch:
+            client.load_table_from_dataframe(
+                dataframe, self.TABLE_REF, job_config=job_config
+            )
+
+        assert captured_csv == [
+            "0001-01-01 00:00:00,0001-01-01 00:00:00+00:00,a\n"
+            ",,\n"
+            ",0002-01-01 00:00:00+00:00,b\n"
+            "9999-12-31 23:59:59.999999,9999-12-31 23:59:59.999999+00:00,c\n"
+        ]
+
+    def test_load_table_from_dataframe_with_csv_source_format_no_schema(self):
+        pandas = pytest.importorskip("pandas")
+        from google.cloud.bigquery import job
+
+        client = self._make_client()
+        dataframe = pandas.DataFrame({"x": [object(), object()]})
+        job_config = job.LoadJobConfig(
+            write_disposition=job.WriteDisposition.WRITE_TRUNCATE,
+            source_format=job.SourceFormat.CSV,
+        )
+
+        load_patch = mock.patch(
+            "google.cloud.bigquery.client.Client.load_table_from_file", autospec=True
+        )
+        schema_patch = mock.patch(
+            "google.cloud.bigquery._pandas_helpers.dataframe_to_bq_schema",
+            autospec=True,
+            return_value=None,
+        )
+        with (
+            load_patch as load_table_from_file,
+            schema_patch,
+            pytest.warns(
+                PendingDeprecationWarning,
+                match="Schema could not be detected for all columns",
+            ),
+        ):
+            client.load_table_from_dataframe(
+                dataframe, self.TABLE_REF, job_config=job_config
+            )
+
+        load_table_from_file.assert_called_once()
+        sent_config = load_table_from_file.mock_calls[0][2]["job_config"]
+        assert sent_config.schema is None
+        assert sent_config.source_format == job.SourceFormat.CSV
+
     def test_load_table_from_dataframe_w_higher_scale_decimal128_datatype(self):
         pandas = pytest.importorskip("pandas")
         pytest.importorskip("pyarrow")
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
-        from google.cloud.bigquery import job
-        from google.cloud.bigquery.schema import SchemaField
         from decimal import Decimal
+
+        from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
+        from google.cloud.bigquery.schema import SchemaField
 
         client = self._make_client()
         dataframe = pandas.DataFrame({"x": [Decimal("0.1234567891")]})
@@ -9274,11 +9845,34 @@ class TestClientUpload(object):
             SchemaField("x", "BIGNUMERIC", "NULLABLE", None),
         )
 
+    def test_load_table_from_dataframe_emits_pending_deprecation_warning(self):
+        pandas = pytest.importorskip("pandas")
+        pytest.importorskip("pyarrow")
+
+        client = self._make_client()
+        dataframe = pandas.DataFrame({"x": [1, 2, 3]})
+
+        load_patch = mock.patch(
+            "google.cloud.bigquery.client.Client.load_table_from_file", autospec=True
+        )
+        get_table_patch = mock.patch(
+            "google.cloud.bigquery.client.Client.get_table", autospec=True
+        )
+        with (
+            load_patch,
+            get_table_patch,
+            pytest.warns(
+                PendingDeprecationWarning,
+                match="Loading DataFrames via google-cloud-bigquery is deprecated",
+            ),
+        ):
+            client.load_table_from_dataframe(dataframe, self.TABLE_REF)
+
     # With autodetect specified, we pass the value as is. For more info, see
     # https://github.com/googleapis/python-bigquery/issues/1228#issuecomment-1910946297
     def test_load_table_from_json_basic_use(self):
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
 
         client = self._make_client()
 
@@ -9415,8 +10009,8 @@ class TestClientUpload(object):
     # client sets autodetect == False
     # For more details, see https://github.com/googleapis/python-bigquery/issues/1228#issuecomment-1910946297
     def test_load_table_from_json_wo_schema_wo_autodetect_write_append_w_table(self):
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.job import WriteDisposition
 
         client = self._make_client()
@@ -9477,8 +10071,8 @@ class TestClientUpload(object):
     # For more details, see https://github.com/googleapis/python-bigquery/issues/1228#issuecomment-1910946297
     def test_load_table_from_json_wo_schema_wo_autodetect_write_append_wo_table(self):
         import google.api_core.exceptions as core_exceptions
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.job import WriteDisposition
 
         client = self._make_client()
@@ -9532,8 +10126,8 @@ class TestClientUpload(object):
     # client sets autodetect == True
     # For more details, see https://github.com/googleapis/python-bigquery/issues/1228#issuecomment-1910946297
     def test_load_table_from_json_wo_schema_wo_autodetect_others(self):
-        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery import job
+        from google.cloud.bigquery.client import _DEFAULT_NUM_RETRIES
         from google.cloud.bigquery.job import WriteDisposition
 
         client = self._make_client()
@@ -9692,7 +10286,7 @@ class TestClientUpload(object):
 
         client = self._make_client()
 
-        emoji = "\U0001F3E6"
+        emoji = "\U0001f3e6"
         json_row = {"emoji": emoji}
         json_rows = [json_row]
 

@@ -37,23 +37,48 @@ from google.cloud.oracledatabase_v1.types import (
     autonomous_database,
     database,
     database_character_set,
+    database_connection,
     db_system,
+    db_system_compute_performance,
     db_system_initial_storage_size,
     db_version,
     exadata_infra,
     exadb_vm_cluster,
     exascale_db_storage_vault,
+    flex_component,
+    goldengate_connection,
+    goldengate_connection_assignment,
+    goldengate_connection_type,
+    goldengate_deployment,
+    goldengate_deployment_environment,
+    goldengate_deployment_type,
+    goldengate_deployment_version,
     minor_version,
+    odb_dns_zone,
     odb_network,
     odb_subnet,
     oracledatabase,
     pluggable_database,
     vm_cluster,
 )
+from google.cloud.oracledatabase_v1.types import (
+    database_connection as gco_database_connection,
+)
 from google.cloud.oracledatabase_v1.types import db_system as gco_db_system
 from google.cloud.oracledatabase_v1.types import (
     exascale_db_storage_vault as gco_exascale_db_storage_vault,
 )
+from google.cloud.oracledatabase_v1.types import execute_sql as gco_execute_sql
+from google.cloud.oracledatabase_v1.types import (
+    goldengate_connection as gco_goldengate_connection,
+)
+from google.cloud.oracledatabase_v1.types import (
+    goldengate_connection_assignment as gco_goldengate_connection_assignment,
+)
+from google.cloud.oracledatabase_v1.types import (
+    goldengate_deployment as gco_goldengate_deployment,
+)
+from google.cloud.oracledatabase_v1.types import odb_dns_zone as gco_odb_dns_zone
 from google.cloud.oracledatabase_v1.types import odb_network as gco_odb_network
 from google.cloud.oracledatabase_v1.types import odb_subnet as gco_odb_subnet
 
@@ -473,6 +498,39 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
         return self._stubs["create_cloud_exadata_infrastructure"]
 
     @property
+    def update_cloud_exadata_infrastructure(
+        self,
+    ) -> Callable[
+        [oracledatabase.UpdateCloudExadataInfrastructureRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update cloud exadata
+        infrastructure method over gRPC.
+
+        Updates the parameters of a single Exadata
+        Infrastructure.
+
+        Returns:
+            Callable[[~.UpdateCloudExadataInfrastructureRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_cloud_exadata_infrastructure" not in self._stubs:
+            self._stubs["update_cloud_exadata_infrastructure"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateCloudExadataInfrastructure",
+                    request_serializer=oracledatabase.UpdateCloudExadataInfrastructureRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_cloud_exadata_infrastructure"]
+
+    @property
     def delete_cloud_exadata_infrastructure(
         self,
     ) -> Callable[
@@ -503,6 +561,39 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 )
             )
         return self._stubs["delete_cloud_exadata_infrastructure"]
+
+    @property
+    def configure_exascale_cloud_exadata_infrastructure(
+        self,
+    ) -> Callable[
+        [exadata_infra.ConfigureExascaleCloudExadataInfrastructureRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the configure exascale cloud
+        exadata infrastructure method over gRPC.
+
+        Configures Exascale for a single Exadata
+        Infrastructure.
+
+        Returns:
+            Callable[[~.ConfigureExascaleCloudExadataInfrastructureRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "configure_exascale_cloud_exadata_infrastructure" not in self._stubs:
+            self._stubs["configure_exascale_cloud_exadata_infrastructure"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/ConfigureExascaleCloudExadataInfrastructure",
+                    request_serializer=exadata_infra.ConfigureExascaleCloudExadataInfrastructureRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["configure_exascale_cloud_exadata_infrastructure"]
 
     @property
     def list_cloud_vm_clusters(
@@ -593,6 +684,35 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
         return self._stubs["create_cloud_vm_cluster"]
 
     @property
+    def update_cloud_vm_cluster(
+        self,
+    ) -> Callable[
+        [oracledatabase.UpdateCloudVmClusterRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update cloud vm cluster method over gRPC.
+
+        Updates the parameters of a single Vm Cluster.
+
+        Returns:
+            Callable[[~.UpdateCloudVmClusterRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_cloud_vm_cluster" not in self._stubs:
+            self._stubs["update_cloud_vm_cluster"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateCloudVmCluster",
+                request_serializer=oracledatabase.UpdateCloudVmClusterRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_cloud_vm_cluster"]
+
+    @property
     def delete_cloud_vm_cluster(
         self,
     ) -> Callable[
@@ -622,6 +742,138 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
         return self._stubs["delete_cloud_vm_cluster"]
 
     @property
+    def enable_cloud_vm_cluster_identity_connector(
+        self,
+    ) -> Callable[
+        [oracledatabase.EnableCloudVmClusterIdentityConnectorRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the enable cloud vm cluster
+        identity connector method over gRPC.
+
+        Enables the Workload Identity Connector for a Cloud
+        VM Cluster.
+
+        Returns:
+            Callable[[~.EnableCloudVmClusterIdentityConnectorRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "enable_cloud_vm_cluster_identity_connector" not in self._stubs:
+            self._stubs["enable_cloud_vm_cluster_identity_connector"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/EnableCloudVmClusterIdentityConnector",
+                    request_serializer=oracledatabase.EnableCloudVmClusterIdentityConnectorRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["enable_cloud_vm_cluster_identity_connector"]
+
+    @property
+    def disable_cloud_vm_cluster_identity_connector(
+        self,
+    ) -> Callable[
+        [oracledatabase.DisableCloudVmClusterIdentityConnectorRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the disable cloud vm cluster
+        identity connector method over gRPC.
+
+        Disables the Workload Identity Connector for a Cloud
+        VM Cluster.
+
+        Returns:
+            Callable[[~.DisableCloudVmClusterIdentityConnectorRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "disable_cloud_vm_cluster_identity_connector" not in self._stubs:
+            self._stubs["disable_cloud_vm_cluster_identity_connector"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/DisableCloudVmClusterIdentityConnector",
+                    request_serializer=oracledatabase.DisableCloudVmClusterIdentityConnectorRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["disable_cloud_vm_cluster_identity_connector"]
+
+    @property
+    def enable_exadb_vm_cluster_identity_connector(
+        self,
+    ) -> Callable[
+        [oracledatabase.EnableExadbVmClusterIdentityConnectorRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the enable exadb vm cluster
+        identity connector method over gRPC.
+
+        Enables the Workload Identity Connector for an Exadb
+        VM Cluster.
+
+        Returns:
+            Callable[[~.EnableExadbVmClusterIdentityConnectorRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "enable_exadb_vm_cluster_identity_connector" not in self._stubs:
+            self._stubs["enable_exadb_vm_cluster_identity_connector"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/EnableExadbVmClusterIdentityConnector",
+                    request_serializer=oracledatabase.EnableExadbVmClusterIdentityConnectorRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["enable_exadb_vm_cluster_identity_connector"]
+
+    @property
+    def disable_exadb_vm_cluster_identity_connector(
+        self,
+    ) -> Callable[
+        [oracledatabase.DisableExadbVmClusterIdentityConnectorRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the disable exadb vm cluster
+        identity connector method over gRPC.
+
+        Disables the Workload Identity Connector for an Exadb
+        VM Cluster.
+
+        Returns:
+            Callable[[~.DisableExadbVmClusterIdentityConnectorRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "disable_exadb_vm_cluster_identity_connector" not in self._stubs:
+            self._stubs["disable_exadb_vm_cluster_identity_connector"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/DisableExadbVmClusterIdentityConnector",
+                    request_serializer=oracledatabase.DisableExadbVmClusterIdentityConnectorRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["disable_exadb_vm_cluster_identity_connector"]
+
+    @property
     def list_entitlements(
         self,
     ) -> Callable[
@@ -649,6 +901,36 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 response_deserializer=oracledatabase.ListEntitlementsResponse.deserialize,
             )
         return self._stubs["list_entitlements"]
+
+    @property
+    def list_flex_components(
+        self,
+    ) -> Callable[
+        [flex_component.ListFlexComponentsRequest],
+        Awaitable[flex_component.ListFlexComponentsResponse],
+    ]:
+        r"""Return a callable for the list flex components method over gRPC.
+
+        Lists Flex Components in a given project and
+        location.
+
+        Returns:
+            Callable[[~.ListFlexComponentsRequest],
+                    Awaitable[~.ListFlexComponentsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_flex_components" not in self._stubs:
+            self._stubs["list_flex_components"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/ListFlexComponents",
+                request_serializer=flex_component.ListFlexComponentsRequest.serialize,
+                response_deserializer=flex_component.ListFlexComponentsResponse.deserialize,
+            )
+        return self._stubs["list_flex_components"]
 
     @property
     def list_db_servers(
@@ -1268,6 +1550,71 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
         return self._stubs["failover_autonomous_database"]
 
     @property
+    def refresh_autonomous_database(
+        self,
+    ) -> Callable[
+        [oracledatabase.RefreshAutonomousDatabaseRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the refresh autonomous database method over gRPC.
+
+        Refreshes the refreshable clone of an Autonomous
+        Database.
+
+        Returns:
+            Callable[[~.RefreshAutonomousDatabaseRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "refresh_autonomous_database" not in self._stubs:
+            self._stubs["refresh_autonomous_database"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/RefreshAutonomousDatabase",
+                    request_serializer=oracledatabase.RefreshAutonomousDatabaseRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["refresh_autonomous_database"]
+
+    @property
+    def get_autonomous_database_refreshable_clones(
+        self,
+    ) -> Callable[
+        [oracledatabase.GetAutonomousDatabaseRefreshableClonesRequest],
+        Awaitable[oracledatabase.AutonomousDatabaseRefreshableClones],
+    ]:
+        r"""Return a callable for the get autonomous database
+        refreshable clones method over gRPC.
+
+        Gets the refreshable clones for a given Autonomous
+        Database.
+
+        Returns:
+            Callable[[~.GetAutonomousDatabaseRefreshableClonesRequest],
+                    Awaitable[~.AutonomousDatabaseRefreshableClones]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_autonomous_database_refreshable_clones" not in self._stubs:
+            self._stubs["get_autonomous_database_refreshable_clones"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/GetAutonomousDatabaseRefreshableClones",
+                    request_serializer=oracledatabase.GetAutonomousDatabaseRefreshableClonesRequest.serialize,
+                    response_deserializer=oracledatabase.AutonomousDatabaseRefreshableClones.deserialize,
+                )
+            )
+        return self._stubs["get_autonomous_database_refreshable_clones"]
+
+    @property
     def list_odb_networks(
         self,
     ) -> Callable[
@@ -1353,6 +1700,35 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 response_deserializer=operations_pb2.Operation.FromString,
             )
         return self._stubs["create_odb_network"]
+
+    @property
+    def update_odb_network(
+        self,
+    ) -> Callable[
+        [gco_odb_network.UpdateOdbNetworkRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the update odb network method over gRPC.
+
+        Updates the ``labels`` and ``service_connectivity_config`` of a
+        single OdbNetwork.
+
+        Returns:
+            Callable[[~.UpdateOdbNetworkRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_odb_network" not in self._stubs:
+            self._stubs["update_odb_network"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateOdbNetwork",
+                request_serializer=gco_odb_network.UpdateOdbNetworkRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_odb_network"]
 
     @property
     def delete_odb_network(
@@ -1465,6 +1841,34 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
         return self._stubs["create_odb_subnet"]
 
     @property
+    def update_odb_subnet(
+        self,
+    ) -> Callable[
+        [gco_odb_subnet.UpdateOdbSubnetRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the update odb subnet method over gRPC.
+
+        Updates the ``labels`` of a single ODB Subnet.
+
+        Returns:
+            Callable[[~.UpdateOdbSubnetRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_odb_subnet" not in self._stubs:
+            self._stubs["update_odb_subnet"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateOdbSubnet",
+                request_serializer=gco_odb_subnet.UpdateOdbSubnetRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_odb_subnet"]
+
+    @property
     def delete_odb_subnet(
         self,
     ) -> Callable[
@@ -1491,6 +1895,147 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 response_deserializer=operations_pb2.Operation.FromString,
             )
         return self._stubs["delete_odb_subnet"]
+
+    @property
+    def list_odb_dns_zones(
+        self,
+    ) -> Callable[
+        [odb_dns_zone.ListOdbDnsZonesRequest],
+        Awaitable[odb_dns_zone.ListOdbDnsZonesResponse],
+    ]:
+        r"""Return a callable for the list odb dns zones method over gRPC.
+
+        Lists all the ODB DNS Zones in a given ODB Network.
+
+        Returns:
+            Callable[[~.ListOdbDnsZonesRequest],
+                    Awaitable[~.ListOdbDnsZonesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_odb_dns_zones" not in self._stubs:
+            self._stubs["list_odb_dns_zones"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/ListOdbDnsZones",
+                request_serializer=odb_dns_zone.ListOdbDnsZonesRequest.serialize,
+                response_deserializer=odb_dns_zone.ListOdbDnsZonesResponse.deserialize,
+            )
+        return self._stubs["list_odb_dns_zones"]
+
+    @property
+    def get_odb_dns_zone(
+        self,
+    ) -> Callable[
+        [odb_dns_zone.GetOdbDnsZoneRequest], Awaitable[odb_dns_zone.OdbDnsZone]
+    ]:
+        r"""Return a callable for the get odb dns zone method over gRPC.
+
+        Gets details of a single ODB DNS Zone.
+
+        Returns:
+            Callable[[~.GetOdbDnsZoneRequest],
+                    Awaitable[~.OdbDnsZone]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_odb_dns_zone" not in self._stubs:
+            self._stubs["get_odb_dns_zone"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/GetOdbDnsZone",
+                request_serializer=odb_dns_zone.GetOdbDnsZoneRequest.serialize,
+                response_deserializer=odb_dns_zone.OdbDnsZone.deserialize,
+            )
+        return self._stubs["get_odb_dns_zone"]
+
+    @property
+    def create_odb_dns_zone(
+        self,
+    ) -> Callable[
+        [gco_odb_dns_zone.CreateOdbDnsZoneRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the create odb dns zone method over gRPC.
+
+        Creates a new ODB DNS Zone in a given ODB Network.
+
+        Returns:
+            Callable[[~.CreateOdbDnsZoneRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_odb_dns_zone" not in self._stubs:
+            self._stubs["create_odb_dns_zone"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/CreateOdbDnsZone",
+                request_serializer=gco_odb_dns_zone.CreateOdbDnsZoneRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["create_odb_dns_zone"]
+
+    @property
+    def update_odb_dns_zone(
+        self,
+    ) -> Callable[
+        [gco_odb_dns_zone.UpdateOdbDnsZoneRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the update odb dns zone method over gRPC.
+
+        Updates the ``labels`` of a single ODB DNS Zone.
+
+        Returns:
+            Callable[[~.UpdateOdbDnsZoneRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_odb_dns_zone" not in self._stubs:
+            self._stubs["update_odb_dns_zone"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateOdbDnsZone",
+                request_serializer=gco_odb_dns_zone.UpdateOdbDnsZoneRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_odb_dns_zone"]
+
+    @property
+    def delete_odb_dns_zone(
+        self,
+    ) -> Callable[
+        [odb_dns_zone.DeleteOdbDnsZoneRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the delete odb dns zone method over gRPC.
+
+        Deletes a single ODB DNS Zone.
+
+        Returns:
+            Callable[[~.DeleteOdbDnsZoneRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_odb_dns_zone" not in self._stubs:
+            self._stubs["delete_odb_dns_zone"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/DeleteOdbDnsZone",
+                request_serializer=odb_dns_zone.DeleteOdbDnsZoneRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["delete_odb_dns_zone"]
 
     @property
     def list_exadb_vm_clusters(
@@ -1770,6 +2315,38 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
         return self._stubs["create_exascale_db_storage_vault"]
 
     @property
+    def update_exascale_db_storage_vault(
+        self,
+    ) -> Callable[
+        [gco_exascale_db_storage_vault.UpdateExascaleDbStorageVaultRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update exascale db storage
+        vault method over gRPC.
+
+        Updates the ``labels`` of a single ExascaleDbStorageVault.
+
+        Returns:
+            Callable[[~.UpdateExascaleDbStorageVaultRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_exascale_db_storage_vault" not in self._stubs:
+            self._stubs["update_exascale_db_storage_vault"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateExascaleDbStorageVault",
+                    request_serializer=gco_exascale_db_storage_vault.UpdateExascaleDbStorageVaultRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_exascale_db_storage_vault"]
+
+    @property
     def delete_exascale_db_storage_vault(
         self,
     ) -> Callable[
@@ -1835,6 +2412,41 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 )
             )
         return self._stubs["list_db_system_initial_storage_sizes"]
+
+    @property
+    def list_db_system_compute_performances(
+        self,
+    ) -> Callable[
+        [db_system_compute_performance.ListDbSystemComputePerformancesRequest],
+        Awaitable[
+            db_system_compute_performance.ListDbSystemComputePerformancesResponse
+        ],
+    ]:
+        r"""Return a callable for the list db system compute
+        performances method over gRPC.
+
+        Lists all the DbSystemComputePerformances for the
+        given project and location.
+
+        Returns:
+            Callable[[~.ListDbSystemComputePerformancesRequest],
+                    Awaitable[~.ListDbSystemComputePerformancesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_db_system_compute_performances" not in self._stubs:
+            self._stubs["list_db_system_compute_performances"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/ListDbSystemComputePerformances",
+                    request_serializer=db_system_compute_performance.ListDbSystemComputePerformancesRequest.serialize,
+                    response_deserializer=db_system_compute_performance.ListDbSystemComputePerformancesResponse.deserialize,
+                )
+            )
+        return self._stubs["list_db_system_compute_performances"]
 
     @property
     def list_databases(
@@ -2035,6 +2647,34 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
         return self._stubs["create_db_system"]
 
     @property
+    def update_db_system(
+        self,
+    ) -> Callable[
+        [gco_db_system.UpdateDbSystemRequest], Awaitable[operations_pb2.Operation]
+    ]:
+        r"""Return a callable for the update db system method over gRPC.
+
+        Updates the ``labels`` of a single DbSystem.
+
+        Returns:
+            Callable[[~.UpdateDbSystemRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_db_system" not in self._stubs:
+            self._stubs["update_db_system"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateDbSystem",
+                request_serializer=gco_db_system.UpdateDbSystemRequest.serialize,
+                response_deserializer=operations_pb2.Operation.FromString,
+            )
+        return self._stubs["update_db_system"]
+
+    @property
     def delete_db_system(
         self,
     ) -> Callable[
@@ -2061,6 +2701,514 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 response_deserializer=operations_pb2.Operation.FromString,
             )
         return self._stubs["delete_db_system"]
+
+    @property
+    def list_goldengate_deployments(
+        self,
+    ) -> Callable[
+        [goldengate_deployment.ListGoldengateDeploymentsRequest],
+        Awaitable[goldengate_deployment.ListGoldengateDeploymentsResponse],
+    ]:
+        r"""Return a callable for the list goldengate deployments method over gRPC.
+
+        Lists all the GoldengateDeployments for the given
+        project and location.
+
+        Returns:
+            Callable[[~.ListGoldengateDeploymentsRequest],
+                    Awaitable[~.ListGoldengateDeploymentsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_goldengate_deployments" not in self._stubs:
+            self._stubs["list_goldengate_deployments"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/ListGoldengateDeployments",
+                    request_serializer=goldengate_deployment.ListGoldengateDeploymentsRequest.serialize,
+                    response_deserializer=goldengate_deployment.ListGoldengateDeploymentsResponse.deserialize,
+                )
+            )
+        return self._stubs["list_goldengate_deployments"]
+
+    @property
+    def get_goldengate_deployment(
+        self,
+    ) -> Callable[
+        [goldengate_deployment.GetGoldengateDeploymentRequest],
+        Awaitable[goldengate_deployment.GoldengateDeployment],
+    ]:
+        r"""Return a callable for the get goldengate deployment method over gRPC.
+
+        Gets details of a single GoldengateDeployment.
+
+        Returns:
+            Callable[[~.GetGoldengateDeploymentRequest],
+                    Awaitable[~.GoldengateDeployment]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_goldengate_deployment" not in self._stubs:
+            self._stubs["get_goldengate_deployment"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/GetGoldengateDeployment",
+                request_serializer=goldengate_deployment.GetGoldengateDeploymentRequest.serialize,
+                response_deserializer=goldengate_deployment.GoldengateDeployment.deserialize,
+            )
+        return self._stubs["get_goldengate_deployment"]
+
+    @property
+    def create_goldengate_deployment(
+        self,
+    ) -> Callable[
+        [gco_goldengate_deployment.CreateGoldengateDeploymentRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the create goldengate deployment method over gRPC.
+
+        Creates a new GoldengateDeployment in a given project
+        and location.
+
+        Returns:
+            Callable[[~.CreateGoldengateDeploymentRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_goldengate_deployment" not in self._stubs:
+            self._stubs["create_goldengate_deployment"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/CreateGoldengateDeployment",
+                    request_serializer=gco_goldengate_deployment.CreateGoldengateDeploymentRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["create_goldengate_deployment"]
+
+    @property
+    def update_goldengate_deployment(
+        self,
+    ) -> Callable[
+        [gco_goldengate_deployment.UpdateGoldengateDeploymentRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update goldengate deployment method over gRPC.
+
+        Updates the ``labels`` of a single GoldengateDeployment.
+
+        Returns:
+            Callable[[~.UpdateGoldengateDeploymentRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_goldengate_deployment" not in self._stubs:
+            self._stubs["update_goldengate_deployment"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateGoldengateDeployment",
+                    request_serializer=gco_goldengate_deployment.UpdateGoldengateDeploymentRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_goldengate_deployment"]
+
+    @property
+    def delete_goldengate_deployment(
+        self,
+    ) -> Callable[
+        [goldengate_deployment.DeleteGoldengateDeploymentRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the delete goldengate deployment method over gRPC.
+
+        Deletes a single GoldengateDeployment.
+
+        Returns:
+            Callable[[~.DeleteGoldengateDeploymentRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_goldengate_deployment" not in self._stubs:
+            self._stubs["delete_goldengate_deployment"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/DeleteGoldengateDeployment",
+                    request_serializer=goldengate_deployment.DeleteGoldengateDeploymentRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["delete_goldengate_deployment"]
+
+    @property
+    def stop_goldengate_deployment(
+        self,
+    ) -> Callable[
+        [goldengate_deployment.StopGoldengateDeploymentRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the stop goldengate deployment method over gRPC.
+
+        Stops a single GoldengateDeployment.
+
+        Returns:
+            Callable[[~.StopGoldengateDeploymentRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "stop_goldengate_deployment" not in self._stubs:
+            self._stubs["stop_goldengate_deployment"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/StopGoldengateDeployment",
+                    request_serializer=goldengate_deployment.StopGoldengateDeploymentRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["stop_goldengate_deployment"]
+
+    @property
+    def start_goldengate_deployment(
+        self,
+    ) -> Callable[
+        [goldengate_deployment.StartGoldengateDeploymentRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the start goldengate deployment method over gRPC.
+
+        Starts a single GoldengateDeployment.
+
+        Returns:
+            Callable[[~.StartGoldengateDeploymentRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "start_goldengate_deployment" not in self._stubs:
+            self._stubs["start_goldengate_deployment"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/StartGoldengateDeployment",
+                    request_serializer=goldengate_deployment.StartGoldengateDeploymentRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["start_goldengate_deployment"]
+
+    @property
+    def list_goldengate_connections(
+        self,
+    ) -> Callable[
+        [goldengate_connection.ListGoldengateConnectionsRequest],
+        Awaitable[goldengate_connection.ListGoldengateConnectionsResponse],
+    ]:
+        r"""Return a callable for the list goldengate connections method over gRPC.
+
+        Lists all the GoldengateConnections for the given
+        project and location.
+
+        Returns:
+            Callable[[~.ListGoldengateConnectionsRequest],
+                    Awaitable[~.ListGoldengateConnectionsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_goldengate_connections" not in self._stubs:
+            self._stubs["list_goldengate_connections"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/ListGoldengateConnections",
+                    request_serializer=goldengate_connection.ListGoldengateConnectionsRequest.serialize,
+                    response_deserializer=goldengate_connection.ListGoldengateConnectionsResponse.deserialize,
+                )
+            )
+        return self._stubs["list_goldengate_connections"]
+
+    @property
+    def get_goldengate_connection(
+        self,
+    ) -> Callable[
+        [goldengate_connection.GetGoldengateConnectionRequest],
+        Awaitable[goldengate_connection.GoldengateConnection],
+    ]:
+        r"""Return a callable for the get goldengate connection method over gRPC.
+
+        Gets details of a single GoldengateConnection.
+
+        Returns:
+            Callable[[~.GetGoldengateConnectionRequest],
+                    Awaitable[~.GoldengateConnection]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_goldengate_connection" not in self._stubs:
+            self._stubs["get_goldengate_connection"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/GetGoldengateConnection",
+                request_serializer=goldengate_connection.GetGoldengateConnectionRequest.serialize,
+                response_deserializer=goldengate_connection.GoldengateConnection.deserialize,
+            )
+        return self._stubs["get_goldengate_connection"]
+
+    @property
+    def create_goldengate_connection(
+        self,
+    ) -> Callable[
+        [gco_goldengate_connection.CreateGoldengateConnectionRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the create goldengate connection method over gRPC.
+
+        Creates a new GoldengateConnection in a given project
+        and location.
+
+        Returns:
+            Callable[[~.CreateGoldengateConnectionRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_goldengate_connection" not in self._stubs:
+            self._stubs["create_goldengate_connection"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/CreateGoldengateConnection",
+                    request_serializer=gco_goldengate_connection.CreateGoldengateConnectionRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["create_goldengate_connection"]
+
+    @property
+    def update_goldengate_connection(
+        self,
+    ) -> Callable[
+        [gco_goldengate_connection.UpdateGoldengateConnectionRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update goldengate connection method over gRPC.
+
+        Updates the ``labels`` of a single GoldengateConnection.
+
+        Returns:
+            Callable[[~.UpdateGoldengateConnectionRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_goldengate_connection" not in self._stubs:
+            self._stubs["update_goldengate_connection"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateGoldengateConnection",
+                    request_serializer=gco_goldengate_connection.UpdateGoldengateConnectionRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_goldengate_connection"]
+
+    @property
+    def delete_goldengate_connection(
+        self,
+    ) -> Callable[
+        [goldengate_connection.DeleteGoldengateConnectionRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the delete goldengate connection method over gRPC.
+
+        Deletes a single GoldengateConnection.
+
+        Returns:
+            Callable[[~.DeleteGoldengateConnectionRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_goldengate_connection" not in self._stubs:
+            self._stubs["delete_goldengate_connection"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/DeleteGoldengateConnection",
+                    request_serializer=goldengate_connection.DeleteGoldengateConnectionRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["delete_goldengate_connection"]
+
+    @property
+    def list_goldengate_deployment_versions(
+        self,
+    ) -> Callable[
+        [goldengate_deployment_version.ListGoldengateDeploymentVersionsRequest],
+        Awaitable[
+            goldengate_deployment_version.ListGoldengateDeploymentVersionsResponse
+        ],
+    ]:
+        r"""Return a callable for the list goldengate deployment
+        versions method over gRPC.
+
+        Lists GoldengateDeploymentVersions in a given project
+        and location.
+
+        Returns:
+            Callable[[~.ListGoldengateDeploymentVersionsRequest],
+                    Awaitable[~.ListGoldengateDeploymentVersionsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_goldengate_deployment_versions" not in self._stubs:
+            self._stubs["list_goldengate_deployment_versions"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/ListGoldengateDeploymentVersions",
+                    request_serializer=goldengate_deployment_version.ListGoldengateDeploymentVersionsRequest.serialize,
+                    response_deserializer=goldengate_deployment_version.ListGoldengateDeploymentVersionsResponse.deserialize,
+                )
+            )
+        return self._stubs["list_goldengate_deployment_versions"]
+
+    @property
+    def list_goldengate_deployment_types(
+        self,
+    ) -> Callable[
+        [goldengate_deployment_type.ListGoldengateDeploymentTypesRequest],
+        Awaitable[goldengate_deployment_type.ListGoldengateDeploymentTypesResponse],
+    ]:
+        r"""Return a callable for the list goldengate deployment
+        types method over gRPC.
+
+        Lists GoldenGateDeploymentTypes in a given project
+        and location.
+
+        Returns:
+            Callable[[~.ListGoldengateDeploymentTypesRequest],
+                    Awaitable[~.ListGoldengateDeploymentTypesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_goldengate_deployment_types" not in self._stubs:
+            self._stubs["list_goldengate_deployment_types"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/ListGoldengateDeploymentTypes",
+                    request_serializer=goldengate_deployment_type.ListGoldengateDeploymentTypesRequest.serialize,
+                    response_deserializer=goldengate_deployment_type.ListGoldengateDeploymentTypesResponse.deserialize,
+                )
+            )
+        return self._stubs["list_goldengate_deployment_types"]
+
+    @property
+    def list_goldengate_deployment_environments(
+        self,
+    ) -> Callable[
+        [goldengate_deployment_environment.ListGoldengateDeploymentEnvironmentsRequest],
+        Awaitable[
+            goldengate_deployment_environment.ListGoldengateDeploymentEnvironmentsResponse
+        ],
+    ]:
+        r"""Return a callable for the list goldengate deployment
+        environments method over gRPC.
+
+        Lists GoldengateDeploymentEnvironments in a given
+        project and location.
+
+        Returns:
+            Callable[[~.ListGoldengateDeploymentEnvironmentsRequest],
+                    Awaitable[~.ListGoldengateDeploymentEnvironmentsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_goldengate_deployment_environments" not in self._stubs:
+            self._stubs["list_goldengate_deployment_environments"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/ListGoldengateDeploymentEnvironments",
+                    request_serializer=goldengate_deployment_environment.ListGoldengateDeploymentEnvironmentsRequest.serialize,
+                    response_deserializer=goldengate_deployment_environment.ListGoldengateDeploymentEnvironmentsResponse.deserialize,
+                )
+            )
+        return self._stubs["list_goldengate_deployment_environments"]
+
+    @property
+    def list_goldengate_connection_types(
+        self,
+    ) -> Callable[
+        [goldengate_connection_type.ListGoldengateConnectionTypesRequest],
+        Awaitable[goldengate_connection_type.ListGoldengateConnectionTypesResponse],
+    ]:
+        r"""Return a callable for the list goldengate connection
+        types method over gRPC.
+
+        Lists GoldengateConnectionTypes in a given project
+        and location.
+
+        Returns:
+            Callable[[~.ListGoldengateConnectionTypesRequest],
+                    Awaitable[~.ListGoldengateConnectionTypesResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_goldengate_connection_types" not in self._stubs:
+            self._stubs["list_goldengate_connection_types"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/ListGoldengateConnectionTypes",
+                    request_serializer=goldengate_connection_type.ListGoldengateConnectionTypesRequest.serialize,
+                    response_deserializer=goldengate_connection_type.ListGoldengateConnectionTypesResponse.deserialize,
+                )
+            )
+        return self._stubs["list_goldengate_connection_types"]
 
     @property
     def list_db_versions(
@@ -2122,6 +3270,422 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
             )
         return self._stubs["list_database_character_sets"]
 
+    @property
+    def list_goldengate_connection_assignments(
+        self,
+    ) -> Callable[
+        [goldengate_connection_assignment.ListGoldengateConnectionAssignmentsRequest],
+        Awaitable[
+            goldengate_connection_assignment.ListGoldengateConnectionAssignmentsResponse
+        ],
+    ]:
+        r"""Return a callable for the list goldengate connection
+        assignments method over gRPC.
+
+        Lists GoldengateConnectionAssignments in a given
+        project and location.
+
+        Returns:
+            Callable[[~.ListGoldengateConnectionAssignmentsRequest],
+                    Awaitable[~.ListGoldengateConnectionAssignmentsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_goldengate_connection_assignments" not in self._stubs:
+            self._stubs["list_goldengate_connection_assignments"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/ListGoldengateConnectionAssignments",
+                    request_serializer=goldengate_connection_assignment.ListGoldengateConnectionAssignmentsRequest.serialize,
+                    response_deserializer=goldengate_connection_assignment.ListGoldengateConnectionAssignmentsResponse.deserialize,
+                )
+            )
+        return self._stubs["list_goldengate_connection_assignments"]
+
+    @property
+    def get_goldengate_connection_assignment(
+        self,
+    ) -> Callable[
+        [goldengate_connection_assignment.GetGoldengateConnectionAssignmentRequest],
+        Awaitable[goldengate_connection_assignment.GoldengateConnectionAssignment],
+    ]:
+        r"""Return a callable for the get goldengate connection
+        assignment method over gRPC.
+
+        Gets details of a single
+        GoldengateConnectionAssignment.
+
+        Returns:
+            Callable[[~.GetGoldengateConnectionAssignmentRequest],
+                    Awaitable[~.GoldengateConnectionAssignment]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_goldengate_connection_assignment" not in self._stubs:
+            self._stubs["get_goldengate_connection_assignment"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/GetGoldengateConnectionAssignment",
+                    request_serializer=goldengate_connection_assignment.GetGoldengateConnectionAssignmentRequest.serialize,
+                    response_deserializer=goldengate_connection_assignment.GoldengateConnectionAssignment.deserialize,
+                )
+            )
+        return self._stubs["get_goldengate_connection_assignment"]
+
+    @property
+    def create_goldengate_connection_assignment(
+        self,
+    ) -> Callable[
+        [
+            gco_goldengate_connection_assignment.CreateGoldengateConnectionAssignmentRequest
+        ],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the create goldengate connection
+        assignment method over gRPC.
+
+        Creates a new GoldengateConnectionAssignment in a
+        given project and location.
+
+        Returns:
+            Callable[[~.CreateGoldengateConnectionAssignmentRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_goldengate_connection_assignment" not in self._stubs:
+            self._stubs["create_goldengate_connection_assignment"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/CreateGoldengateConnectionAssignment",
+                    request_serializer=gco_goldengate_connection_assignment.CreateGoldengateConnectionAssignmentRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["create_goldengate_connection_assignment"]
+
+    @property
+    def update_goldengate_connection_assignment(
+        self,
+    ) -> Callable[
+        [
+            gco_goldengate_connection_assignment.UpdateGoldengateConnectionAssignmentRequest
+        ],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update goldengate connection
+        assignment method over gRPC.
+
+        Updates the ``labels`` of a single
+        GoldengateConnectionAssignment.
+
+        Returns:
+            Callable[[~.UpdateGoldengateConnectionAssignmentRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_goldengate_connection_assignment" not in self._stubs:
+            self._stubs["update_goldengate_connection_assignment"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateGoldengateConnectionAssignment",
+                    request_serializer=gco_goldengate_connection_assignment.UpdateGoldengateConnectionAssignmentRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_goldengate_connection_assignment"]
+
+    @property
+    def delete_goldengate_connection_assignment(
+        self,
+    ) -> Callable[
+        [goldengate_connection_assignment.DeleteGoldengateConnectionAssignmentRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the delete goldengate connection
+        assignment method over gRPC.
+
+        Deletes a single GoldengateConnectionAssignment.
+
+        Returns:
+            Callable[[~.DeleteGoldengateConnectionAssignmentRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_goldengate_connection_assignment" not in self._stubs:
+            self._stubs["delete_goldengate_connection_assignment"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/DeleteGoldengateConnectionAssignment",
+                    request_serializer=goldengate_connection_assignment.DeleteGoldengateConnectionAssignmentRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["delete_goldengate_connection_assignment"]
+
+    @property
+    def test_goldengate_connection_assignment(
+        self,
+    ) -> Callable[
+        [goldengate_connection_assignment.TestGoldengateConnectionAssignmentRequest],
+        Awaitable[
+            goldengate_connection_assignment.TestGoldengateConnectionAssignmentResponse
+        ],
+    ]:
+        r"""Return a callable for the test goldengate connection
+        assignment method over gRPC.
+
+        Tests a single GoldengateConnectionAssignment.
+
+        Returns:
+            Callable[[~.TestGoldengateConnectionAssignmentRequest],
+                    Awaitable[~.TestGoldengateConnectionAssignmentResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "test_goldengate_connection_assignment" not in self._stubs:
+            self._stubs["test_goldengate_connection_assignment"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/TestGoldengateConnectionAssignment",
+                    request_serializer=goldengate_connection_assignment.TestGoldengateConnectionAssignmentRequest.serialize,
+                    response_deserializer=goldengate_connection_assignment.TestGoldengateConnectionAssignmentResponse.deserialize,
+                )
+            )
+        return self._stubs["test_goldengate_connection_assignment"]
+
+    @property
+    def list_database_connections(
+        self,
+    ) -> Callable[
+        [database_connection.ListDatabaseConnectionsRequest],
+        Awaitable[database_connection.ListDatabaseConnectionsResponse],
+    ]:
+        r"""Return a callable for the list database connections method over gRPC.
+
+        Lists DatabaseConnections in a given project and
+        location.
+
+        Returns:
+            Callable[[~.ListDatabaseConnectionsRequest],
+                    Awaitable[~.ListDatabaseConnectionsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_database_connections" not in self._stubs:
+            self._stubs["list_database_connections"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/ListDatabaseConnections",
+                request_serializer=database_connection.ListDatabaseConnectionsRequest.serialize,
+                response_deserializer=database_connection.ListDatabaseConnectionsResponse.deserialize,
+            )
+        return self._stubs["list_database_connections"]
+
+    @property
+    def get_database_connection(
+        self,
+    ) -> Callable[
+        [database_connection.GetDatabaseConnectionRequest],
+        Awaitable[database_connection.DatabaseConnection],
+    ]:
+        r"""Return a callable for the get database connection method over gRPC.
+
+        Gets details of a single DatabaseConnection.
+
+        Returns:
+            Callable[[~.GetDatabaseConnectionRequest],
+                    Awaitable[~.DatabaseConnection]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_database_connection" not in self._stubs:
+            self._stubs["get_database_connection"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/GetDatabaseConnection",
+                request_serializer=database_connection.GetDatabaseConnectionRequest.serialize,
+                response_deserializer=database_connection.DatabaseConnection.deserialize,
+            )
+        return self._stubs["get_database_connection"]
+
+    @property
+    def create_database_connection(
+        self,
+    ) -> Callable[
+        [gco_database_connection.CreateDatabaseConnectionRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the create database connection method over gRPC.
+
+        Creates a new DatabaseConnection in a given project
+        and location.
+
+        Returns:
+            Callable[[~.CreateDatabaseConnectionRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_database_connection" not in self._stubs:
+            self._stubs["create_database_connection"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/CreateDatabaseConnection",
+                    request_serializer=gco_database_connection.CreateDatabaseConnectionRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["create_database_connection"]
+
+    @property
+    def update_database_connection(
+        self,
+    ) -> Callable[
+        [gco_database_connection.UpdateDatabaseConnectionRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the update database connection method over gRPC.
+
+        Updates the parameters of a single
+        DatabaseConnection.
+
+        Returns:
+            Callable[[~.UpdateDatabaseConnectionRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_database_connection" not in self._stubs:
+            self._stubs["update_database_connection"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/UpdateDatabaseConnection",
+                    request_serializer=gco_database_connection.UpdateDatabaseConnectionRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["update_database_connection"]
+
+    @property
+    def delete_database_connection(
+        self,
+    ) -> Callable[
+        [database_connection.DeleteDatabaseConnectionRequest],
+        Awaitable[operations_pb2.Operation],
+    ]:
+        r"""Return a callable for the delete database connection method over gRPC.
+
+        Deletes a single DatabaseConnection.
+
+        Returns:
+            Callable[[~.DeleteDatabaseConnectionRequest],
+                    Awaitable[~.Operation]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_database_connection" not in self._stubs:
+            self._stubs["delete_database_connection"] = (
+                self._logged_channel.unary_unary(
+                    "/google.cloud.oracledatabase.v1.OracleDatabase/DeleteDatabaseConnection",
+                    request_serializer=database_connection.DeleteDatabaseConnectionRequest.serialize,
+                    response_deserializer=operations_pb2.Operation.FromString,
+                )
+            )
+        return self._stubs["delete_database_connection"]
+
+    @property
+    def test_database_connection(
+        self,
+    ) -> Callable[
+        [database_connection.TestDatabaseConnectionRequest],
+        Awaitable[database_connection.TestDatabaseConnectionResponse],
+    ]:
+        r"""Return a callable for the test database connection method over gRPC.
+
+        Tests connectivity of a DatabaseConnection.
+
+        Returns:
+            Callable[[~.TestDatabaseConnectionRequest],
+                    Awaitable[~.TestDatabaseConnectionResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "test_database_connection" not in self._stubs:
+            self._stubs["test_database_connection"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/TestDatabaseConnection",
+                request_serializer=database_connection.TestDatabaseConnectionRequest.serialize,
+                response_deserializer=database_connection.TestDatabaseConnectionResponse.deserialize,
+            )
+        return self._stubs["test_database_connection"]
+
+    @property
+    def execute_sql(
+        self,
+    ) -> Callable[
+        [gco_execute_sql.ExecuteSqlRequest],
+        Awaitable[gco_execute_sql.ExecuteSqlResponse],
+    ]:
+        r"""Return a callable for the execute sql method over gRPC.
+
+        Executes a SQL statement on a DatabaseConnection.
+
+        Returns:
+            Callable[[~.ExecuteSqlRequest],
+                    Awaitable[~.ExecuteSqlResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "execute_sql" not in self._stubs:
+            self._stubs["execute_sql"] = self._logged_channel.unary_unary(
+                "/google.cloud.oracledatabase.v1.OracleDatabase/ExecuteSql",
+                request_serializer=gco_execute_sql.ExecuteSqlRequest.serialize,
+                response_deserializer=gco_execute_sql.ExecuteSqlResponse.deserialize,
+            )
+        return self._stubs["execute_sql"]
+
     def _prep_wrapped_messages(self, client_info):
         """Precompute the wrapped methods, overriding the base class method to use async wrappers."""
         self._wrapped_methods = {
@@ -2160,8 +3724,18 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.update_cloud_exadata_infrastructure: self._wrap_method(
+                self.update_cloud_exadata_infrastructure,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.delete_cloud_exadata_infrastructure: self._wrap_method(
                 self.delete_cloud_exadata_infrastructure,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.configure_exascale_cloud_exadata_infrastructure: self._wrap_method(
+                self.configure_exascale_cloud_exadata_infrastructure,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -2200,13 +3774,53 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.update_cloud_vm_cluster: self._wrap_method(
+                self.update_cloud_vm_cluster,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.delete_cloud_vm_cluster: self._wrap_method(
                 self.delete_cloud_vm_cluster,
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.enable_cloud_vm_cluster_identity_connector: self._wrap_method(
+                self.enable_cloud_vm_cluster_identity_connector,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.disable_cloud_vm_cluster_identity_connector: self._wrap_method(
+                self.disable_cloud_vm_cluster_identity_connector,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.enable_exadb_vm_cluster_identity_connector: self._wrap_method(
+                self.enable_exadb_vm_cluster_identity_connector,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.disable_exadb_vm_cluster_identity_connector: self._wrap_method(
+                self.disable_exadb_vm_cluster_identity_connector,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.list_entitlements: self._wrap_method(
                 self.list_entitlements,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_flex_components: self._wrap_method(
+                self.list_flex_components,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
                     maximum=10.0,
@@ -2420,6 +4034,16 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.refresh_autonomous_database: self._wrap_method(
+                self.refresh_autonomous_database,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_autonomous_database_refreshable_clones: self._wrap_method(
+                self.get_autonomous_database_refreshable_clones,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.list_odb_networks: self._wrap_method(
                 self.list_odb_networks,
                 default_retry=retries.AsyncRetry(
@@ -2452,6 +4076,11 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
             ),
             self.create_odb_network: self._wrap_method(
                 self.create_odb_network,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_odb_network: self._wrap_method(
+                self.update_odb_network,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -2495,8 +4124,58 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.update_odb_subnet: self._wrap_method(
+                self.update_odb_subnet,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.delete_odb_subnet: self._wrap_method(
                 self.delete_odb_subnet,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_odb_dns_zones: self._wrap_method(
+                self.list_odb_dns_zones,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_odb_dns_zone: self._wrap_method(
+                self.get_odb_dns_zone,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.create_odb_dns_zone: self._wrap_method(
+                self.create_odb_dns_zone,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_odb_dns_zone: self._wrap_method(
+                self.update_odb_dns_zone,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_odb_dns_zone: self._wrap_method(
+                self.delete_odb_dns_zone,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -2585,6 +4264,11 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.update_exascale_db_storage_vault: self._wrap_method(
+                self.update_exascale_db_storage_vault,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.delete_exascale_db_storage_vault: self._wrap_method(
                 self.delete_exascale_db_storage_vault,
                 default_timeout=None,
@@ -2592,6 +4276,21 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
             ),
             self.list_db_system_initial_storage_sizes: self._wrap_method(
                 self.list_db_system_initial_storage_sizes,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_db_system_compute_performances: self._wrap_method(
+                self.list_db_system_compute_performances,
                 default_retry=retries.AsyncRetry(
                     initial=1.0,
                     maximum=10.0,
@@ -2700,9 +4399,174 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                 default_timeout=None,
                 client_info=client_info,
             ),
+            self.update_db_system: self._wrap_method(
+                self.update_db_system,
+                default_timeout=None,
+                client_info=client_info,
+            ),
             self.delete_db_system: self._wrap_method(
                 self.delete_db_system,
                 default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_goldengate_deployments: self._wrap_method(
+                self.list_goldengate_deployments,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_goldengate_deployment: self._wrap_method(
+                self.get_goldengate_deployment,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.create_goldengate_deployment: self._wrap_method(
+                self.create_goldengate_deployment,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_goldengate_deployment: self._wrap_method(
+                self.update_goldengate_deployment,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_goldengate_deployment: self._wrap_method(
+                self.delete_goldengate_deployment,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.stop_goldengate_deployment: self._wrap_method(
+                self.stop_goldengate_deployment,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.start_goldengate_deployment: self._wrap_method(
+                self.start_goldengate_deployment,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_goldengate_connections: self._wrap_method(
+                self.list_goldengate_connections,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_goldengate_connection: self._wrap_method(
+                self.get_goldengate_connection,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.create_goldengate_connection: self._wrap_method(
+                self.create_goldengate_connection,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_goldengate_connection: self._wrap_method(
+                self.update_goldengate_connection,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_goldengate_connection: self._wrap_method(
+                self.delete_goldengate_connection,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_goldengate_deployment_versions: self._wrap_method(
+                self.list_goldengate_deployment_versions,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_goldengate_deployment_types: self._wrap_method(
+                self.list_goldengate_deployment_types,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_goldengate_deployment_environments: self._wrap_method(
+                self.list_goldengate_deployment_environments,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_goldengate_connection_types: self._wrap_method(
+                self.list_goldengate_connection_types,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
                 client_info=client_info,
             ),
             self.list_db_versions: self._wrap_method(
@@ -2733,6 +4597,111 @@ class OracleDatabaseGrpcAsyncIOTransport(OracleDatabaseTransport):
                     deadline=60.0,
                 ),
                 default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.list_goldengate_connection_assignments: self._wrap_method(
+                self.list_goldengate_connection_assignments,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_goldengate_connection_assignment: self._wrap_method(
+                self.get_goldengate_connection_assignment,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.create_goldengate_connection_assignment: self._wrap_method(
+                self.create_goldengate_connection_assignment,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_goldengate_connection_assignment: self._wrap_method(
+                self.update_goldengate_connection_assignment,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_goldengate_connection_assignment: self._wrap_method(
+                self.delete_goldengate_connection_assignment,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.test_goldengate_connection_assignment: self._wrap_method(
+                self.test_goldengate_connection_assignment,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_database_connections: self._wrap_method(
+                self.list_database_connections,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.get_database_connection: self._wrap_method(
+                self.get_database_connection,
+                default_retry=retries.AsyncRetry(
+                    initial=1.0,
+                    maximum=10.0,
+                    multiplier=1.3,
+                    predicate=retries.if_exception_type(
+                        core_exceptions.DeadlineExceeded,
+                        core_exceptions.ServiceUnavailable,
+                    ),
+                    deadline=60.0,
+                ),
+                default_timeout=60.0,
+                client_info=client_info,
+            ),
+            self.create_database_connection: self._wrap_method(
+                self.create_database_connection,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_database_connection: self._wrap_method(
+                self.update_database_connection,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_database_connection: self._wrap_method(
+                self.delete_database_connection,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.test_database_connection: self._wrap_method(
+                self.test_database_connection,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.execute_sql: self._wrap_method(
+                self.execute_sql,
+                default_timeout=None,
                 client_info=client_info,
             ),
             self.get_location: self._wrap_method(

@@ -21,9 +21,8 @@ import datetime
 import functools
 import operator
 import typing
-from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union, Sequence
-
 import warnings
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple, Union
 
 try:
     import pandas  # type: ignore
@@ -56,30 +55,34 @@ else:
     _read_wkt = wkt.loads
 
 import google.api_core.exceptions
-from google.api_core.page_iterator import HTTPIterator
-
 import google.cloud._helpers  # type: ignore
-from google.cloud.bigquery import _helpers
-from google.cloud.bigquery import _pandas_helpers
-from google.cloud.bigquery import _versions_helpers
+from google.api_core.page_iterator import HTTPIterator
+from google.cloud.bigquery import (
+    _arrow_query,
+    _helpers,
+    _pandas_helpers,
+    _string_references,
+    _versions_helpers,
+    external_config,
+)
 from google.cloud.bigquery import exceptions as bq_exceptions
+from google.cloud.bigquery import schema as _schema
 from google.cloud.bigquery._tqdm_helpers import get_progress_bar
 from google.cloud.bigquery.encryption_configuration import EncryptionConfiguration
-from google.cloud.bigquery.enums import DefaultPandasDTypes
+from google.cloud.bigquery.enums import DefaultPandasDTypes, QueryResultsFormat
 from google.cloud.bigquery.external_config import ExternalConfig
-from google.cloud.bigquery import schema as _schema
-from google.cloud.bigquery.schema import _build_schema_resource
-from google.cloud.bigquery.schema import _parse_schema_resource
-from google.cloud.bigquery.schema import _to_schema_fields
-from google.cloud.bigquery import external_config
-from google.cloud.bigquery import _string_references
+from google.cloud.bigquery.schema import (
+    _build_schema_resource,
+    _parse_schema_resource,
+    _to_schema_fields,
+)
 
 if typing.TYPE_CHECKING:  # pragma: NO COVER
     # Unconditionally import optional dependencies again to tell pytype that
     # they are not None, avoiding false "no attribute" errors.
+    import geopandas  # type: ignore
     import pandas
     import pyarrow
-    import geopandas  # type: ignore
     from google.cloud import bigquery_storage  # type: ignore
     from google.cloud.bigquery.dataset import DatasetReference
 
@@ -104,10 +107,14 @@ _NO_SUPPORTED_DTYPE = (
     "because the necessary `__from_arrow__` attribute is missing."
 )
 
-_RANGE_PYARROW_WARNING = (
-    "Unable to represent RANGE schema as struct using pandas ArrowDtype. Using "
-    "`object` instead. To use ArrowDtype, use pandas >= 1.5 and "
-    "pyarrow >= 10.0.1."
+_TO_DATAFRAME_DEPRECATED = (
+    "Retrieving DataFrames via google-cloud-bigquery is deprecated. "
+    "For direct, optimized access, please call 'pandas_gbq.read_gbq()' directly."
+)
+
+_CANNOT_ITERATE_ARROW_ERROR = (
+    "Cannot iterate over non-arrow results when queryResultsFormat is ARROW. "
+    "Use to_arrow_iterable() or to_arrow() instead."
 )
 
 # How many of the total rows need to be downloaded already for us to skip
@@ -162,6 +169,18 @@ def _view_use_legacy_sql_getter(
         # The server-side default for useLegacySql is True.
         return True
     return None  # explicit return statement to appease mypy
+
+
+def _disallow_when_arrow(func):
+    """Decorator that disallows iteration/access when queryResultsFormat is ARROW."""
+
+    @functools.wraps(func)
+    def wrapper(self, *args, **kwargs):
+        if self._query_results_format == QueryResultsFormat.ARROW.value:
+            raise ValueError(_CANNOT_ITERATE_ARROW_ERROR)
+        return func(self, *args, **kwargs)
+
+    return wrapper
 
 
 class _TableBase:
@@ -797,7 +816,7 @@ class Table(_TableBase):
             api_repr = value.to_api_repr()
         elif value is not None:
             raise ValueError(
-                "value must be google.cloud.bigquery.table.TimePartitioning " "or None"
+                "value must be google.cloud.bigquery.table.TimePartitioning or None"
             )
         self._properties[self._PROPERTY_TO_API_FIELD["time_partitioning"]] = api_repr
 
@@ -1885,6 +1904,9 @@ class RowIterator(HTTPIterator):
             If representing query results, the start time of the associated query.
         ended (Optional[datetime.datetime]):
             If representing query results, the end time of the associated query.
+        arrow_serialization_options (Optional[Dict[str, str]]):
+            The ``arrowSerializationOptions`` sent on ``jobs.query`` for
+            ``ARROW`` results. ``ReadRows`` requests the same options.
     """
 
     def __init__(
@@ -1912,6 +1934,9 @@ class RowIterator(HTTPIterator):
         created: Optional[datetime.datetime] = None,
         started: Optional[datetime.datetime] = None,
         ended: Optional[datetime.datetime] = None,
+        query_results_format: Optional[str] = None,
+        *,
+        arrow_serialization_options: Optional[Dict[str, str]] = None,
     ):
         super(RowIterator, self).__init__(
             client,
@@ -1945,6 +1970,24 @@ class RowIterator(HTTPIterator):
         self._job_created = created
         self._job_started = started
         self._job_ended = ended
+        self._query_results_format = query_results_format
+        self._arrow_serialization_options = arrow_serialization_options
+        # Set by query_and_wait() if the query wrote to a destination table
+        # set in its job config.
+        self._explicit_destination = False
+
+    @property
+    @_disallow_when_arrow
+    def pages(self):
+        return super().pages
+
+    @_disallow_when_arrow
+    def __iter__(self):
+        return super().__iter__()
+
+    @_disallow_when_arrow
+    def __next__(self):
+        return super().__next__()
 
     @property
     def _billing_project(self) -> Optional[str]:
@@ -2112,15 +2155,16 @@ class RowIterator(HTTPIterator):
 
         params = self._get_query_params()
 
-        # If the user has provided page_size and start_index, we need to pass
-        # start_index for the first page, but for all subsequent pages, we
-        # should not pass start_index. We make a shallow copy of params and do
-        # not alter the original, so if the user iterates the results again,
-        # start_index is preserved.
+        # If the user has provided start_index, we need to pass it for the
+        # first page, but once the server hands back a page token we should
+        # not pass start_index, because the server only allows one of them.
+        # This applies whether the pages come from page_size or from the
+        # server splitting a large result. We make a shallow copy of params
+        # and do not alter the original, so if the user iterates the results
+        # again, start_index is preserved.
         params_copy = copy.copy(params)
-        if self._page_size is not None:
-            if self.page_number and "startIndex" in params:
-                del params_copy["startIndex"]
+        if self.next_page_token is not None and "startIndex" in params:
+            del params_copy["startIndex"]
 
         return self.api_request(
             method=self._HTTP_METHOD, path=self.path, query_params=params_copy
@@ -2226,6 +2270,12 @@ class RowIterator(HTTPIterator):
 
         .. versionadded:: 2.31.0
         """
+        if self._query_results_format == QueryResultsFormat.ARROW.value:
+            return self._download_arrow_from_job_id(
+                bqstorage_client=bqstorage_client,
+                timeout=timeout,
+            )
+
         self._maybe_warn_max_results(bqstorage_client)
 
         bqstorage_download = functools.partial(
@@ -2249,6 +2299,32 @@ class RowIterator(HTTPIterator):
             bqstorage_download,
             tabledata_list_download,
             bqstorage_client=bqstorage_client,
+        )
+
+    def _download_arrow_from_job_id(
+        self,
+        bqstorage_client: Optional["bigquery_storage.BigQueryReadClient"] = None,
+        timeout: Optional[float] = None,
+    ) -> Iterator["pyarrow.RecordBatch"]:
+        """Yield Arrow record batches for query results formatted as ARROW.
+
+        First processes inline Arrow data in the initial page response (if present),
+        updating row offset and total row counts. If more rows remain, streams
+        remaining batches using the BigQuery Read API default job stream
+        (``projects/.../locations/.../jobs/.../streams/_default``).
+
+        Args:
+            bqstorage_client (Optional[bigquery_storage.BigQueryReadClient]):
+                Client for BigQuery Storage Read API. If None, the BigQuery
+                Storage client that the BigQuery client shares is used.
+            timeout (Optional[float]):
+                Timeout in seconds for read operations.
+
+        Yields:
+            pyarrow.RecordBatch: Record batches generated from the query result.
+        """
+        return _arrow_query.download_arrow_from_job(
+            self, bqstorage_client=bqstorage_client, timeout=timeout
         )
 
     # If changing the signature of this method, make sure to apply the same
@@ -2319,11 +2395,17 @@ class RowIterator(HTTPIterator):
         if pyarrow is None:
             raise ValueError(_NO_PYARROW_ERROR)
 
-        self._maybe_warn_max_results(bqstorage_client)
-
-        if not self._should_use_bqstorage(bqstorage_client, create_bqstorage_client):
+        if self._query_results_format == QueryResultsFormat.ARROW.value:
+            # ARROW results apply max_results themselves and read with the
+            # bqstorage_client they're given, so keep it.
             create_bqstorage_client = False
-            bqstorage_client = None
+        else:
+            self._maybe_warn_max_results(bqstorage_client)
+            if not self._should_use_bqstorage(
+                bqstorage_client, create_bqstorage_client
+            ):
+                create_bqstorage_client = False
+                bqstorage_client = None
 
         owns_bqstorage_client = False
         if not bqstorage_client and create_bqstorage_client:
@@ -2353,9 +2435,14 @@ class RowIterator(HTTPIterator):
                 progress_bar.close()
         finally:
             if owns_bqstorage_client:
-                bqstorage_client._transport.grpc_channel.close()  # type: ignore
+                # mypy: bqstorage_client is guaranteed to be not None when owns_bqstorage_client is True,
+                # but mypy cannot infer this correlation. We ignore the union-attr error here.
+                bqstorage_client._transport.close()  # type: ignore[union-attr]
 
-        if record_batches and bqstorage_client is not None:
+        if record_batches and (
+            bqstorage_client is not None
+            or self._query_results_format == QueryResultsFormat.ARROW.value
+        ):
             return pyarrow.Table.from_batches(record_batches)
         else:
             # No records (not record_batches), use schema based on BigQuery schema
@@ -2435,6 +2522,24 @@ class RowIterator(HTTPIterator):
 
         if dtypes is None:
             dtypes = {}
+
+        if self._query_results_format == QueryResultsFormat.ARROW.value:
+
+            def _batch_to_dataframe(batch):
+                df = batch.to_pandas()
+                if dtypes:
+                    for col, dtype in dtypes.items():
+                        if col in df.columns:
+                            df[col] = df[col].astype(dtype)
+                return df
+
+            return (
+                _batch_to_dataframe(batch)
+                for batch in self.to_arrow_iterable(
+                    bqstorage_client=bqstorage_client,
+                    timeout=timeout,
+                )
+            )
 
         self._maybe_warn_max_results(bqstorage_client)
 
@@ -2707,6 +2812,12 @@ class RowIterator(HTTPIterator):
                 is not supported dtype.
 
         """
+        warnings.warn(
+            _TO_DATAFRAME_DEPRECATED,
+            PendingDeprecationWarning,
+            stacklevel=2,
+        )
+
         _pandas_helpers.verify_pandas_imports()
 
         if geography_as_object and shapely is None:
@@ -2722,43 +2833,29 @@ class RowIterator(HTTPIterator):
             time_dtype = db_dtypes.TimeDtype()
 
         if range_date_dtype is DefaultPandasDTypes.RANGE_DATE_DTYPE:
-            if _versions_helpers.SUPPORTS_RANGE_PYARROW:
-                range_date_dtype = pandas.ArrowDtype(
-                    pyarrow.struct(
-                        [("start", pyarrow.date32()), ("end", pyarrow.date32())]
-                    )
-                )
-            else:
-                warnings.warn(_RANGE_PYARROW_WARNING)
-                range_date_dtype = None
+            range_date_dtype = pandas.ArrowDtype(
+                pyarrow.struct([("start", pyarrow.date32()), ("end", pyarrow.date32())])
+            )
 
         if range_datetime_dtype is DefaultPandasDTypes.RANGE_DATETIME_DTYPE:
-            if _versions_helpers.SUPPORTS_RANGE_PYARROW:
-                range_datetime_dtype = pandas.ArrowDtype(
-                    pyarrow.struct(
-                        [
-                            ("start", pyarrow.timestamp("us")),
-                            ("end", pyarrow.timestamp("us")),
-                        ]
-                    )
+            range_datetime_dtype = pandas.ArrowDtype(
+                pyarrow.struct(
+                    [
+                        ("start", pyarrow.timestamp("us")),
+                        ("end", pyarrow.timestamp("us")),
+                    ]
                 )
-            else:
-                warnings.warn(_RANGE_PYARROW_WARNING)
-                range_datetime_dtype = None
+            )
 
         if range_timestamp_dtype is DefaultPandasDTypes.RANGE_TIMESTAMP_DTYPE:
-            if _versions_helpers.SUPPORTS_RANGE_PYARROW:
-                range_timestamp_dtype = pandas.ArrowDtype(
-                    pyarrow.struct(
-                        [
-                            ("start", pyarrow.timestamp("us", tz="UTC")),
-                            ("end", pyarrow.timestamp("us", tz="UTC")),
-                        ]
-                    )
+            range_timestamp_dtype = pandas.ArrowDtype(
+                pyarrow.struct(
+                    [
+                        ("start", pyarrow.timestamp("us", tz="UTC")),
+                        ("end", pyarrow.timestamp("us", tz="UTC")),
+                    ]
                 )
-            else:
-                warnings.warn(_RANGE_PYARROW_WARNING)
-                range_timestamp_dtype = None
+            )
 
         if bool_dtype is not None and not hasattr(bool_dtype, "__from_arrow__"):
             raise ValueError("bool_dtype", _NO_SUPPORTED_DTYPE)
@@ -2793,9 +2890,16 @@ class RowIterator(HTTPIterator):
         if dtypes is None:
             dtypes = {}
 
-        self._maybe_warn_max_results(bqstorage_client)
+        # ARROW results apply max_results with the BigQuery Storage API too.
+        if self._query_results_format != QueryResultsFormat.ARROW.value:
+            self._maybe_warn_max_results(bqstorage_client)
 
-        if not self._should_use_bqstorage(bqstorage_client, create_bqstorage_client):
+        if (
+            self._query_results_format != QueryResultsFormat.ARROW.value
+            and not self._should_use_bqstorage(
+                bqstorage_client, create_bqstorage_client
+            )
+        ):
             create_bqstorage_client = False
             bqstorage_client = None
 
@@ -2988,8 +3092,7 @@ class RowIterator(HTTPIterator):
         )
         if not geography_columns:
             raise TypeError(
-                "There must be at least one GEOGRAPHY column"
-                " to create a GeoDataFrame"
+                "There must be at least one GEOGRAPHY column to create a GeoDataFrame"
             )
 
         if geography_column:
@@ -3007,18 +3110,24 @@ class RowIterator(HTTPIterator):
                 "one to use to create a GeoDataFrame"
             )
 
-        df = self.to_dataframe(
-            bqstorage_client,
-            dtypes,
-            progress_bar_type,
-            create_bqstorage_client,
-            geography_as_object=True,
-            bool_dtype=bool_dtype,
-            int_dtype=int_dtype,
-            float_dtype=float_dtype,
-            string_dtype=string_dtype,
-            timeout=timeout,
-        )
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                category=PendingDeprecationWarning,
+                message="Retrieving DataFrames via google-cloud-bigquery is deprecated.*",
+            )
+            df = self.to_dataframe(
+                bqstorage_client,
+                dtypes,
+                progress_bar_type,
+                create_bqstorage_client,
+                geography_as_object=True,
+                bool_dtype=bool_dtype,
+                int_dtype=int_dtype,
+                float_dtype=float_dtype,
+                string_dtype=string_dtype,
+                timeout=timeout,
+            )
 
         return geopandas.GeoDataFrame(
             df, crs=_COORDINATE_REFERENCE_SYSTEM, geometry=geography_column
@@ -3045,6 +3154,14 @@ class _EmptyRowIterator(RowIterator):
             **kwargs,
         )
         self._total_rows = 0
+
+    @_disallow_when_arrow
+    def __iter__(self):
+        return iter(())
+
+    @_disallow_when_arrow
+    def __next__(self):
+        raise StopIteration
 
     def to_arrow(
         self,
@@ -3112,6 +3229,11 @@ class _EmptyRowIterator(RowIterator):
         Returns:
             pandas.DataFrame: An empty :class:`~pandas.DataFrame`.
         """
+        warnings.warn(
+            _TO_DATAFRAME_DEPRECATED,
+            PendingDeprecationWarning,
+            stacklevel=2,
+        )
         _pandas_helpers.verify_pandas_imports()
         return pandas.DataFrame()
 
@@ -3217,10 +3339,9 @@ class _EmptyRowIterator(RowIterator):
         Returns:
             An iterator yielding a single empty :class:`~pyarrow.RecordBatch`.
         """
+        if pyarrow is None:
+            raise ValueError(_NO_PYARROW_ERROR)
         return iter((pyarrow.record_batch([]),))
-
-    def __iter__(self):
-        return iter(())
 
 
 class PartitionRange(object):

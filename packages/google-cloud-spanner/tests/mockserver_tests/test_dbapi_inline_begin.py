@@ -37,7 +37,6 @@ from google.cloud.spanner_v1 import (
     TypeCode,
 )
 from google.cloud.spanner_v1.database_sessions_manager import TransactionType
-from google.cloud.spanner_v1.testing.mock_spanner import SpannerServicer
 from tests.mockserver_tests.mock_server_test_base import (
     MockServerTestBase,
     aborted_status,
@@ -46,6 +45,7 @@ from tests.mockserver_tests.mock_server_test_base import (
     add_update_count,
     invalid_argument_status,
 )
+from tests.mockserver_tests.mock_spanner import SpannerServicer
 
 
 class TestDbapiInlineBegin(MockServerTestBase):

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# Copyright 2025 Google LLC
+# Copyright 2026 Google LLC
 #
 # Licensed under the Apache License, Version 2.0 (the "License");
 # you may not use this file except in compliance with the License.
@@ -13,18 +13,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-import os
-
-# try/except added for compatibility with python < 3.8
-try:
-    from unittest import mock
-    from unittest.mock import AsyncMock  # pragma: NO COVER
-except ImportError:  # pragma: NO COVER
-    import mock
-
+import asyncio
 import json
 import math
+import os
 from collections.abc import AsyncIterable, Iterable, Mapping, Sequence
+from unittest import mock
+from unittest.mock import AsyncMock
 
 import grpc
 import pytest
@@ -75,6 +70,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -115,180 +122,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert BigtableClient._get_default_mtls_endpoint(None) is None
-    assert BigtableClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    assert (
-        BigtableClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        BigtableClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        BigtableClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert BigtableClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert BigtableClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-
-
-def test__read_environment_variables():
-    assert BigtableClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert BigtableClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert BigtableClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                BigtableClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert BigtableClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert BigtableClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert BigtableClient._read_environment_variables() == (False, "always", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert BigtableClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            BigtableClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert BigtableClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert BigtableClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert BigtableClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert BigtableClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert BigtableClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert BigtableClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert BigtableClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert BigtableClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert BigtableClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert BigtableClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                BigtableClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert BigtableClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert BigtableClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -321,95 +167,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    BigtableClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(BigtableClient),
-)
-@mock.patch.object(
-    BigtableAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(BigtableAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = BigtableClient._DEFAULT_UNIVERSE
-    default_endpoint = BigtableClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = BigtableClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        BigtableClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        BigtableClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == BigtableClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BigtableClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        BigtableClient._get_api_endpoint(None, None, default_universe, "always")
-        == BigtableClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BigtableClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == BigtableClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        BigtableClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        BigtableClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        BigtableClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        BigtableClient._get_universe_domain(client_universe_domain, universe_domain_env)
-        == client_universe_domain
-    )
-    assert (
-        BigtableClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        BigtableClient._get_universe_domain(None, None)
-        == BigtableClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        BigtableClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -903,11 +660,19 @@ def test_bigtable_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -950,11 +715,19 @@ def test_bigtable_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1266,8 +1039,8 @@ def test_bigtable_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable.ReadRowsRequest,
-        dict,
+        bigtable.ReadRowsRequest(),
+        {},
     ],
 )
 def test_read_rows(request_type, transport: str = "grpc"):
@@ -1278,7 +1051,7 @@ def test_read_rows(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.read_rows), "__call__") as call:
@@ -1323,12 +1096,13 @@ def test_read_rows_non_empty_request_with_auto_populated_field():
         client.read_rows(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable.ReadRowsRequest(
+        request_msg = bigtable.ReadRowsRequest(
             table_name="table_name_value",
             authorized_view_name="authorized_view_name_value",
             materialized_view_name="materialized_view_name_value",
             app_profile_id="app_profile_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_read_rows_use_cached_wrapped_rpc():
@@ -1407,9 +1181,14 @@ async def test_read_rows_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_read_rows_async(
-    transport: str = "grpc_asyncio", request_type=bigtable.ReadRowsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable.ReadRowsRequest(),
+        {},
+    ],
+)
+async def test_read_rows_async(request_type, transport: str = "grpc_asyncio"):
     client = BigtableAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1417,7 +1196,7 @@ async def test_read_rows_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.read_rows), "__call__") as call:
@@ -1437,11 +1216,6 @@ async def test_read_rows_async(
     # Establish that the response is the type that we expect.
     message = await response.read()
     assert isinstance(message, bigtable.ReadRowsResponse)
-
-
-@pytest.mark.asyncio
-async def test_read_rows_async_from_dict():
-    await test_read_rows_async(request_type=dict)
 
 
 def test_read_rows_flattened():
@@ -1537,8 +1311,8 @@ async def test_read_rows_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable.SampleRowKeysRequest,
-        dict,
+        bigtable.SampleRowKeysRequest(),
+        {},
     ],
 )
 def test_sample_row_keys(request_type, transport: str = "grpc"):
@@ -1549,7 +1323,7 @@ def test_sample_row_keys(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.sample_row_keys), "__call__") as call:
@@ -1594,12 +1368,13 @@ def test_sample_row_keys_non_empty_request_with_auto_populated_field():
         client.sample_row_keys(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable.SampleRowKeysRequest(
+        request_msg = bigtable.SampleRowKeysRequest(
             table_name="table_name_value",
             authorized_view_name="authorized_view_name_value",
             materialized_view_name="materialized_view_name_value",
             app_profile_id="app_profile_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_sample_row_keys_use_cached_wrapped_rpc():
@@ -1680,9 +1455,14 @@ async def test_sample_row_keys_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_sample_row_keys_async(
-    transport: str = "grpc_asyncio", request_type=bigtable.SampleRowKeysRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable.SampleRowKeysRequest(),
+        {},
+    ],
+)
+async def test_sample_row_keys_async(request_type, transport: str = "grpc_asyncio"):
     client = BigtableAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1690,7 +1470,7 @@ async def test_sample_row_keys_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.sample_row_keys), "__call__") as call:
@@ -1710,11 +1490,6 @@ async def test_sample_row_keys_async(
     # Establish that the response is the type that we expect.
     message = await response.read()
     assert isinstance(message, bigtable.SampleRowKeysResponse)
-
-
-@pytest.mark.asyncio
-async def test_sample_row_keys_async_from_dict():
-    await test_sample_row_keys_async(request_type=dict)
 
 
 def test_sample_row_keys_flattened():
@@ -1810,8 +1585,8 @@ async def test_sample_row_keys_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable.MutateRowRequest,
-        dict,
+        bigtable.MutateRowRequest(),
+        {},
     ],
 )
 def test_mutate_row(request_type, transport: str = "grpc"):
@@ -1822,7 +1597,7 @@ def test_mutate_row(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.mutate_row), "__call__") as call:
@@ -1865,11 +1640,12 @@ def test_mutate_row_non_empty_request_with_auto_populated_field():
         client.mutate_row(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable.MutateRowRequest(
+        request_msg = bigtable.MutateRowRequest(
             table_name="table_name_value",
             authorized_view_name="authorized_view_name_value",
             app_profile_id="app_profile_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_mutate_row_use_cached_wrapped_rpc():
@@ -1948,9 +1724,14 @@ async def test_mutate_row_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_mutate_row_async(
-    transport: str = "grpc_asyncio", request_type=bigtable.MutateRowRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable.MutateRowRequest(),
+        {},
+    ],
+)
+async def test_mutate_row_async(request_type, transport: str = "grpc_asyncio"):
     client = BigtableAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1958,7 +1739,7 @@ async def test_mutate_row_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.mutate_row), "__call__") as call:
@@ -1976,11 +1757,6 @@ async def test_mutate_row_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, bigtable.MutateRowResponse)
-
-
-@pytest.mark.asyncio
-async def test_mutate_row_async_from_dict():
-    await test_mutate_row_async(request_type=dict)
 
 
 def test_mutate_row_flattened():
@@ -2122,8 +1898,8 @@ async def test_mutate_row_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable.MutateRowsRequest,
-        dict,
+        bigtable.MutateRowsRequest(),
+        {},
     ],
 )
 def test_mutate_rows(request_type, transport: str = "grpc"):
@@ -2134,7 +1910,7 @@ def test_mutate_rows(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.mutate_rows), "__call__") as call:
@@ -2178,11 +1954,12 @@ def test_mutate_rows_non_empty_request_with_auto_populated_field():
         client.mutate_rows(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable.MutateRowsRequest(
+        request_msg = bigtable.MutateRowsRequest(
             table_name="table_name_value",
             authorized_view_name="authorized_view_name_value",
             app_profile_id="app_profile_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_mutate_rows_use_cached_wrapped_rpc():
@@ -2263,9 +2040,14 @@ async def test_mutate_rows_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_mutate_rows_async(
-    transport: str = "grpc_asyncio", request_type=bigtable.MutateRowsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable.MutateRowsRequest(),
+        {},
+    ],
+)
+async def test_mutate_rows_async(request_type, transport: str = "grpc_asyncio"):
     client = BigtableAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2273,7 +2055,7 @@ async def test_mutate_rows_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.mutate_rows), "__call__") as call:
@@ -2293,11 +2075,6 @@ async def test_mutate_rows_async(
     # Establish that the response is the type that we expect.
     message = await response.read()
     assert isinstance(message, bigtable.MutateRowsResponse)
-
-
-@pytest.mark.asyncio
-async def test_mutate_rows_async_from_dict():
-    await test_mutate_rows_async(request_type=dict)
 
 
 def test_mutate_rows_flattened():
@@ -2403,8 +2180,8 @@ async def test_mutate_rows_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable.CheckAndMutateRowRequest,
-        dict,
+        bigtable.CheckAndMutateRowRequest(),
+        {},
     ],
 )
 def test_check_and_mutate_row(request_type, transport: str = "grpc"):
@@ -2415,7 +2192,7 @@ def test_check_and_mutate_row(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2465,11 +2242,12 @@ def test_check_and_mutate_row_non_empty_request_with_auto_populated_field():
         client.check_and_mutate_row(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable.CheckAndMutateRowRequest(
+        request_msg = bigtable.CheckAndMutateRowRequest(
             table_name="table_name_value",
             authorized_view_name="authorized_view_name_value",
             app_profile_id="app_profile_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_check_and_mutate_row_use_cached_wrapped_rpc():
@@ -2554,8 +2332,15 @@ async def test_check_and_mutate_row_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable.CheckAndMutateRowRequest(),
+        {},
+    ],
+)
 async def test_check_and_mutate_row_async(
-    transport: str = "grpc_asyncio", request_type=bigtable.CheckAndMutateRowRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BigtableAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2564,7 +2349,7 @@ async def test_check_and_mutate_row_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2587,11 +2372,6 @@ async def test_check_and_mutate_row_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, bigtable.CheckAndMutateRowResponse)
     assert response.predicate_matched is True
-
-
-@pytest.mark.asyncio
-async def test_check_and_mutate_row_async_from_dict():
-    await test_check_and_mutate_row_async(request_type=dict)
 
 
 def test_check_and_mutate_row_flattened():
@@ -2837,8 +2617,8 @@ async def test_check_and_mutate_row_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable.PingAndWarmRequest,
-        dict,
+        bigtable.PingAndWarmRequest(),
+        {},
     ],
 )
 def test_ping_and_warm(request_type, transport: str = "grpc"):
@@ -2849,7 +2629,7 @@ def test_ping_and_warm(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.ping_and_warm), "__call__") as call:
@@ -2891,10 +2671,11 @@ def test_ping_and_warm_non_empty_request_with_auto_populated_field():
         client.ping_and_warm(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable.PingAndWarmRequest(
+        request_msg = bigtable.PingAndWarmRequest(
             name="name_value",
             app_profile_id="app_profile_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_ping_and_warm_use_cached_wrapped_rpc():
@@ -2975,9 +2756,14 @@ async def test_ping_and_warm_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_ping_and_warm_async(
-    transport: str = "grpc_asyncio", request_type=bigtable.PingAndWarmRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable.PingAndWarmRequest(),
+        {},
+    ],
+)
+async def test_ping_and_warm_async(request_type, transport: str = "grpc_asyncio"):
     client = BigtableAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2985,7 +2771,7 @@ async def test_ping_and_warm_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.ping_and_warm), "__call__") as call:
@@ -3003,11 +2789,6 @@ async def test_ping_and_warm_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, bigtable.PingAndWarmResponse)
-
-
-@pytest.mark.asyncio
-async def test_ping_and_warm_async_from_dict():
-    await test_ping_and_warm_async(request_type=dict)
 
 
 def test_ping_and_warm_flattened():
@@ -3105,8 +2886,8 @@ async def test_ping_and_warm_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable.ReadModifyWriteRowRequest,
-        dict,
+        bigtable.ReadModifyWriteRowRequest(),
+        {},
     ],
 )
 def test_read_modify_write_row(request_type, transport: str = "grpc"):
@@ -3117,7 +2898,7 @@ def test_read_modify_write_row(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3164,11 +2945,12 @@ def test_read_modify_write_row_non_empty_request_with_auto_populated_field():
         client.read_modify_write_row(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable.ReadModifyWriteRowRequest(
+        request_msg = bigtable.ReadModifyWriteRowRequest(
             table_name="table_name_value",
             authorized_view_name="authorized_view_name_value",
             app_profile_id="app_profile_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_read_modify_write_row_use_cached_wrapped_rpc():
@@ -3254,8 +3036,15 @@ async def test_read_modify_write_row_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable.ReadModifyWriteRowRequest(),
+        {},
+    ],
+)
 async def test_read_modify_write_row_async(
-    transport: str = "grpc_asyncio", request_type=bigtable.ReadModifyWriteRowRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BigtableAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3264,7 +3053,7 @@ async def test_read_modify_write_row_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3284,11 +3073,6 @@ async def test_read_modify_write_row_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, bigtable.ReadModifyWriteRowResponse)
-
-
-@pytest.mark.asyncio
-async def test_read_modify_write_row_async_from_dict():
-    await test_read_modify_write_row_async(request_type=dict)
 
 
 def test_read_modify_write_row_flattened():
@@ -3410,8 +3194,8 @@ async def test_read_modify_write_row_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable.GenerateInitialChangeStreamPartitionsRequest,
-        dict,
+        bigtable.GenerateInitialChangeStreamPartitionsRequest(),
+        {},
     ],
 )
 def test_generate_initial_change_stream_partitions(
@@ -3424,7 +3208,7 @@ def test_generate_initial_change_stream_partitions(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3475,10 +3259,11 @@ def test_generate_initial_change_stream_partitions_non_empty_request_with_auto_p
         client.generate_initial_change_stream_partitions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable.GenerateInitialChangeStreamPartitionsRequest(
+        request_msg = bigtable.GenerateInitialChangeStreamPartitionsRequest(
             table_name="table_name_value",
             app_profile_id="app_profile_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_generate_initial_change_stream_partitions_use_cached_wrapped_rpc():
@@ -3564,9 +3349,15 @@ async def test_generate_initial_change_stream_partitions_async_use_cached_wrappe
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable.GenerateInitialChangeStreamPartitionsRequest(),
+        {},
+    ],
+)
 async def test_generate_initial_change_stream_partitions_async(
-    transport: str = "grpc_asyncio",
-    request_type=bigtable.GenerateInitialChangeStreamPartitionsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = BigtableAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3575,7 +3366,7 @@ async def test_generate_initial_change_stream_partitions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3597,11 +3388,6 @@ async def test_generate_initial_change_stream_partitions_async(
     # Establish that the response is the type that we expect.
     message = await response.read()
     assert isinstance(message, bigtable.GenerateInitialChangeStreamPartitionsResponse)
-
-
-@pytest.mark.asyncio
-async def test_generate_initial_change_stream_partitions_async_from_dict():
-    await test_generate_initial_change_stream_partitions_async(request_type=dict)
 
 
 def test_generate_initial_change_stream_partitions_field_headers():
@@ -3773,8 +3559,8 @@ async def test_generate_initial_change_stream_partitions_flattened_error_async()
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable.ReadChangeStreamRequest,
-        dict,
+        bigtable.ReadChangeStreamRequest(),
+        {},
     ],
 )
 def test_read_change_stream(request_type, transport: str = "grpc"):
@@ -3785,7 +3571,7 @@ def test_read_change_stream(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3832,10 +3618,11 @@ def test_read_change_stream_non_empty_request_with_auto_populated_field():
         client.read_change_stream(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable.ReadChangeStreamRequest(
+        request_msg = bigtable.ReadChangeStreamRequest(
             table_name="table_name_value",
             app_profile_id="app_profile_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_read_change_stream_use_cached_wrapped_rpc():
@@ -3920,9 +3707,14 @@ async def test_read_change_stream_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_read_change_stream_async(
-    transport: str = "grpc_asyncio", request_type=bigtable.ReadChangeStreamRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable.ReadChangeStreamRequest(),
+        {},
+    ],
+)
+async def test_read_change_stream_async(request_type, transport: str = "grpc_asyncio"):
     client = BigtableAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3930,7 +3722,7 @@ async def test_read_change_stream_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3952,11 +3744,6 @@ async def test_read_change_stream_async(
     # Establish that the response is the type that we expect.
     message = await response.read()
     assert isinstance(message, bigtable.ReadChangeStreamResponse)
-
-
-@pytest.mark.asyncio
-async def test_read_change_stream_async_from_dict():
-    await test_read_change_stream_async(request_type=dict)
 
 
 def test_read_change_stream_field_headers():
@@ -4122,8 +3909,8 @@ async def test_read_change_stream_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable.PrepareQueryRequest,
-        dict,
+        bigtable.PrepareQueryRequest(),
+        {},
     ],
 )
 def test_prepare_query(request_type, transport: str = "grpc"):
@@ -4134,7 +3921,7 @@ def test_prepare_query(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.prepare_query), "__call__") as call:
@@ -4180,11 +3967,12 @@ def test_prepare_query_non_empty_request_with_auto_populated_field():
         client.prepare_query(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable.PrepareQueryRequest(
+        request_msg = bigtable.PrepareQueryRequest(
             instance_name="instance_name_value",
             app_profile_id="app_profile_id_value",
             query="query_value",
         )
+        assert args[0] == request_msg
 
 
 def test_prepare_query_use_cached_wrapped_rpc():
@@ -4265,9 +4053,14 @@ async def test_prepare_query_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_prepare_query_async(
-    transport: str = "grpc_asyncio", request_type=bigtable.PrepareQueryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable.PrepareQueryRequest(),
+        {},
+    ],
+)
+async def test_prepare_query_async(request_type, transport: str = "grpc_asyncio"):
     client = BigtableAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4275,7 +4068,7 @@ async def test_prepare_query_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.prepare_query), "__call__") as call:
@@ -4296,11 +4089,6 @@ async def test_prepare_query_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, bigtable.PrepareQueryResponse)
     assert response.prepared_query == b"prepared_query_blob"
-
-
-@pytest.mark.asyncio
-async def test_prepare_query_async_from_dict():
-    await test_prepare_query_async(request_type=dict)
 
 
 def test_prepare_query_flattened():
@@ -4408,8 +4196,8 @@ async def test_prepare_query_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        bigtable.ExecuteQueryRequest,
-        dict,
+        bigtable.ExecuteQueryRequest(),
+        {},
     ],
 )
 def test_execute_query(request_type, transport: str = "grpc"):
@@ -4420,7 +4208,7 @@ def test_execute_query(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.execute_query), "__call__") as call:
@@ -4464,11 +4252,12 @@ def test_execute_query_non_empty_request_with_auto_populated_field():
         client.execute_query(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == bigtable.ExecuteQueryRequest(
+        request_msg = bigtable.ExecuteQueryRequest(
             instance_name="instance_name_value",
             app_profile_id="app_profile_id_value",
             query="query_value",
         )
+        assert args[0] == request_msg
 
 
 def test_execute_query_use_cached_wrapped_rpc():
@@ -4549,9 +4338,14 @@ async def test_execute_query_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_execute_query_async(
-    transport: str = "grpc_asyncio", request_type=bigtable.ExecuteQueryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        bigtable.ExecuteQueryRequest(),
+        {},
+    ],
+)
+async def test_execute_query_async(request_type, transport: str = "grpc_asyncio"):
     client = BigtableAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4559,7 +4353,7 @@ async def test_execute_query_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.execute_query), "__call__") as call:
@@ -4579,11 +4373,6 @@ async def test_execute_query_async(
     # Establish that the response is the type that we expect.
     message = await response.read()
     assert isinstance(message, bigtable.ExecuteQueryResponse)
-
-
-@pytest.mark.asyncio
-async def test_execute_query_async_from_dict():
-    await test_execute_query_async(request_type=dict)
 
 
 def test_execute_query_flattened():
@@ -4937,19 +4726,19 @@ def test_mutate_row_rest_required_fields(request_type=bigtable.MutateRowRequest)
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).mutate_row._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseMutateRow,
+        "_BaseMutateRow__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["rowKey"] = b"row_key_blob"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).mutate_row._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "rowKey" in jsonified_request
@@ -4995,24 +4784,7 @@ def test_mutate_row_rest_required_fields(request_type=bigtable.MutateRowRequest)
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_mutate_row_rest_unset_required_fields():
-    transport = transports.BigtableRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.mutate_row._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "rowKey",
-                "mutations",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_mutate_row_rest_flattened():
@@ -5137,17 +4909,17 @@ def test_mutate_rows_rest_required_fields(request_type=bigtable.MutateRowsReques
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).mutate_rows._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseMutateRows,
+        "_BaseMutateRows__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).mutate_rows._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -5194,16 +4966,7 @@ def test_mutate_rows_rest_required_fields(request_type=bigtable.MutateRowsReques
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_mutate_rows_rest_unset_required_fields():
-    transport = transports.BigtableRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.mutate_rows._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("entries",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_mutate_rows_rest_flattened():
@@ -5328,19 +5091,19 @@ def test_check_and_mutate_row_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).check_and_mutate_row._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseCheckAndMutateRow,
+        "_BaseCheckAndMutateRow__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["rowKey"] = b"row_key_blob"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).check_and_mutate_row._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "rowKey" in jsonified_request
@@ -5386,16 +5149,7 @@ def test_check_and_mutate_row_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_check_and_mutate_row_rest_unset_required_fields():
-    transport = transports.BigtableRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.check_and_mutate_row._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("rowKey",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_check_and_mutate_row_rest_flattened():
@@ -5553,19 +5307,19 @@ def test_ping_and_warm_rest_required_fields(request_type=bigtable.PingAndWarmReq
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).ping_and_warm._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePingAndWarm,
+        "_BasePingAndWarm__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["name"] = "name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).ping_and_warm._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "name" in jsonified_request
@@ -5611,16 +5365,7 @@ def test_ping_and_warm_rest_required_fields(request_type=bigtable.PingAndWarmReq
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_ping_and_warm_rest_unset_required_fields():
-    transport = transports.BigtableRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.ping_and_warm._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("name",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_ping_and_warm_rest_flattened():
@@ -5737,19 +5482,19 @@ def test_read_modify_write_row_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).read_modify_write_row._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseReadModifyWriteRow,
+        "_BaseReadModifyWriteRow__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["rowKey"] = b"row_key_blob"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).read_modify_write_row._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "rowKey" in jsonified_request
@@ -5795,24 +5540,7 @@ def test_read_modify_write_row_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_read_modify_write_row_rest_unset_required_fields():
-    transport = transports.BigtableRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.read_modify_write_row._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "rowKey",
-                "rules",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_read_modify_write_row_rest_flattened():
@@ -5937,23 +5665,19 @@ def test_generate_initial_change_stream_partitions_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).generate_initial_change_stream_partitions._get_unset_required_fields(
-        jsonified_request
+    default_values = getattr(
+        transport_class._BaseGenerateInitialChangeStreamPartitions,
+        "_BaseGenerateInitialChangeStreamPartitions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
     )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["tableName"] = "table_name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).generate_initial_change_stream_partitions._get_unset_required_fields(
-        jsonified_request
-    )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "tableName" in jsonified_request
@@ -6004,20 +5728,7 @@ def test_generate_initial_change_stream_partitions_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_generate_initial_change_stream_partitions_rest_unset_required_fields():
-    transport = transports.BigtableRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = (
-        transport.generate_initial_change_stream_partitions._get_unset_required_fields(
-            {}
-        )
-    )
-    assert set(unset_fields) == (set(()) & set(("tableName",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_generate_initial_change_stream_partitions_rest_flattened():
@@ -6144,19 +5855,19 @@ def test_read_change_stream_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).read_change_stream._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseReadChangeStream,
+        "_BaseReadChangeStream__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["tableName"] = "table_name_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).read_change_stream._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "tableName" in jsonified_request
@@ -6205,16 +5916,7 @@ def test_read_change_stream_rest_required_fields(
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_read_change_stream_rest_unset_required_fields():
-    transport = transports.BigtableRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.read_change_stream._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("tableName",)))
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_read_change_stream_rest_flattened():
@@ -6332,20 +6034,20 @@ def test_prepare_query_rest_required_fields(request_type=bigtable.PrepareQueryRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).prepare_query._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BasePrepareQuery,
+        "_BasePrepareQuery__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["instanceName"] = "instance_name_value"
     jsonified_request["query"] = "query_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).prepare_query._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "instanceName" in jsonified_request
@@ -6393,25 +6095,7 @@ def test_prepare_query_rest_required_fields(request_type=bigtable.PrepareQueryRe
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_prepare_query_rest_unset_required_fields():
-    transport = transports.BigtableRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.prepare_query._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "instanceName",
-                "query",
-                "paramTypes",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_prepare_query_rest_flattened():
@@ -6526,20 +6210,20 @@ def test_execute_query_rest_required_fields(request_type=bigtable.ExecuteQueryRe
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_query._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseExecuteQuery,
+        "_BaseExecuteQuery__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["instanceName"] = "instance_name_value"
     jsonified_request["query"] = "query_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).execute_query._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "instanceName" in jsonified_request
@@ -6590,25 +6274,7 @@ def test_execute_query_rest_required_fields(request_type=bigtable.ExecuteQueryRe
 
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
-            assert expected_params == actual_params
-
-
-def test_execute_query_rest_unset_required_fields():
-    transport = transports.BigtableRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.execute_query._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "instanceName",
-                "query",
-                "params",
-            )
-        )
-    )
+            assert sorted(expected_params) == sorted(actual_params)
 
 
 def test_execute_query_rest_flattened():
@@ -6799,7 +6465,6 @@ def test_read_rows_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.ReadRowsRequest()
-
         assert args[0] == request_msg
 
 
@@ -6820,7 +6485,6 @@ def test_sample_row_keys_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.SampleRowKeysRequest()
-
         assert args[0] == request_msg
 
 
@@ -6841,7 +6505,6 @@ def test_mutate_row_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.MutateRowRequest()
-
         assert args[0] == request_msg
 
 
@@ -6862,7 +6525,6 @@ def test_mutate_rows_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.MutateRowsRequest()
-
         assert args[0] == request_msg
 
 
@@ -6885,7 +6547,6 @@ def test_check_and_mutate_row_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.CheckAndMutateRowRequest()
-
         assert args[0] == request_msg
 
 
@@ -6906,7 +6567,6 @@ def test_ping_and_warm_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.PingAndWarmRequest()
-
         assert args[0] == request_msg
 
 
@@ -6929,7 +6589,6 @@ def test_read_modify_write_row_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.ReadModifyWriteRowRequest()
-
         assert args[0] == request_msg
 
 
@@ -6954,7 +6613,6 @@ def test_generate_initial_change_stream_partitions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.GenerateInitialChangeStreamPartitionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -6977,7 +6635,6 @@ def test_read_change_stream_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.ReadChangeStreamRequest()
-
         assert args[0] == request_msg
 
 
@@ -6998,7 +6655,6 @@ def test_prepare_query_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.PrepareQueryRequest()
-
         assert args[0] == request_msg
 
 
@@ -7019,7 +6675,6 @@ def test_execute_query_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.ExecuteQueryRequest()
-
         assert args[0] == request_msg
 
 
@@ -7042,7 +6697,6 @@ def test_read_rows_routing_parameters_request_1_grpc():
         request_msg = bigtable.ReadRowsRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7071,7 +6725,6 @@ def test_read_rows_routing_parameters_request_2_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.ReadRowsRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -7105,7 +6758,6 @@ def test_read_rows_routing_parameters_request_3_grpc():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7140,7 +6792,6 @@ def test_read_rows_routing_parameters_request_4_grpc():
         request_msg = bigtable.ReadRowsRequest(
             **{"materialized_view_name": "projects/sample1/instances/sample2/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7173,7 +6824,6 @@ def test_sample_row_keys_routing_parameters_request_1_grpc():
         request_msg = bigtable.SampleRowKeysRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7202,7 +6852,6 @@ def test_sample_row_keys_routing_parameters_request_2_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.SampleRowKeysRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -7236,7 +6885,6 @@ def test_sample_row_keys_routing_parameters_request_3_grpc():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7271,7 +6919,6 @@ def test_sample_row_keys_routing_parameters_request_4_grpc():
         request_msg = bigtable.SampleRowKeysRequest(
             **{"materialized_view_name": "projects/sample1/instances/sample2/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7304,7 +6951,6 @@ def test_mutate_row_routing_parameters_request_1_grpc():
         request_msg = bigtable.MutateRowRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7333,7 +6979,6 @@ def test_mutate_row_routing_parameters_request_2_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.MutateRowRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -7367,7 +7012,6 @@ def test_mutate_row_routing_parameters_request_3_grpc():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7400,7 +7044,6 @@ def test_mutate_rows_routing_parameters_request_1_grpc():
         request_msg = bigtable.MutateRowsRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7429,7 +7072,6 @@ def test_mutate_rows_routing_parameters_request_2_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.MutateRowsRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -7463,7 +7105,6 @@ def test_mutate_rows_routing_parameters_request_3_grpc():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7498,7 +7139,6 @@ def test_check_and_mutate_row_routing_parameters_request_1_grpc():
         request_msg = bigtable.CheckAndMutateRowRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7529,7 +7169,6 @@ def test_check_and_mutate_row_routing_parameters_request_2_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.CheckAndMutateRowRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -7565,7 +7204,6 @@ def test_check_and_mutate_row_routing_parameters_request_3_grpc():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7596,7 +7234,6 @@ def test_ping_and_warm_routing_parameters_request_1_grpc():
         request_msg = bigtable.PingAndWarmRequest(
             **{"name": "projects/sample1/instances/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7625,7 +7262,6 @@ def test_ping_and_warm_routing_parameters_request_2_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.PingAndWarmRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -7657,7 +7293,6 @@ def test_read_modify_write_row_routing_parameters_request_1_grpc():
         request_msg = bigtable.ReadModifyWriteRowRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7690,7 +7325,6 @@ def test_read_modify_write_row_routing_parameters_request_2_grpc():
         request_msg = bigtable.ReadModifyWriteRowRequest(
             **{"app_profile_id": "sample1"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -7726,7 +7360,6 @@ def test_read_modify_write_row_routing_parameters_request_3_grpc():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7759,7 +7392,6 @@ def test_prepare_query_routing_parameters_request_1_grpc():
         request_msg = bigtable.PrepareQueryRequest(
             **{"instance_name": "projects/sample1/instances/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7788,7 +7420,6 @@ def test_prepare_query_routing_parameters_request_2_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.PrepareQueryRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -7818,7 +7449,6 @@ def test_execute_query_routing_parameters_request_1_grpc():
         request_msg = bigtable.ExecuteQueryRequest(
             **{"instance_name": "projects/sample1/instances/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -7847,7 +7477,6 @@ def test_execute_query_routing_parameters_request_2_grpc():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.ExecuteQueryRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -7894,7 +7523,6 @@ async def test_read_rows_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.ReadRowsRequest()
-
         assert args[0] == request_msg
 
 
@@ -7920,7 +7548,6 @@ async def test_sample_row_keys_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.SampleRowKeysRequest()
-
         assert args[0] == request_msg
 
 
@@ -7945,7 +7572,6 @@ async def test_mutate_row_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.MutateRowRequest()
-
         assert args[0] == request_msg
 
 
@@ -7971,7 +7597,6 @@ async def test_mutate_rows_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.MutateRowsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8000,7 +7625,6 @@ async def test_check_and_mutate_row_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.CheckAndMutateRowRequest()
-
         assert args[0] == request_msg
 
 
@@ -8025,7 +7649,6 @@ async def test_ping_and_warm_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.PingAndWarmRequest()
-
         assert args[0] == request_msg
 
 
@@ -8052,7 +7675,6 @@ async def test_read_modify_write_row_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.ReadModifyWriteRowRequest()
-
         assert args[0] == request_msg
 
 
@@ -8080,7 +7702,6 @@ async def test_generate_initial_change_stream_partitions_empty_call_grpc_asyncio
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.GenerateInitialChangeStreamPartitionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -8108,7 +7729,6 @@ async def test_read_change_stream_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.ReadChangeStreamRequest()
-
         assert args[0] == request_msg
 
 
@@ -8135,7 +7755,6 @@ async def test_prepare_query_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.PrepareQueryRequest()
-
         assert args[0] == request_msg
 
 
@@ -8161,7 +7780,6 @@ async def test_execute_query_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.ExecuteQueryRequest()
-
         assert args[0] == request_msg
 
 
@@ -8189,7 +7807,6 @@ async def test_read_rows_routing_parameters_request_1_grpc_asyncio():
         request_msg = bigtable.ReadRowsRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -8223,7 +7840,6 @@ async def test_read_rows_routing_parameters_request_2_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.ReadRowsRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -8262,7 +7878,6 @@ async def test_read_rows_routing_parameters_request_3_grpc_asyncio():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -8302,7 +7917,6 @@ async def test_read_rows_routing_parameters_request_4_grpc_asyncio():
         request_msg = bigtable.ReadRowsRequest(
             **{"materialized_view_name": "projects/sample1/instances/sample2/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -8340,7 +7954,6 @@ async def test_sample_row_keys_routing_parameters_request_1_grpc_asyncio():
         request_msg = bigtable.SampleRowKeysRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -8374,7 +7987,6 @@ async def test_sample_row_keys_routing_parameters_request_2_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.SampleRowKeysRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -8413,7 +8025,6 @@ async def test_sample_row_keys_routing_parameters_request_3_grpc_asyncio():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -8453,7 +8064,6 @@ async def test_sample_row_keys_routing_parameters_request_4_grpc_asyncio():
         request_msg = bigtable.SampleRowKeysRequest(
             **{"materialized_view_name": "projects/sample1/instances/sample2/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -8490,7 +8100,6 @@ async def test_mutate_row_routing_parameters_request_1_grpc_asyncio():
         request_msg = bigtable.MutateRowRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -8523,7 +8132,6 @@ async def test_mutate_row_routing_parameters_request_2_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.MutateRowRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -8561,7 +8169,6 @@ async def test_mutate_row_routing_parameters_request_3_grpc_asyncio():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -8599,7 +8206,6 @@ async def test_mutate_rows_routing_parameters_request_1_grpc_asyncio():
         request_msg = bigtable.MutateRowsRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -8633,7 +8239,6 @@ async def test_mutate_rows_routing_parameters_request_2_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.MutateRowsRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -8672,7 +8277,6 @@ async def test_mutate_rows_routing_parameters_request_3_grpc_asyncio():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -8713,7 +8317,6 @@ async def test_check_and_mutate_row_routing_parameters_request_1_grpc_asyncio():
         request_msg = bigtable.CheckAndMutateRowRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -8750,7 +8353,6 @@ async def test_check_and_mutate_row_routing_parameters_request_2_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.CheckAndMutateRowRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -8792,7 +8394,6 @@ async def test_check_and_mutate_row_routing_parameters_request_3_grpc_asyncio():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -8829,7 +8430,6 @@ async def test_ping_and_warm_routing_parameters_request_1_grpc_asyncio():
         request_msg = bigtable.PingAndWarmRequest(
             **{"name": "projects/sample1/instances/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -8862,7 +8462,6 @@ async def test_ping_and_warm_routing_parameters_request_2_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.PingAndWarmRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -8898,7 +8497,6 @@ async def test_read_modify_write_row_routing_parameters_request_1_grpc_asyncio()
         request_msg = bigtable.ReadModifyWriteRowRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -8935,7 +8533,6 @@ async def test_read_modify_write_row_routing_parameters_request_2_grpc_asyncio()
         request_msg = bigtable.ReadModifyWriteRowRequest(
             **{"app_profile_id": "sample1"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -8975,7 +8572,6 @@ async def test_read_modify_write_row_routing_parameters_request_3_grpc_asyncio()
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -9014,7 +8610,6 @@ async def test_prepare_query_routing_parameters_request_1_grpc_asyncio():
         request_msg = bigtable.PrepareQueryRequest(
             **{"instance_name": "projects/sample1/instances/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -9049,7 +8644,6 @@ async def test_prepare_query_routing_parameters_request_2_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.PrepareQueryRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -9084,7 +8678,6 @@ async def test_execute_query_routing_parameters_request_1_grpc_asyncio():
         request_msg = bigtable.ExecuteQueryRequest(
             **{"instance_name": "projects/sample1/instances/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -9118,7 +8711,6 @@ async def test_execute_query_routing_parameters_request_2_grpc_asyncio():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.ExecuteQueryRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -10567,7 +10159,6 @@ def test_read_rows_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.ReadRowsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10587,7 +10178,6 @@ def test_sample_row_keys_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.SampleRowKeysRequest()
-
         assert args[0] == request_msg
 
 
@@ -10607,7 +10197,6 @@ def test_mutate_row_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.MutateRowRequest()
-
         assert args[0] == request_msg
 
 
@@ -10627,7 +10216,6 @@ def test_mutate_rows_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.MutateRowsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10649,7 +10237,6 @@ def test_check_and_mutate_row_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.CheckAndMutateRowRequest()
-
         assert args[0] == request_msg
 
 
@@ -10669,7 +10256,6 @@ def test_ping_and_warm_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.PingAndWarmRequest()
-
         assert args[0] == request_msg
 
 
@@ -10691,7 +10277,6 @@ def test_read_modify_write_row_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.ReadModifyWriteRowRequest()
-
         assert args[0] == request_msg
 
 
@@ -10713,7 +10298,6 @@ def test_generate_initial_change_stream_partitions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.GenerateInitialChangeStreamPartitionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -10735,7 +10319,6 @@ def test_read_change_stream_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.ReadChangeStreamRequest()
-
         assert args[0] == request_msg
 
 
@@ -10755,7 +10338,6 @@ def test_prepare_query_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.PrepareQueryRequest()
-
         assert args[0] == request_msg
 
 
@@ -10775,7 +10357,6 @@ def test_execute_query_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = bigtable.ExecuteQueryRequest()
-
         assert args[0] == request_msg
 
 
@@ -10797,7 +10378,6 @@ def test_read_rows_routing_parameters_request_1_rest():
         request_msg = bigtable.ReadRowsRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -10825,7 +10405,6 @@ def test_read_rows_routing_parameters_request_2_rest():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.ReadRowsRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -10858,7 +10437,6 @@ def test_read_rows_routing_parameters_request_3_rest():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -10892,7 +10470,6 @@ def test_read_rows_routing_parameters_request_4_rest():
         request_msg = bigtable.ReadRowsRequest(
             **{"materialized_view_name": "projects/sample1/instances/sample2/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -10924,7 +10501,6 @@ def test_sample_row_keys_routing_parameters_request_1_rest():
         request_msg = bigtable.SampleRowKeysRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -10952,7 +10528,6 @@ def test_sample_row_keys_routing_parameters_request_2_rest():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.SampleRowKeysRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -10985,7 +10560,6 @@ def test_sample_row_keys_routing_parameters_request_3_rest():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -11019,7 +10593,6 @@ def test_sample_row_keys_routing_parameters_request_4_rest():
         request_msg = bigtable.SampleRowKeysRequest(
             **{"materialized_view_name": "projects/sample1/instances/sample2/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -11051,7 +10624,6 @@ def test_mutate_row_routing_parameters_request_1_rest():
         request_msg = bigtable.MutateRowRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -11079,7 +10651,6 @@ def test_mutate_row_routing_parameters_request_2_rest():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.MutateRowRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -11112,7 +10683,6 @@ def test_mutate_row_routing_parameters_request_3_rest():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -11144,7 +10714,6 @@ def test_mutate_rows_routing_parameters_request_1_rest():
         request_msg = bigtable.MutateRowsRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -11172,7 +10741,6 @@ def test_mutate_rows_routing_parameters_request_2_rest():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.MutateRowsRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -11205,7 +10773,6 @@ def test_mutate_rows_routing_parameters_request_3_rest():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -11239,7 +10806,6 @@ def test_check_and_mutate_row_routing_parameters_request_1_rest():
         request_msg = bigtable.CheckAndMutateRowRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -11269,7 +10835,6 @@ def test_check_and_mutate_row_routing_parameters_request_2_rest():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.CheckAndMutateRowRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -11304,7 +10869,6 @@ def test_check_and_mutate_row_routing_parameters_request_3_rest():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -11334,7 +10898,6 @@ def test_ping_and_warm_routing_parameters_request_1_rest():
         request_msg = bigtable.PingAndWarmRequest(
             **{"name": "projects/sample1/instances/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -11362,7 +10925,6 @@ def test_ping_and_warm_routing_parameters_request_2_rest():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.PingAndWarmRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -11393,7 +10955,6 @@ def test_read_modify_write_row_routing_parameters_request_1_rest():
         request_msg = bigtable.ReadModifyWriteRowRequest(
             **{"table_name": "projects/sample1/instances/sample2/tables/sample3"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -11425,7 +10986,6 @@ def test_read_modify_write_row_routing_parameters_request_2_rest():
         request_msg = bigtable.ReadModifyWriteRowRequest(
             **{"app_profile_id": "sample1"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -11460,7 +11020,6 @@ def test_read_modify_write_row_routing_parameters_request_3_rest():
                 "authorized_view_name": "projects/sample1/instances/sample2/tables/sample3/sample4"
             }
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -11492,7 +11051,6 @@ def test_prepare_query_routing_parameters_request_1_rest():
         request_msg = bigtable.PrepareQueryRequest(
             **{"instance_name": "projects/sample1/instances/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -11520,7 +11078,6 @@ def test_prepare_query_routing_parameters_request_2_rest():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.PrepareQueryRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}
@@ -11549,7 +11106,6 @@ def test_execute_query_routing_parameters_request_1_rest():
         request_msg = bigtable.ExecuteQueryRequest(
             **{"instance_name": "projects/sample1/instances/sample2"}
         )
-
         assert args[0] == request_msg
 
         expected_headers = {
@@ -11577,7 +11133,6 @@ def test_execute_query_routing_parameters_request_2_rest():
         call.assert_called()
         _, args, kw = call.mock_calls[0]
         request_msg = bigtable.ExecuteQueryRequest(**{"app_profile_id": "sample1"})
-
         assert args[0] == request_msg
 
         expected_headers = {"app_profile_id": "sample1"}

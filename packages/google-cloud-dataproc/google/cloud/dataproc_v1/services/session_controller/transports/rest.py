@@ -33,6 +33,7 @@ from google.longrunning import operations_pb2  # type: ignore
 from google.protobuf import json_format
 from requests import __version__ as requests_version
 
+from google.cloud.dataproc_v1._compat import transcode_request
 from google.cloud.dataproc_v1.types import sessions
 
 from .base import DEFAULT_CLIENT_INFO as BASE_DEFAULT_CLIENT_INFO
@@ -58,8 +59,7 @@ DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     rest_version=f"requests@{requests_version}",
 )
 
-if hasattr(DEFAULT_CLIENT_INFO, "protobuf_runtime_version"):  # pragma: NO COVER
-    DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
+DEFAULT_CLIENT_INFO.protobuf_runtime_version = google.protobuf.__version__
 
 
 class SessionControllerRestInterceptor:
@@ -77,6 +77,78 @@ class SessionControllerRestInterceptor:
 
     .. code-block:: python
         class MyCustomSessionControllerInterceptor(SessionControllerRestInterceptor):
+            def pre_access_session_spark_application(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_access_session_spark_application(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_access_session_spark_application_environment_info(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_access_session_spark_application_environment_info(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_access_session_spark_application_job(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_access_session_spark_application_job(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_access_session_spark_application_native_build_info(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_access_session_spark_application_native_build_info(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_access_session_spark_application_native_sql_query(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_access_session_spark_application_native_sql_query(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_access_session_spark_application_sql_query(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_access_session_spark_application_sql_query(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_access_session_spark_application_sql_spark_plan_graph(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_access_session_spark_application_sql_spark_plan_graph(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_access_session_spark_application_stage_attempt(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_access_session_spark_application_stage_attempt(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_access_session_spark_application_stage_rdd_operation_graph(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_access_session_spark_application_stage_rdd_operation_graph(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_create_session(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -109,6 +181,110 @@ class SessionControllerRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_search_session_spark_application_executors(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_search_session_spark_application_executors(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_search_session_spark_application_executor_stage_summary(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_search_session_spark_application_executor_stage_summary(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_search_session_spark_application_jobs(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_search_session_spark_application_jobs(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_search_session_spark_application_native_sql_queries(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_search_session_spark_application_native_sql_queries(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_search_session_spark_applications(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_search_session_spark_applications(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_search_session_spark_application_sql_queries(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_search_session_spark_application_sql_queries(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_search_session_spark_application_stage_attempts(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_search_session_spark_application_stage_attempts(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_search_session_spark_application_stage_attempt_tasks(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_search_session_spark_application_stage_attempt_tasks(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_search_session_spark_application_stages(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_search_session_spark_application_stages(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_summarize_session_spark_application_executors(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_summarize_session_spark_application_executors(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_summarize_session_spark_application_jobs(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_summarize_session_spark_application_jobs(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_summarize_session_spark_application_stage_attempt_tasks(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_summarize_session_spark_application_stage_attempt_tasks(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_summarize_session_spark_application_stages(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_summarize_session_spark_application_stages(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_terminate_session(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -122,6 +298,475 @@ class SessionControllerRestInterceptor:
 
 
     """
+
+    def pre_access_session_spark_application(
+        self,
+        request: sessions.AccessSessionSparkApplicationRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for access_session_spark_application
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_access_session_spark_application(
+        self, response: sessions.AccessSessionSparkApplicationResponse
+    ) -> sessions.AccessSessionSparkApplicationResponse:
+        """Post-rpc interceptor for access_session_spark_application
+
+        DEPRECATED. Please use the `post_access_session_spark_application_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_access_session_spark_application` interceptor runs
+        before the `post_access_session_spark_application_with_metadata` interceptor.
+        """
+        return response
+
+    def post_access_session_spark_application_with_metadata(
+        self,
+        response: sessions.AccessSessionSparkApplicationResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for access_session_spark_application
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_access_session_spark_application_with_metadata`
+        interceptor in new development instead of the `post_access_session_spark_application` interceptor.
+        When both interceptors are used, this `post_access_session_spark_application_with_metadata` interceptor runs after the
+        `post_access_session_spark_application` interceptor. The (possibly modified) response returned by
+        `post_access_session_spark_application` will be passed to
+        `post_access_session_spark_application_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_access_session_spark_application_environment_info(
+        self,
+        request: sessions.AccessSessionSparkApplicationEnvironmentInfoRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationEnvironmentInfoRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for access_session_spark_application_environment_info
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_access_session_spark_application_environment_info(
+        self, response: sessions.AccessSessionSparkApplicationEnvironmentInfoResponse
+    ) -> sessions.AccessSessionSparkApplicationEnvironmentInfoResponse:
+        """Post-rpc interceptor for access_session_spark_application_environment_info
+
+        DEPRECATED. Please use the `post_access_session_spark_application_environment_info_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_access_session_spark_application_environment_info` interceptor runs
+        before the `post_access_session_spark_application_environment_info_with_metadata` interceptor.
+        """
+        return response
+
+    def post_access_session_spark_application_environment_info_with_metadata(
+        self,
+        response: sessions.AccessSessionSparkApplicationEnvironmentInfoResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationEnvironmentInfoResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for access_session_spark_application_environment_info
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_access_session_spark_application_environment_info_with_metadata`
+        interceptor in new development instead of the `post_access_session_spark_application_environment_info` interceptor.
+        When both interceptors are used, this `post_access_session_spark_application_environment_info_with_metadata` interceptor runs after the
+        `post_access_session_spark_application_environment_info` interceptor. The (possibly modified) response returned by
+        `post_access_session_spark_application_environment_info` will be passed to
+        `post_access_session_spark_application_environment_info_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_access_session_spark_application_job(
+        self,
+        request: sessions.AccessSessionSparkApplicationJobRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationJobRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for access_session_spark_application_job
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_access_session_spark_application_job(
+        self, response: sessions.AccessSessionSparkApplicationJobResponse
+    ) -> sessions.AccessSessionSparkApplicationJobResponse:
+        """Post-rpc interceptor for access_session_spark_application_job
+
+        DEPRECATED. Please use the `post_access_session_spark_application_job_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_access_session_spark_application_job` interceptor runs
+        before the `post_access_session_spark_application_job_with_metadata` interceptor.
+        """
+        return response
+
+    def post_access_session_spark_application_job_with_metadata(
+        self,
+        response: sessions.AccessSessionSparkApplicationJobResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationJobResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for access_session_spark_application_job
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_access_session_spark_application_job_with_metadata`
+        interceptor in new development instead of the `post_access_session_spark_application_job` interceptor.
+        When both interceptors are used, this `post_access_session_spark_application_job_with_metadata` interceptor runs after the
+        `post_access_session_spark_application_job` interceptor. The (possibly modified) response returned by
+        `post_access_session_spark_application_job` will be passed to
+        `post_access_session_spark_application_job_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_access_session_spark_application_native_build_info(
+        self,
+        request: sessions.AccessSessionSparkApplicationNativeBuildInfoRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationNativeBuildInfoRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for access_session_spark_application_native_build_info
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_access_session_spark_application_native_build_info(
+        self, response: sessions.AccessSessionSparkApplicationNativeBuildInfoResponse
+    ) -> sessions.AccessSessionSparkApplicationNativeBuildInfoResponse:
+        """Post-rpc interceptor for access_session_spark_application_native_build_info
+
+        DEPRECATED. Please use the `post_access_session_spark_application_native_build_info_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_access_session_spark_application_native_build_info` interceptor runs
+        before the `post_access_session_spark_application_native_build_info_with_metadata` interceptor.
+        """
+        return response
+
+    def post_access_session_spark_application_native_build_info_with_metadata(
+        self,
+        response: sessions.AccessSessionSparkApplicationNativeBuildInfoResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationNativeBuildInfoResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for access_session_spark_application_native_build_info
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_access_session_spark_application_native_build_info_with_metadata`
+        interceptor in new development instead of the `post_access_session_spark_application_native_build_info` interceptor.
+        When both interceptors are used, this `post_access_session_spark_application_native_build_info_with_metadata` interceptor runs after the
+        `post_access_session_spark_application_native_build_info` interceptor. The (possibly modified) response returned by
+        `post_access_session_spark_application_native_build_info` will be passed to
+        `post_access_session_spark_application_native_build_info_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_access_session_spark_application_native_sql_query(
+        self,
+        request: sessions.AccessSessionSparkApplicationNativeSqlQueryRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationNativeSqlQueryRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for access_session_spark_application_native_sql_query
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_access_session_spark_application_native_sql_query(
+        self, response: sessions.AccessSessionSparkApplicationNativeSqlQueryResponse
+    ) -> sessions.AccessSessionSparkApplicationNativeSqlQueryResponse:
+        """Post-rpc interceptor for access_session_spark_application_native_sql_query
+
+        DEPRECATED. Please use the `post_access_session_spark_application_native_sql_query_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_access_session_spark_application_native_sql_query` interceptor runs
+        before the `post_access_session_spark_application_native_sql_query_with_metadata` interceptor.
+        """
+        return response
+
+    def post_access_session_spark_application_native_sql_query_with_metadata(
+        self,
+        response: sessions.AccessSessionSparkApplicationNativeSqlQueryResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationNativeSqlQueryResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for access_session_spark_application_native_sql_query
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_access_session_spark_application_native_sql_query_with_metadata`
+        interceptor in new development instead of the `post_access_session_spark_application_native_sql_query` interceptor.
+        When both interceptors are used, this `post_access_session_spark_application_native_sql_query_with_metadata` interceptor runs after the
+        `post_access_session_spark_application_native_sql_query` interceptor. The (possibly modified) response returned by
+        `post_access_session_spark_application_native_sql_query` will be passed to
+        `post_access_session_spark_application_native_sql_query_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_access_session_spark_application_sql_query(
+        self,
+        request: sessions.AccessSessionSparkApplicationSqlQueryRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationSqlQueryRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for access_session_spark_application_sql_query
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_access_session_spark_application_sql_query(
+        self, response: sessions.AccessSessionSparkApplicationSqlQueryResponse
+    ) -> sessions.AccessSessionSparkApplicationSqlQueryResponse:
+        """Post-rpc interceptor for access_session_spark_application_sql_query
+
+        DEPRECATED. Please use the `post_access_session_spark_application_sql_query_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_access_session_spark_application_sql_query` interceptor runs
+        before the `post_access_session_spark_application_sql_query_with_metadata` interceptor.
+        """
+        return response
+
+    def post_access_session_spark_application_sql_query_with_metadata(
+        self,
+        response: sessions.AccessSessionSparkApplicationSqlQueryResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationSqlQueryResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for access_session_spark_application_sql_query
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_access_session_spark_application_sql_query_with_metadata`
+        interceptor in new development instead of the `post_access_session_spark_application_sql_query` interceptor.
+        When both interceptors are used, this `post_access_session_spark_application_sql_query_with_metadata` interceptor runs after the
+        `post_access_session_spark_application_sql_query` interceptor. The (possibly modified) response returned by
+        `post_access_session_spark_application_sql_query` will be passed to
+        `post_access_session_spark_application_sql_query_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_access_session_spark_application_sql_spark_plan_graph(
+        self,
+        request: sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for access_session_spark_application_sql_spark_plan_graph
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_access_session_spark_application_sql_spark_plan_graph(
+        self, response: sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse
+    ) -> sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse:
+        """Post-rpc interceptor for access_session_spark_application_sql_spark_plan_graph
+
+        DEPRECATED. Please use the `post_access_session_spark_application_sql_spark_plan_graph_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_access_session_spark_application_sql_spark_plan_graph` interceptor runs
+        before the `post_access_session_spark_application_sql_spark_plan_graph_with_metadata` interceptor.
+        """
+        return response
+
+    def post_access_session_spark_application_sql_spark_plan_graph_with_metadata(
+        self,
+        response: sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for access_session_spark_application_sql_spark_plan_graph
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_access_session_spark_application_sql_spark_plan_graph_with_metadata`
+        interceptor in new development instead of the `post_access_session_spark_application_sql_spark_plan_graph` interceptor.
+        When both interceptors are used, this `post_access_session_spark_application_sql_spark_plan_graph_with_metadata` interceptor runs after the
+        `post_access_session_spark_application_sql_spark_plan_graph` interceptor. The (possibly modified) response returned by
+        `post_access_session_spark_application_sql_spark_plan_graph` will be passed to
+        `post_access_session_spark_application_sql_spark_plan_graph_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_access_session_spark_application_stage_attempt(
+        self,
+        request: sessions.AccessSessionSparkApplicationStageAttemptRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationStageAttemptRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for access_session_spark_application_stage_attempt
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_access_session_spark_application_stage_attempt(
+        self, response: sessions.AccessSessionSparkApplicationStageAttemptResponse
+    ) -> sessions.AccessSessionSparkApplicationStageAttemptResponse:
+        """Post-rpc interceptor for access_session_spark_application_stage_attempt
+
+        DEPRECATED. Please use the `post_access_session_spark_application_stage_attempt_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_access_session_spark_application_stage_attempt` interceptor runs
+        before the `post_access_session_spark_application_stage_attempt_with_metadata` interceptor.
+        """
+        return response
+
+    def post_access_session_spark_application_stage_attempt_with_metadata(
+        self,
+        response: sessions.AccessSessionSparkApplicationStageAttemptResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationStageAttemptResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for access_session_spark_application_stage_attempt
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_access_session_spark_application_stage_attempt_with_metadata`
+        interceptor in new development instead of the `post_access_session_spark_application_stage_attempt` interceptor.
+        When both interceptors are used, this `post_access_session_spark_application_stage_attempt_with_metadata` interceptor runs after the
+        `post_access_session_spark_application_stage_attempt` interceptor. The (possibly modified) response returned by
+        `post_access_session_spark_application_stage_attempt` will be passed to
+        `post_access_session_spark_application_stage_attempt_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_access_session_spark_application_stage_rdd_operation_graph(
+        self,
+        request: sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for access_session_spark_application_stage_rdd_operation_graph
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_access_session_spark_application_stage_rdd_operation_graph(
+        self,
+        response: sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse,
+    ) -> sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse:
+        """Post-rpc interceptor for access_session_spark_application_stage_rdd_operation_graph
+
+        DEPRECATED. Please use the `post_access_session_spark_application_stage_rdd_operation_graph_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_access_session_spark_application_stage_rdd_operation_graph` interceptor runs
+        before the `post_access_session_spark_application_stage_rdd_operation_graph_with_metadata` interceptor.
+        """
+        return response
+
+    def post_access_session_spark_application_stage_rdd_operation_graph_with_metadata(
+        self,
+        response: sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for access_session_spark_application_stage_rdd_operation_graph
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_access_session_spark_application_stage_rdd_operation_graph_with_metadata`
+        interceptor in new development instead of the `post_access_session_spark_application_stage_rdd_operation_graph` interceptor.
+        When both interceptors are used, this `post_access_session_spark_application_stage_rdd_operation_graph_with_metadata` interceptor runs after the
+        `post_access_session_spark_application_stage_rdd_operation_graph` interceptor. The (possibly modified) response returned by
+        `post_access_session_spark_application_stage_rdd_operation_graph` will be passed to
+        `post_access_session_spark_application_stage_rdd_operation_graph_with_metadata`.
+        """
+        return response, metadata
 
     def pre_create_session(
         self,
@@ -302,6 +947,684 @@ class SessionControllerRestInterceptor:
         `post_list_sessions` interceptor. The (possibly modified) response returned by
         `post_list_sessions` will be passed to
         `post_list_sessions_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_search_session_spark_application_executors(
+        self,
+        request: sessions.SearchSessionSparkApplicationExecutorsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationExecutorsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for search_session_spark_application_executors
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_search_session_spark_application_executors(
+        self, response: sessions.SearchSessionSparkApplicationExecutorsResponse
+    ) -> sessions.SearchSessionSparkApplicationExecutorsResponse:
+        """Post-rpc interceptor for search_session_spark_application_executors
+
+        DEPRECATED. Please use the `post_search_session_spark_application_executors_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_search_session_spark_application_executors` interceptor runs
+        before the `post_search_session_spark_application_executors_with_metadata` interceptor.
+        """
+        return response
+
+    def post_search_session_spark_application_executors_with_metadata(
+        self,
+        response: sessions.SearchSessionSparkApplicationExecutorsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationExecutorsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for search_session_spark_application_executors
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_search_session_spark_application_executors_with_metadata`
+        interceptor in new development instead of the `post_search_session_spark_application_executors` interceptor.
+        When both interceptors are used, this `post_search_session_spark_application_executors_with_metadata` interceptor runs after the
+        `post_search_session_spark_application_executors` interceptor. The (possibly modified) response returned by
+        `post_search_session_spark_application_executors` will be passed to
+        `post_search_session_spark_application_executors_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_search_session_spark_application_executor_stage_summary(
+        self,
+        request: sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for search_session_spark_application_executor_stage_summary
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_search_session_spark_application_executor_stage_summary(
+        self,
+        response: sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse,
+    ) -> sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse:
+        """Post-rpc interceptor for search_session_spark_application_executor_stage_summary
+
+        DEPRECATED. Please use the `post_search_session_spark_application_executor_stage_summary_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_search_session_spark_application_executor_stage_summary` interceptor runs
+        before the `post_search_session_spark_application_executor_stage_summary_with_metadata` interceptor.
+        """
+        return response
+
+    def post_search_session_spark_application_executor_stage_summary_with_metadata(
+        self,
+        response: sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for search_session_spark_application_executor_stage_summary
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_search_session_spark_application_executor_stage_summary_with_metadata`
+        interceptor in new development instead of the `post_search_session_spark_application_executor_stage_summary` interceptor.
+        When both interceptors are used, this `post_search_session_spark_application_executor_stage_summary_with_metadata` interceptor runs after the
+        `post_search_session_spark_application_executor_stage_summary` interceptor. The (possibly modified) response returned by
+        `post_search_session_spark_application_executor_stage_summary` will be passed to
+        `post_search_session_spark_application_executor_stage_summary_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_search_session_spark_application_jobs(
+        self,
+        request: sessions.SearchSessionSparkApplicationJobsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationJobsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for search_session_spark_application_jobs
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_search_session_spark_application_jobs(
+        self, response: sessions.SearchSessionSparkApplicationJobsResponse
+    ) -> sessions.SearchSessionSparkApplicationJobsResponse:
+        """Post-rpc interceptor for search_session_spark_application_jobs
+
+        DEPRECATED. Please use the `post_search_session_spark_application_jobs_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_search_session_spark_application_jobs` interceptor runs
+        before the `post_search_session_spark_application_jobs_with_metadata` interceptor.
+        """
+        return response
+
+    def post_search_session_spark_application_jobs_with_metadata(
+        self,
+        response: sessions.SearchSessionSparkApplicationJobsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationJobsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for search_session_spark_application_jobs
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_search_session_spark_application_jobs_with_metadata`
+        interceptor in new development instead of the `post_search_session_spark_application_jobs` interceptor.
+        When both interceptors are used, this `post_search_session_spark_application_jobs_with_metadata` interceptor runs after the
+        `post_search_session_spark_application_jobs` interceptor. The (possibly modified) response returned by
+        `post_search_session_spark_application_jobs` will be passed to
+        `post_search_session_spark_application_jobs_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_search_session_spark_application_native_sql_queries(
+        self,
+        request: sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for search_session_spark_application_native_sql_queries
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_search_session_spark_application_native_sql_queries(
+        self, response: sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse
+    ) -> sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse:
+        """Post-rpc interceptor for search_session_spark_application_native_sql_queries
+
+        DEPRECATED. Please use the `post_search_session_spark_application_native_sql_queries_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_search_session_spark_application_native_sql_queries` interceptor runs
+        before the `post_search_session_spark_application_native_sql_queries_with_metadata` interceptor.
+        """
+        return response
+
+    def post_search_session_spark_application_native_sql_queries_with_metadata(
+        self,
+        response: sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for search_session_spark_application_native_sql_queries
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_search_session_spark_application_native_sql_queries_with_metadata`
+        interceptor in new development instead of the `post_search_session_spark_application_native_sql_queries` interceptor.
+        When both interceptors are used, this `post_search_session_spark_application_native_sql_queries_with_metadata` interceptor runs after the
+        `post_search_session_spark_application_native_sql_queries` interceptor. The (possibly modified) response returned by
+        `post_search_session_spark_application_native_sql_queries` will be passed to
+        `post_search_session_spark_application_native_sql_queries_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_search_session_spark_applications(
+        self,
+        request: sessions.SearchSessionSparkApplicationsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for search_session_spark_applications
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_search_session_spark_applications(
+        self, response: sessions.SearchSessionSparkApplicationsResponse
+    ) -> sessions.SearchSessionSparkApplicationsResponse:
+        """Post-rpc interceptor for search_session_spark_applications
+
+        DEPRECATED. Please use the `post_search_session_spark_applications_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_search_session_spark_applications` interceptor runs
+        before the `post_search_session_spark_applications_with_metadata` interceptor.
+        """
+        return response
+
+    def post_search_session_spark_applications_with_metadata(
+        self,
+        response: sessions.SearchSessionSparkApplicationsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for search_session_spark_applications
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_search_session_spark_applications_with_metadata`
+        interceptor in new development instead of the `post_search_session_spark_applications` interceptor.
+        When both interceptors are used, this `post_search_session_spark_applications_with_metadata` interceptor runs after the
+        `post_search_session_spark_applications` interceptor. The (possibly modified) response returned by
+        `post_search_session_spark_applications` will be passed to
+        `post_search_session_spark_applications_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_search_session_spark_application_sql_queries(
+        self,
+        request: sessions.SearchSessionSparkApplicationSqlQueriesRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationSqlQueriesRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for search_session_spark_application_sql_queries
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_search_session_spark_application_sql_queries(
+        self, response: sessions.SearchSessionSparkApplicationSqlQueriesResponse
+    ) -> sessions.SearchSessionSparkApplicationSqlQueriesResponse:
+        """Post-rpc interceptor for search_session_spark_application_sql_queries
+
+        DEPRECATED. Please use the `post_search_session_spark_application_sql_queries_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_search_session_spark_application_sql_queries` interceptor runs
+        before the `post_search_session_spark_application_sql_queries_with_metadata` interceptor.
+        """
+        return response
+
+    def post_search_session_spark_application_sql_queries_with_metadata(
+        self,
+        response: sessions.SearchSessionSparkApplicationSqlQueriesResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationSqlQueriesResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for search_session_spark_application_sql_queries
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_search_session_spark_application_sql_queries_with_metadata`
+        interceptor in new development instead of the `post_search_session_spark_application_sql_queries` interceptor.
+        When both interceptors are used, this `post_search_session_spark_application_sql_queries_with_metadata` interceptor runs after the
+        `post_search_session_spark_application_sql_queries` interceptor. The (possibly modified) response returned by
+        `post_search_session_spark_application_sql_queries` will be passed to
+        `post_search_session_spark_application_sql_queries_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_search_session_spark_application_stage_attempts(
+        self,
+        request: sessions.SearchSessionSparkApplicationStageAttemptsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationStageAttemptsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for search_session_spark_application_stage_attempts
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_search_session_spark_application_stage_attempts(
+        self, response: sessions.SearchSessionSparkApplicationStageAttemptsResponse
+    ) -> sessions.SearchSessionSparkApplicationStageAttemptsResponse:
+        """Post-rpc interceptor for search_session_spark_application_stage_attempts
+
+        DEPRECATED. Please use the `post_search_session_spark_application_stage_attempts_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_search_session_spark_application_stage_attempts` interceptor runs
+        before the `post_search_session_spark_application_stage_attempts_with_metadata` interceptor.
+        """
+        return response
+
+    def post_search_session_spark_application_stage_attempts_with_metadata(
+        self,
+        response: sessions.SearchSessionSparkApplicationStageAttemptsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationStageAttemptsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for search_session_spark_application_stage_attempts
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_search_session_spark_application_stage_attempts_with_metadata`
+        interceptor in new development instead of the `post_search_session_spark_application_stage_attempts` interceptor.
+        When both interceptors are used, this `post_search_session_spark_application_stage_attempts_with_metadata` interceptor runs after the
+        `post_search_session_spark_application_stage_attempts` interceptor. The (possibly modified) response returned by
+        `post_search_session_spark_application_stage_attempts` will be passed to
+        `post_search_session_spark_application_stage_attempts_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_search_session_spark_application_stage_attempt_tasks(
+        self,
+        request: sessions.SearchSessionSparkApplicationStageAttemptTasksRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationStageAttemptTasksRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for search_session_spark_application_stage_attempt_tasks
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_search_session_spark_application_stage_attempt_tasks(
+        self, response: sessions.SearchSessionSparkApplicationStageAttemptTasksResponse
+    ) -> sessions.SearchSessionSparkApplicationStageAttemptTasksResponse:
+        """Post-rpc interceptor for search_session_spark_application_stage_attempt_tasks
+
+        DEPRECATED. Please use the `post_search_session_spark_application_stage_attempt_tasks_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_search_session_spark_application_stage_attempt_tasks` interceptor runs
+        before the `post_search_session_spark_application_stage_attempt_tasks_with_metadata` interceptor.
+        """
+        return response
+
+    def post_search_session_spark_application_stage_attempt_tasks_with_metadata(
+        self,
+        response: sessions.SearchSessionSparkApplicationStageAttemptTasksResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationStageAttemptTasksResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for search_session_spark_application_stage_attempt_tasks
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_search_session_spark_application_stage_attempt_tasks_with_metadata`
+        interceptor in new development instead of the `post_search_session_spark_application_stage_attempt_tasks` interceptor.
+        When both interceptors are used, this `post_search_session_spark_application_stage_attempt_tasks_with_metadata` interceptor runs after the
+        `post_search_session_spark_application_stage_attempt_tasks` interceptor. The (possibly modified) response returned by
+        `post_search_session_spark_application_stage_attempt_tasks` will be passed to
+        `post_search_session_spark_application_stage_attempt_tasks_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_search_session_spark_application_stages(
+        self,
+        request: sessions.SearchSessionSparkApplicationStagesRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationStagesRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for search_session_spark_application_stages
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_search_session_spark_application_stages(
+        self, response: sessions.SearchSessionSparkApplicationStagesResponse
+    ) -> sessions.SearchSessionSparkApplicationStagesResponse:
+        """Post-rpc interceptor for search_session_spark_application_stages
+
+        DEPRECATED. Please use the `post_search_session_spark_application_stages_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_search_session_spark_application_stages` interceptor runs
+        before the `post_search_session_spark_application_stages_with_metadata` interceptor.
+        """
+        return response
+
+    def post_search_session_spark_application_stages_with_metadata(
+        self,
+        response: sessions.SearchSessionSparkApplicationStagesResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SearchSessionSparkApplicationStagesResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for search_session_spark_application_stages
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_search_session_spark_application_stages_with_metadata`
+        interceptor in new development instead of the `post_search_session_spark_application_stages` interceptor.
+        When both interceptors are used, this `post_search_session_spark_application_stages_with_metadata` interceptor runs after the
+        `post_search_session_spark_application_stages` interceptor. The (possibly modified) response returned by
+        `post_search_session_spark_application_stages` will be passed to
+        `post_search_session_spark_application_stages_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_summarize_session_spark_application_executors(
+        self,
+        request: sessions.SummarizeSessionSparkApplicationExecutorsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SummarizeSessionSparkApplicationExecutorsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for summarize_session_spark_application_executors
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_summarize_session_spark_application_executors(
+        self, response: sessions.SummarizeSessionSparkApplicationExecutorsResponse
+    ) -> sessions.SummarizeSessionSparkApplicationExecutorsResponse:
+        """Post-rpc interceptor for summarize_session_spark_application_executors
+
+        DEPRECATED. Please use the `post_summarize_session_spark_application_executors_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_summarize_session_spark_application_executors` interceptor runs
+        before the `post_summarize_session_spark_application_executors_with_metadata` interceptor.
+        """
+        return response
+
+    def post_summarize_session_spark_application_executors_with_metadata(
+        self,
+        response: sessions.SummarizeSessionSparkApplicationExecutorsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SummarizeSessionSparkApplicationExecutorsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for summarize_session_spark_application_executors
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_summarize_session_spark_application_executors_with_metadata`
+        interceptor in new development instead of the `post_summarize_session_spark_application_executors` interceptor.
+        When both interceptors are used, this `post_summarize_session_spark_application_executors_with_metadata` interceptor runs after the
+        `post_summarize_session_spark_application_executors` interceptor. The (possibly modified) response returned by
+        `post_summarize_session_spark_application_executors` will be passed to
+        `post_summarize_session_spark_application_executors_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_summarize_session_spark_application_jobs(
+        self,
+        request: sessions.SummarizeSessionSparkApplicationJobsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SummarizeSessionSparkApplicationJobsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for summarize_session_spark_application_jobs
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_summarize_session_spark_application_jobs(
+        self, response: sessions.SummarizeSessionSparkApplicationJobsResponse
+    ) -> sessions.SummarizeSessionSparkApplicationJobsResponse:
+        """Post-rpc interceptor for summarize_session_spark_application_jobs
+
+        DEPRECATED. Please use the `post_summarize_session_spark_application_jobs_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_summarize_session_spark_application_jobs` interceptor runs
+        before the `post_summarize_session_spark_application_jobs_with_metadata` interceptor.
+        """
+        return response
+
+    def post_summarize_session_spark_application_jobs_with_metadata(
+        self,
+        response: sessions.SummarizeSessionSparkApplicationJobsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SummarizeSessionSparkApplicationJobsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for summarize_session_spark_application_jobs
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_summarize_session_spark_application_jobs_with_metadata`
+        interceptor in new development instead of the `post_summarize_session_spark_application_jobs` interceptor.
+        When both interceptors are used, this `post_summarize_session_spark_application_jobs_with_metadata` interceptor runs after the
+        `post_summarize_session_spark_application_jobs` interceptor. The (possibly modified) response returned by
+        `post_summarize_session_spark_application_jobs` will be passed to
+        `post_summarize_session_spark_application_jobs_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_summarize_session_spark_application_stage_attempt_tasks(
+        self,
+        request: sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for summarize_session_spark_application_stage_attempt_tasks
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_summarize_session_spark_application_stage_attempt_tasks(
+        self,
+        response: sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse,
+    ) -> sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse:
+        """Post-rpc interceptor for summarize_session_spark_application_stage_attempt_tasks
+
+        DEPRECATED. Please use the `post_summarize_session_spark_application_stage_attempt_tasks_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_summarize_session_spark_application_stage_attempt_tasks` interceptor runs
+        before the `post_summarize_session_spark_application_stage_attempt_tasks_with_metadata` interceptor.
+        """
+        return response
+
+    def post_summarize_session_spark_application_stage_attempt_tasks_with_metadata(
+        self,
+        response: sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for summarize_session_spark_application_stage_attempt_tasks
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_summarize_session_spark_application_stage_attempt_tasks_with_metadata`
+        interceptor in new development instead of the `post_summarize_session_spark_application_stage_attempt_tasks` interceptor.
+        When both interceptors are used, this `post_summarize_session_spark_application_stage_attempt_tasks_with_metadata` interceptor runs after the
+        `post_summarize_session_spark_application_stage_attempt_tasks` interceptor. The (possibly modified) response returned by
+        `post_summarize_session_spark_application_stage_attempt_tasks` will be passed to
+        `post_summarize_session_spark_application_stage_attempt_tasks_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_summarize_session_spark_application_stages(
+        self,
+        request: sessions.SummarizeSessionSparkApplicationStagesRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SummarizeSessionSparkApplicationStagesRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for summarize_session_spark_application_stages
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the SessionController server.
+        """
+        return request, metadata
+
+    def post_summarize_session_spark_application_stages(
+        self, response: sessions.SummarizeSessionSparkApplicationStagesResponse
+    ) -> sessions.SummarizeSessionSparkApplicationStagesResponse:
+        """Post-rpc interceptor for summarize_session_spark_application_stages
+
+        DEPRECATED. Please use the `post_summarize_session_spark_application_stages_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the SessionController server but before
+        it is returned to user code. This `post_summarize_session_spark_application_stages` interceptor runs
+        before the `post_summarize_session_spark_application_stages_with_metadata` interceptor.
+        """
+        return response
+
+    def post_summarize_session_spark_application_stages_with_metadata(
+        self,
+        response: sessions.SummarizeSessionSparkApplicationStagesResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        sessions.SummarizeSessionSparkApplicationStagesResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for summarize_session_spark_application_stages
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the SessionController server but before it is returned to user code.
+
+        We recommend only using this `post_summarize_session_spark_application_stages_with_metadata`
+        interceptor in new development instead of the `post_summarize_session_spark_application_stages` interceptor.
+        When both interceptors are used, this `post_summarize_session_spark_application_stages_with_metadata` interceptor runs after the
+        `post_summarize_session_spark_application_stages` interceptor. The (possibly modified) response returned by
+        `post_summarize_session_spark_application_stages` will be passed to
+        `post_summarize_session_spark_application_stages_with_metadata`.
         """
         return response, metadata
 
@@ -685,6 +2008,1462 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
         # Return the client from cache.
         return self._operations_client
 
+    class _AccessSessionSparkApplication(
+        _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplication,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash("SessionControllerRestTransport.AccessSessionSparkApplication")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.AccessSessionSparkApplicationRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.AccessSessionSparkApplicationResponse:
+            r"""Call the access session spark
+            application method over HTTP.
+
+                Args:
+                    request (~.sessions.AccessSessionSparkApplicationRequest):
+                        The request object. A request to get the summary of a
+                    Spark Application
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.AccessSessionSparkApplicationResponse:
+                        A summary of Spark Application
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplication._get_http_options()
+            request, metadata = self._interceptor.pre_access_session_spark_application(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplication,
+                    "_BaseAccessSessionSparkApplication__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.AccessSessionSparkApplication",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplication",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._AccessSessionSparkApplication._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.AccessSessionSparkApplicationResponse()
+            pb_resp = sessions.AccessSessionSparkApplicationResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_access_session_spark_application(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_access_session_spark_application_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        sessions.AccessSessionSparkApplicationResponse.to_json(response)
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.access_session_spark_application",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplication",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _AccessSessionSparkApplicationEnvironmentInfo(
+        _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationEnvironmentInfo,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.AccessSessionSparkApplicationEnvironmentInfo"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.AccessSessionSparkApplicationEnvironmentInfoRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.AccessSessionSparkApplicationEnvironmentInfoResponse:
+            r"""Call the access session spark
+            application environment info method over HTTP.
+
+                Args:
+                    request (~.sessions.AccessSessionSparkApplicationEnvironmentInfoRequest):
+                        The request object. Request to get environment details of
+                    a Spark Application.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.AccessSessionSparkApplicationEnvironmentInfoResponse:
+                        Environment details of a Spark
+                    Application.
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationEnvironmentInfo._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_access_session_spark_application_environment_info(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationEnvironmentInfo,
+                    "_BaseAccessSessionSparkApplicationEnvironmentInfo__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.AccessSessionSparkApplicationEnvironmentInfo",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationEnvironmentInfo",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._AccessSessionSparkApplicationEnvironmentInfo._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.AccessSessionSparkApplicationEnvironmentInfoResponse()
+            pb_resp = sessions.AccessSessionSparkApplicationEnvironmentInfoResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_access_session_spark_application_environment_info(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_access_session_spark_application_environment_info_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = sessions.AccessSessionSparkApplicationEnvironmentInfoResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.access_session_spark_application_environment_info",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationEnvironmentInfo",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _AccessSessionSparkApplicationJob(
+        _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationJob,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.AccessSessionSparkApplicationJob"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.AccessSessionSparkApplicationJobRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.AccessSessionSparkApplicationJobResponse:
+            r"""Call the access session spark
+            application job method over HTTP.
+
+                Args:
+                    request (~.sessions.AccessSessionSparkApplicationJobRequest):
+                        The request object. A request to get details of a
+                    particular job associated with a Spark
+                    Application
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.AccessSessionSparkApplicationJobResponse:
+                        Details of a particular job
+                    associated with Spark Application
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationJob._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_access_session_spark_application_job(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationJob,
+                    "_BaseAccessSessionSparkApplicationJob__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.AccessSessionSparkApplicationJob",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationJob",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._AccessSessionSparkApplicationJob._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.AccessSessionSparkApplicationJobResponse()
+            pb_resp = sessions.AccessSessionSparkApplicationJobResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_access_session_spark_application_job(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_access_session_spark_application_job_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        sessions.AccessSessionSparkApplicationJobResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.access_session_spark_application_job",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationJob",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _AccessSessionSparkApplicationNativeBuildInfo(
+        _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationNativeBuildInfo,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.AccessSessionSparkApplicationNativeBuildInfo"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.AccessSessionSparkApplicationNativeBuildInfoRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.AccessSessionSparkApplicationNativeBuildInfoResponse:
+            r"""Call the access session spark
+            application native build info method over HTTP.
+
+                Args:
+                    request (~.sessions.AccessSessionSparkApplicationNativeBuildInfoRequest):
+                        The request object. Request to get a specific native
+                    build information for a Spark
+                    Application.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.AccessSessionSparkApplicationNativeBuildInfoResponse:
+                        Details of a native build info for a
+                    Spark Application
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationNativeBuildInfo._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_access_session_spark_application_native_build_info(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationNativeBuildInfo,
+                    "_BaseAccessSessionSparkApplicationNativeBuildInfo__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.AccessSessionSparkApplicationNativeBuildInfo",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationNativeBuildInfo",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._AccessSessionSparkApplicationNativeBuildInfo._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.AccessSessionSparkApplicationNativeBuildInfoResponse()
+            pb_resp = sessions.AccessSessionSparkApplicationNativeBuildInfoResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_access_session_spark_application_native_build_info(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_access_session_spark_application_native_build_info_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = sessions.AccessSessionSparkApplicationNativeBuildInfoResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.access_session_spark_application_native_build_info",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationNativeBuildInfo",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _AccessSessionSparkApplicationNativeSqlQuery(
+        _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationNativeSqlQuery,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.AccessSessionSparkApplicationNativeSqlQuery"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.AccessSessionSparkApplicationNativeSqlQueryRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.AccessSessionSparkApplicationNativeSqlQueryResponse:
+            r"""Call the access session spark
+            application native sql query method over HTTP.
+
+                Args:
+                    request (~.sessions.AccessSessionSparkApplicationNativeSqlQueryRequest):
+                        The request object. Request to get a specific native
+                    query for a Spark Application.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.AccessSessionSparkApplicationNativeSqlQueryResponse:
+                        Details of a native query for a Spark
+                    Application
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationNativeSqlQuery._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_access_session_spark_application_native_sql_query(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationNativeSqlQuery,
+                    "_BaseAccessSessionSparkApplicationNativeSqlQuery__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.AccessSessionSparkApplicationNativeSqlQuery",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationNativeSqlQuery",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._AccessSessionSparkApplicationNativeSqlQuery._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.AccessSessionSparkApplicationNativeSqlQueryResponse()
+            pb_resp = sessions.AccessSessionSparkApplicationNativeSqlQueryResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_access_session_spark_application_native_sql_query(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_access_session_spark_application_native_sql_query_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = sessions.AccessSessionSparkApplicationNativeSqlQueryResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.access_session_spark_application_native_sql_query",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationNativeSqlQuery",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _AccessSessionSparkApplicationSqlQuery(
+        _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationSqlQuery,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.AccessSessionSparkApplicationSqlQuery"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.AccessSessionSparkApplicationSqlQueryRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.AccessSessionSparkApplicationSqlQueryResponse:
+            r"""Call the access session spark
+            application sql query method over HTTP.
+
+                Args:
+                    request (~.sessions.AccessSessionSparkApplicationSqlQueryRequest):
+                        The request object. Request to get a specific query for a
+                    Spark Application.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.AccessSessionSparkApplicationSqlQueryResponse:
+                        Details of a query for a Spark
+                    Application
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationSqlQuery._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_access_session_spark_application_sql_query(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationSqlQuery,
+                    "_BaseAccessSessionSparkApplicationSqlQuery__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.AccessSessionSparkApplicationSqlQuery",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationSqlQuery",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._AccessSessionSparkApplicationSqlQuery._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.AccessSessionSparkApplicationSqlQueryResponse()
+            pb_resp = sessions.AccessSessionSparkApplicationSqlQueryResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_access_session_spark_application_sql_query(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_access_session_spark_application_sql_query_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        sessions.AccessSessionSparkApplicationSqlQueryResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.access_session_spark_application_sql_query",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationSqlQuery",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _AccessSessionSparkApplicationSqlSparkPlanGraph(
+        _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationSqlSparkPlanGraph,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.AccessSessionSparkApplicationSqlSparkPlanGraph"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse:
+            r"""Call the access session spark
+            application sql spark plan graph method over HTTP.
+
+                Args:
+                    request (~.sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest):
+                        The request object. Request SparkPlanGraph for an
+                    execution
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse:
+                        SparkPlanGraph for a Spark
+                    Application execution limited to maximum
+                    10000 clusters.
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationSqlSparkPlanGraph._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_access_session_spark_application_sql_spark_plan_graph(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationSqlSparkPlanGraph,
+                    "_BaseAccessSessionSparkApplicationSqlSparkPlanGraph__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.AccessSessionSparkApplicationSqlSparkPlanGraph",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationSqlSparkPlanGraph",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._AccessSessionSparkApplicationSqlSparkPlanGraph._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse()
+            pb_resp = (
+                sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse.pb(resp)
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_access_session_spark_application_sql_spark_plan_graph(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_access_session_spark_application_sql_spark_plan_graph_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.access_session_spark_application_sql_spark_plan_graph",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationSqlSparkPlanGraph",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _AccessSessionSparkApplicationStageAttempt(
+        _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationStageAttempt,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.AccessSessionSparkApplicationStageAttempt"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.AccessSessionSparkApplicationStageAttemptRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.AccessSessionSparkApplicationStageAttemptResponse:
+            r"""Call the access session spark
+            application stage attempt method over HTTP.
+
+                Args:
+                    request (~.sessions.AccessSessionSparkApplicationStageAttemptRequest):
+                        The request object. A request to get a Stage Attempt for
+                    a stage of a Spark Application
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.AccessSessionSparkApplicationStageAttemptResponse:
+                        Stage Attempt for a Stage of a Spark
+                    Application
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationStageAttempt._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_access_session_spark_application_stage_attempt(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationStageAttempt,
+                    "_BaseAccessSessionSparkApplicationStageAttempt__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.AccessSessionSparkApplicationStageAttempt",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationStageAttempt",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._AccessSessionSparkApplicationStageAttempt._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.AccessSessionSparkApplicationStageAttemptResponse()
+            pb_resp = sessions.AccessSessionSparkApplicationStageAttemptResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = (
+                self._interceptor.post_access_session_spark_application_stage_attempt(
+                    resp
+                )
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_access_session_spark_application_stage_attempt_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = sessions.AccessSessionSparkApplicationStageAttemptResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.access_session_spark_application_stage_attempt",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationStageAttempt",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _AccessSessionSparkApplicationStageRddOperationGraph(
+        _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationStageRddOperationGraph,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.AccessSessionSparkApplicationStageRddOperationGraph"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse:
+            r"""Call the access session spark
+            application stage rdd operation graph method over HTTP.
+
+                Args:
+                    request (~.sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest):
+                        The request object. Request to get RDD operation graph
+                    for a Spark Application Stage
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse:
+                        RDD operation graph for a Spark
+                    Application Stage limited to maximum
+                    10000 clusters.
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationStageRddOperationGraph._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_access_session_spark_application_stage_rdd_operation_graph(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseAccessSessionSparkApplicationStageRddOperationGraph,
+                    "_BaseAccessSessionSparkApplicationStageRddOperationGraph__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.AccessSessionSparkApplicationStageRddOperationGraph",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationStageRddOperationGraph",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._AccessSessionSparkApplicationStageRddOperationGraph._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = (
+                sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse()
+            )
+            pb_resp = (
+                sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse.pb(
+                    resp
+                )
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_access_session_spark_application_stage_rdd_operation_graph(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_access_session_spark_application_stage_rdd_operation_graph_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.access_session_spark_application_stage_rdd_operation_graph",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "AccessSessionSparkApplicationStageRddOperationGraph",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _CreateSession(
         _BaseSessionControllerRestTransport._BaseCreateSession,
         SessionControllerRestStub,
@@ -745,19 +3524,16 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
             """
 
             http_options = _BaseSessionControllerRestTransport._BaseCreateSession._get_http_options()
-
             request, metadata = self._interceptor.pre_create_session(request, metadata)
-            transcoded_request = _BaseSessionControllerRestTransport._BaseCreateSession._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseSessionControllerRestTransport._BaseCreateSession._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSessionControllerRestTransport._BaseCreateSession._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseCreateSession,
+                    "_BaseCreateSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -894,15 +3670,16 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
             """
 
             http_options = _BaseSessionControllerRestTransport._BaseDeleteSession._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_session(request, metadata)
-            transcoded_request = _BaseSessionControllerRestTransport._BaseDeleteSession._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSessionControllerRestTransport._BaseDeleteSession._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseDeleteSession,
+                    "_BaseDeleteSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1037,15 +3814,16 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
             http_options = (
                 _BaseSessionControllerRestTransport._BaseGetSession._get_http_options()
             )
-
             request, metadata = self._interceptor.pre_get_session(request, metadata)
-            transcoded_request = _BaseSessionControllerRestTransport._BaseGetSession._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSessionControllerRestTransport._BaseGetSession._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseGetSession,
+                    "_BaseGetSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1180,15 +3958,16 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
             """
 
             http_options = _BaseSessionControllerRestTransport._BaseListSessions._get_http_options()
-
             request, metadata = self._interceptor.pre_list_sessions(request, metadata)
-            transcoded_request = _BaseSessionControllerRestTransport._BaseListSessions._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSessionControllerRestTransport._BaseListSessions._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseListSessions,
+                    "_BaseListSessions__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1267,6 +4046,2103 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
                 )
             return resp
 
+    class _SearchSessionSparkApplicationExecutors(
+        _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationExecutors,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.SearchSessionSparkApplicationExecutors"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.SearchSessionSparkApplicationExecutorsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.SearchSessionSparkApplicationExecutorsResponse:
+            r"""Call the search session spark
+            application executors method over HTTP.
+
+                Args:
+                    request (~.sessions.SearchSessionSparkApplicationExecutorsRequest):
+                        The request object. Request to get executors for a Spark
+                    Application
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.SearchSessionSparkApplicationExecutorsResponse:
+                        List of Executors associated with a
+                    Spark Application.
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationExecutors._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_search_session_spark_application_executors(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationExecutors,
+                    "_BaseSearchSessionSparkApplicationExecutors__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.SearchSessionSparkApplicationExecutors",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationExecutors",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._SearchSessionSparkApplicationExecutors._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.SearchSessionSparkApplicationExecutorsResponse()
+            pb_resp = sessions.SearchSessionSparkApplicationExecutorsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_search_session_spark_application_executors(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_search_session_spark_application_executors_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        sessions.SearchSessionSparkApplicationExecutorsResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.search_session_spark_application_executors",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationExecutors",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _SearchSessionSparkApplicationExecutorStageSummary(
+        _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationExecutorStageSummary,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.SearchSessionSparkApplicationExecutorStageSummary"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse:
+            r"""Call the search session spark
+            application executor stage summary method over HTTP.
+
+                Args:
+                    request (~.sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest):
+                        The request object. Request to get executor summary with
+                    respect to a spark stage attempt.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse:
+                        List of Executors associated with a
+                    Spark Application Stage.
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationExecutorStageSummary._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_search_session_spark_application_executor_stage_summary(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationExecutorStageSummary,
+                    "_BaseSearchSessionSparkApplicationExecutorStageSummary__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.SearchSessionSparkApplicationExecutorStageSummary",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationExecutorStageSummary",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._SearchSessionSparkApplicationExecutorStageSummary._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse()
+            pb_resp = (
+                sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse.pb(
+                    resp
+                )
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_search_session_spark_application_executor_stage_summary(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_search_session_spark_application_executor_stage_summary_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.search_session_spark_application_executor_stage_summary",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationExecutorStageSummary",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _SearchSessionSparkApplicationJobs(
+        _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationJobs,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.SearchSessionSparkApplicationJobs"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.SearchSessionSparkApplicationJobsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.SearchSessionSparkApplicationJobsResponse:
+            r"""Call the search session spark
+            application jobs method over HTTP.
+
+                Args:
+                    request (~.sessions.SearchSessionSparkApplicationJobsRequest):
+                        The request object. A request to get the Jobs of a Spark
+                    Application
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.SearchSessionSparkApplicationJobsResponse:
+                        A list of Jobs associated with a
+                    Spark Application.
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationJobs._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_search_session_spark_application_jobs(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationJobs,
+                    "_BaseSearchSessionSparkApplicationJobs__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.SearchSessionSparkApplicationJobs",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationJobs",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._SearchSessionSparkApplicationJobs._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.SearchSessionSparkApplicationJobsResponse()
+            pb_resp = sessions.SearchSessionSparkApplicationJobsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_search_session_spark_application_jobs(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_search_session_spark_application_jobs_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        sessions.SearchSessionSparkApplicationJobsResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.search_session_spark_application_jobs",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationJobs",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _SearchSessionSparkApplicationNativeSqlQueries(
+        _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationNativeSqlQueries,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.SearchSessionSparkApplicationNativeSqlQueries"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse:
+            r"""Call the search session spark
+            application native sql queries method over HTTP.
+
+                Args:
+                    request (~.sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest):
+                        The request object. Request to get all Native queries for
+                    a Spark Application.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse:
+                        List of all Native queries for a
+                    Spark Application.
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationNativeSqlQueries._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_search_session_spark_application_native_sql_queries(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationNativeSqlQueries,
+                    "_BaseSearchSessionSparkApplicationNativeSqlQueries__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.SearchSessionSparkApplicationNativeSqlQueries",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationNativeSqlQueries",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._SearchSessionSparkApplicationNativeSqlQueries._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse()
+            pb_resp = sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_search_session_spark_application_native_sql_queries(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_search_session_spark_application_native_sql_queries_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.search_session_spark_application_native_sql_queries",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationNativeSqlQueries",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _SearchSessionSparkApplications(
+        _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplications,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash("SessionControllerRestTransport.SearchSessionSparkApplications")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.SearchSessionSparkApplicationsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.SearchSessionSparkApplicationsResponse:
+            r"""Call the search session spark
+            applications method over HTTP.
+
+                Args:
+                    request (~.sessions.SearchSessionSparkApplicationsRequest):
+                        The request object. A request to get the summary of Spark
+                    Applications
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.SearchSessionSparkApplicationsResponse:
+                        A list of summary of Spark
+                    Applications
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplications._get_http_options()
+            request, metadata = self._interceptor.pre_search_session_spark_applications(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplications,
+                    "_BaseSearchSessionSparkApplications__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.SearchSessionSparkApplications",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplications",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._SearchSessionSparkApplications._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.SearchSessionSparkApplicationsResponse()
+            pb_resp = sessions.SearchSessionSparkApplicationsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_search_session_spark_applications(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_search_session_spark_applications_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        sessions.SearchSessionSparkApplicationsResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.search_session_spark_applications",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplications",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _SearchSessionSparkApplicationSqlQueries(
+        _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationSqlQueries,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.SearchSessionSparkApplicationSqlQueries"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.SearchSessionSparkApplicationSqlQueriesRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.SearchSessionSparkApplicationSqlQueriesResponse:
+            r"""Call the search session spark
+            application sql queries method over HTTP.
+
+                Args:
+                    request (~.sessions.SearchSessionSparkApplicationSqlQueriesRequest):
+                        The request object. Request to get all queries for a
+                    Spark Application.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.SearchSessionSparkApplicationSqlQueriesResponse:
+                        List of all queries for a Spark
+                    Application.
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationSqlQueries._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_search_session_spark_application_sql_queries(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationSqlQueries,
+                    "_BaseSearchSessionSparkApplicationSqlQueries__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.SearchSessionSparkApplicationSqlQueries",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationSqlQueries",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._SearchSessionSparkApplicationSqlQueries._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.SearchSessionSparkApplicationSqlQueriesResponse()
+            pb_resp = sessions.SearchSessionSparkApplicationSqlQueriesResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_search_session_spark_application_sql_queries(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_search_session_spark_application_sql_queries_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = sessions.SearchSessionSparkApplicationSqlQueriesResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.search_session_spark_application_sql_queries",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationSqlQueries",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _SearchSessionSparkApplicationStageAttempts(
+        _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationStageAttempts,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.SearchSessionSparkApplicationStageAttempts"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.SearchSessionSparkApplicationStageAttemptsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.SearchSessionSparkApplicationStageAttemptsResponse:
+            r"""Call the search session spark
+            application stage attempts method over HTTP.
+
+                Args:
+                    request (~.sessions.SearchSessionSparkApplicationStageAttemptsRequest):
+                        The request object. A request to get a list of Stage
+                    Attempts for a stage of a Spark
+                    Application
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.SearchSessionSparkApplicationStageAttemptsResponse:
+                        A list of Stage Attempts for a Stage
+                    of a Spark Application.
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationStageAttempts._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_search_session_spark_application_stage_attempts(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationStageAttempts,
+                    "_BaseSearchSessionSparkApplicationStageAttempts__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.SearchSessionSparkApplicationStageAttempts",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationStageAttempts",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._SearchSessionSparkApplicationStageAttempts._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.SearchSessionSparkApplicationStageAttemptsResponse()
+            pb_resp = sessions.SearchSessionSparkApplicationStageAttemptsResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = (
+                self._interceptor.post_search_session_spark_application_stage_attempts(
+                    resp
+                )
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_search_session_spark_application_stage_attempts_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = sessions.SearchSessionSparkApplicationStageAttemptsResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.search_session_spark_application_stage_attempts",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationStageAttempts",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _SearchSessionSparkApplicationStageAttemptTasks(
+        _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationStageAttemptTasks,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.SearchSessionSparkApplicationStageAttemptTasks"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.SearchSessionSparkApplicationStageAttemptTasksRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.SearchSessionSparkApplicationStageAttemptTasksResponse:
+            r"""Call the search session spark
+            application stage attempt tasks method over HTTP.
+
+                Args:
+                    request (~.sessions.SearchSessionSparkApplicationStageAttemptTasksRequest):
+                        The request object. Request to get tasks for a stage of a
+                    Spark Application
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.SearchSessionSparkApplicationStageAttemptTasksResponse:
+                        List of tasks for a stage of a Spark
+                    Application
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationStageAttemptTasks._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_search_session_spark_application_stage_attempt_tasks(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationStageAttemptTasks,
+                    "_BaseSearchSessionSparkApplicationStageAttemptTasks__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.SearchSessionSparkApplicationStageAttemptTasks",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationStageAttemptTasks",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._SearchSessionSparkApplicationStageAttemptTasks._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.SearchSessionSparkApplicationStageAttemptTasksResponse()
+            pb_resp = (
+                sessions.SearchSessionSparkApplicationStageAttemptTasksResponse.pb(resp)
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_search_session_spark_application_stage_attempt_tasks(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_search_session_spark_application_stage_attempt_tasks_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = sessions.SearchSessionSparkApplicationStageAttemptTasksResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.search_session_spark_application_stage_attempt_tasks",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationStageAttemptTasks",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _SearchSessionSparkApplicationStages(
+        _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationStages,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.SearchSessionSparkApplicationStages"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.SearchSessionSparkApplicationStagesRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.SearchSessionSparkApplicationStagesResponse:
+            r"""Call the search session spark
+            application stages method over HTTP.
+
+                Args:
+                    request (~.sessions.SearchSessionSparkApplicationStagesRequest):
+                        The request object. A request to get the Stages of a
+                    Spark Application
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.SearchSessionSparkApplicationStagesResponse:
+                        A list of stages associated with a
+                    Spark Application.
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationStages._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_search_session_spark_application_stages(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseSearchSessionSparkApplicationStages,
+                    "_BaseSearchSessionSparkApplicationStages__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.SearchSessionSparkApplicationStages",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationStages",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._SearchSessionSparkApplicationStages._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.SearchSessionSparkApplicationStagesResponse()
+            pb_resp = sessions.SearchSessionSparkApplicationStagesResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_search_session_spark_application_stages(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_search_session_spark_application_stages_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        sessions.SearchSessionSparkApplicationStagesResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.search_session_spark_application_stages",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SearchSessionSparkApplicationStages",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _SummarizeSessionSparkApplicationExecutors(
+        _BaseSessionControllerRestTransport._BaseSummarizeSessionSparkApplicationExecutors,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.SummarizeSessionSparkApplicationExecutors"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.SummarizeSessionSparkApplicationExecutorsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.SummarizeSessionSparkApplicationExecutorsResponse:
+            r"""Call the summarize session spark
+            application executors method over HTTP.
+
+                Args:
+                    request (~.sessions.SummarizeSessionSparkApplicationExecutorsRequest):
+                        The request object. Request to get consolidated summary
+                    of executors for a Spark Application.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.SummarizeSessionSparkApplicationExecutorsResponse:
+                        Consolidated summary of executors for
+                    a Spark Application.
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseSummarizeSessionSparkApplicationExecutors._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_summarize_session_spark_application_executors(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseSummarizeSessionSparkApplicationExecutors,
+                    "_BaseSummarizeSessionSparkApplicationExecutors__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.SummarizeSessionSparkApplicationExecutors",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SummarizeSessionSparkApplicationExecutors",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._SummarizeSessionSparkApplicationExecutors._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.SummarizeSessionSparkApplicationExecutorsResponse()
+            pb_resp = sessions.SummarizeSessionSparkApplicationExecutorsResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_summarize_session_spark_application_executors(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_summarize_session_spark_application_executors_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = sessions.SummarizeSessionSparkApplicationExecutorsResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.summarize_session_spark_application_executors",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SummarizeSessionSparkApplicationExecutors",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _SummarizeSessionSparkApplicationJobs(
+        _BaseSessionControllerRestTransport._BaseSummarizeSessionSparkApplicationJobs,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.SummarizeSessionSparkApplicationJobs"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.SummarizeSessionSparkApplicationJobsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.SummarizeSessionSparkApplicationJobsResponse:
+            r"""Call the summarize session spark
+            application jobs method over HTTP.
+
+                Args:
+                    request (~.sessions.SummarizeSessionSparkApplicationJobsRequest):
+                        The request object. Request to get summary of a Spark
+                    Application Jobs.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.SummarizeSessionSparkApplicationJobsResponse:
+                        Summary of a Spark Application jobs.
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseSummarizeSessionSparkApplicationJobs._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_summarize_session_spark_application_jobs(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseSummarizeSessionSparkApplicationJobs,
+                    "_BaseSummarizeSessionSparkApplicationJobs__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.SummarizeSessionSparkApplicationJobs",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SummarizeSessionSparkApplicationJobs",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._SummarizeSessionSparkApplicationJobs._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.SummarizeSessionSparkApplicationJobsResponse()
+            pb_resp = sessions.SummarizeSessionSparkApplicationJobsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_summarize_session_spark_application_jobs(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_summarize_session_spark_application_jobs_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        sessions.SummarizeSessionSparkApplicationJobsResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.summarize_session_spark_application_jobs",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SummarizeSessionSparkApplicationJobs",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _SummarizeSessionSparkApplicationStageAttemptTasks(
+        _BaseSessionControllerRestTransport._BaseSummarizeSessionSparkApplicationStageAttemptTasks,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.SummarizeSessionSparkApplicationStageAttemptTasks"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse:
+            r"""Call the summarize session spark
+            application stage attempt tasks method over HTTP.
+
+                Args:
+                    request (~.sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest):
+                        The request object. Request to get summary of tasks for a
+                    Spark Application Stage Attempt.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse:
+                        Summary of tasks for a Spark
+                    Application stage attempt.
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseSummarizeSessionSparkApplicationStageAttemptTasks._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_summarize_session_spark_application_stage_attempt_tasks(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseSummarizeSessionSparkApplicationStageAttemptTasks,
+                    "_BaseSummarizeSessionSparkApplicationStageAttemptTasks__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.SummarizeSessionSparkApplicationStageAttemptTasks",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SummarizeSessionSparkApplicationStageAttemptTasks",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._SummarizeSessionSparkApplicationStageAttemptTasks._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse()
+            pb_resp = (
+                sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse.pb(
+                    resp
+                )
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_summarize_session_spark_application_stage_attempt_tasks(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_summarize_session_spark_application_stage_attempt_tasks_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.summarize_session_spark_application_stage_attempt_tasks",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SummarizeSessionSparkApplicationStageAttemptTasks",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _SummarizeSessionSparkApplicationStages(
+        _BaseSessionControllerRestTransport._BaseSummarizeSessionSparkApplicationStages,
+        SessionControllerRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "SessionControllerRestTransport.SummarizeSessionSparkApplicationStages"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: sessions.SummarizeSessionSparkApplicationStagesRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> sessions.SummarizeSessionSparkApplicationStagesResponse:
+            r"""Call the summarize session spark
+            application stages method over HTTP.
+
+                Args:
+                    request (~.sessions.SummarizeSessionSparkApplicationStagesRequest):
+                        The request object. Request to get summary of a Spark
+                    Application Stages.
+                    retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                        should be retried.
+                    timeout (float): The timeout for this request.
+                    metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                        sent along with the request as metadata. Normally, each value must be of type `str`,
+                        but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                        be of type `bytes`.
+
+                Returns:
+                    ~.sessions.SummarizeSessionSparkApplicationStagesResponse:
+                        Summary of a Spark Application
+                    stages.
+
+            """
+
+            http_options = _BaseSessionControllerRestTransport._BaseSummarizeSessionSparkApplicationStages._get_http_options()
+            request, metadata = (
+                self._interceptor.pre_summarize_session_spark_application_stages(
+                    request, metadata
+                )
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseSummarizeSessionSparkApplicationStages,
+                    "_BaseSummarizeSessionSparkApplicationStages__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.dataproc_v1.SessionControllerClient.SummarizeSessionSparkApplicationStages",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SummarizeSessionSparkApplicationStages",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = SessionControllerRestTransport._SummarizeSessionSparkApplicationStages._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = sessions.SummarizeSessionSparkApplicationStagesResponse()
+            pb_resp = sessions.SummarizeSessionSparkApplicationStagesResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_summarize_session_spark_application_stages(
+                resp
+            )
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = (
+                self._interceptor.post_summarize_session_spark_application_stages_with_metadata(
+                    resp, response_metadata
+                )
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        sessions.SummarizeSessionSparkApplicationStagesResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.dataproc_v1.SessionControllerClient.summarize_session_spark_application_stages",
+                    extra={
+                        "serviceName": "google.cloud.dataproc.v1.SessionController",
+                        "rpcName": "SummarizeSessionSparkApplicationStages",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _TerminateSession(
         _BaseSessionControllerRestTransport._BaseTerminateSession,
         SessionControllerRestStub,
@@ -1328,21 +6204,18 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
             """
 
             http_options = _BaseSessionControllerRestTransport._BaseTerminateSession._get_http_options()
-
             request, metadata = self._interceptor.pre_terminate_session(
                 request, metadata
             )
-            transcoded_request = _BaseSessionControllerRestTransport._BaseTerminateSession._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseSessionControllerRestTransport._BaseTerminateSession._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSessionControllerRestTransport._BaseTerminateSession._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseTerminateSession,
+                    "_BaseTerminateSession__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1421,6 +6294,123 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
             return resp
 
     @property
+    def access_session_spark_application(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationRequest],
+        sessions.AccessSessionSparkApplicationResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AccessSessionSparkApplication(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def access_session_spark_application_environment_info(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationEnvironmentInfoRequest],
+        sessions.AccessSessionSparkApplicationEnvironmentInfoResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AccessSessionSparkApplicationEnvironmentInfo(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def access_session_spark_application_job(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationJobRequest],
+        sessions.AccessSessionSparkApplicationJobResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AccessSessionSparkApplicationJob(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def access_session_spark_application_native_build_info(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationNativeBuildInfoRequest],
+        sessions.AccessSessionSparkApplicationNativeBuildInfoResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AccessSessionSparkApplicationNativeBuildInfo(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def access_session_spark_application_native_sql_query(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationNativeSqlQueryRequest],
+        sessions.AccessSessionSparkApplicationNativeSqlQueryResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AccessSessionSparkApplicationNativeSqlQuery(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def access_session_spark_application_sql_query(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationSqlQueryRequest],
+        sessions.AccessSessionSparkApplicationSqlQueryResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AccessSessionSparkApplicationSqlQuery(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def access_session_spark_application_sql_spark_plan_graph(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationSqlSparkPlanGraphRequest],
+        sessions.AccessSessionSparkApplicationSqlSparkPlanGraphResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AccessSessionSparkApplicationSqlSparkPlanGraph(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def access_session_spark_application_stage_attempt(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationStageAttemptRequest],
+        sessions.AccessSessionSparkApplicationStageAttemptResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AccessSessionSparkApplicationStageAttempt(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def access_session_spark_application_stage_rdd_operation_graph(
+        self,
+    ) -> Callable[
+        [sessions.AccessSessionSparkApplicationStageRddOperationGraphRequest],
+        sessions.AccessSessionSparkApplicationStageRddOperationGraphResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._AccessSessionSparkApplicationStageRddOperationGraph(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
     def create_session(
         self,
     ) -> Callable[[sessions.CreateSessionRequest], operations_pb2.Operation]:
@@ -1449,6 +6439,175 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._ListSessions(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def search_session_spark_application_executors(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationExecutorsRequest],
+        sessions.SearchSessionSparkApplicationExecutorsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SearchSessionSparkApplicationExecutors(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def search_session_spark_application_executor_stage_summary(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationExecutorStageSummaryRequest],
+        sessions.SearchSessionSparkApplicationExecutorStageSummaryResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SearchSessionSparkApplicationExecutorStageSummary(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def search_session_spark_application_jobs(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationJobsRequest],
+        sessions.SearchSessionSparkApplicationJobsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SearchSessionSparkApplicationJobs(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def search_session_spark_application_native_sql_queries(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationNativeSqlQueriesRequest],
+        sessions.SearchSessionSparkApplicationNativeSqlQueriesResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SearchSessionSparkApplicationNativeSqlQueries(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def search_session_spark_applications(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationsRequest],
+        sessions.SearchSessionSparkApplicationsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SearchSessionSparkApplications(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def search_session_spark_application_sql_queries(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationSqlQueriesRequest],
+        sessions.SearchSessionSparkApplicationSqlQueriesResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SearchSessionSparkApplicationSqlQueries(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def search_session_spark_application_stage_attempts(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationStageAttemptsRequest],
+        sessions.SearchSessionSparkApplicationStageAttemptsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SearchSessionSparkApplicationStageAttempts(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def search_session_spark_application_stage_attempt_tasks(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationStageAttemptTasksRequest],
+        sessions.SearchSessionSparkApplicationStageAttemptTasksResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SearchSessionSparkApplicationStageAttemptTasks(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def search_session_spark_application_stages(
+        self,
+    ) -> Callable[
+        [sessions.SearchSessionSparkApplicationStagesRequest],
+        sessions.SearchSessionSparkApplicationStagesResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SearchSessionSparkApplicationStages(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def summarize_session_spark_application_executors(
+        self,
+    ) -> Callable[
+        [sessions.SummarizeSessionSparkApplicationExecutorsRequest],
+        sessions.SummarizeSessionSparkApplicationExecutorsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SummarizeSessionSparkApplicationExecutors(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def summarize_session_spark_application_jobs(
+        self,
+    ) -> Callable[
+        [sessions.SummarizeSessionSparkApplicationJobsRequest],
+        sessions.SummarizeSessionSparkApplicationJobsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SummarizeSessionSparkApplicationJobs(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def summarize_session_spark_application_stage_attempt_tasks(
+        self,
+    ) -> Callable[
+        [sessions.SummarizeSessionSparkApplicationStageAttemptTasksRequest],
+        sessions.SummarizeSessionSparkApplicationStageAttemptTasksResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SummarizeSessionSparkApplicationStageAttemptTasks(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
+
+    @property
+    def summarize_session_spark_application_stages(
+        self,
+    ) -> Callable[
+        [sessions.SummarizeSessionSparkApplicationStagesRequest],
+        sessions.SummarizeSessionSparkApplicationStagesResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._SummarizeSessionSparkApplicationStages(
+            self._session, self._host, self._interceptor
+        )  # type: ignore
 
     @property
     def terminate_session(
@@ -1517,19 +6676,16 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
             """
 
             http_options = _BaseSessionControllerRestTransport._BaseGetIamPolicy._get_http_options()
-
             request, metadata = self._interceptor.pre_get_iam_policy(request, metadata)
-            transcoded_request = _BaseSessionControllerRestTransport._BaseGetIamPolicy._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseSessionControllerRestTransport._BaseGetIamPolicy._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSessionControllerRestTransport._BaseGetIamPolicy._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseGetIamPolicy,
+                    "_BaseGetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1661,19 +6817,16 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
             """
 
             http_options = _BaseSessionControllerRestTransport._BaseSetIamPolicy._get_http_options()
-
             request, metadata = self._interceptor.pre_set_iam_policy(request, metadata)
-            transcoded_request = _BaseSessionControllerRestTransport._BaseSetIamPolicy._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseSessionControllerRestTransport._BaseSetIamPolicy._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSessionControllerRestTransport._BaseSetIamPolicy._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseSetIamPolicy,
+                    "_BaseSetIamPolicy__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1806,21 +6959,18 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
             """
 
             http_options = _BaseSessionControllerRestTransport._BaseTestIamPermissions._get_http_options()
-
             request, metadata = self._interceptor.pre_test_iam_permissions(
                 request, metadata
             )
-            transcoded_request = _BaseSessionControllerRestTransport._BaseTestIamPermissions._get_transcoded_request(
-                http_options, request
-            )
-
-            body = _BaseSessionControllerRestTransport._BaseTestIamPermissions._get_request_body_json(
-                transcoded_request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSessionControllerRestTransport._BaseTestIamPermissions._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseTestIamPermissions,
+                    "_BaseTestIamPermissions__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -1949,17 +7099,18 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
             """
 
             http_options = _BaseSessionControllerRestTransport._BaseCancelOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_cancel_operation(
                 request, metadata
             )
-            transcoded_request = _BaseSessionControllerRestTransport._BaseCancelOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSessionControllerRestTransport._BaseCancelOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseCancelOperation,
+                    "_BaseCancelOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2062,17 +7213,18 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
             """
 
             http_options = _BaseSessionControllerRestTransport._BaseDeleteOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_delete_operation(
                 request, metadata
             )
-            transcoded_request = _BaseSessionControllerRestTransport._BaseDeleteOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSessionControllerRestTransport._BaseDeleteOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseDeleteOperation,
+                    "_BaseDeleteOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2177,15 +7329,16 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
             """
 
             http_options = _BaseSessionControllerRestTransport._BaseGetOperation._get_http_options()
-
             request, metadata = self._interceptor.pre_get_operation(request, metadata)
-            transcoded_request = _BaseSessionControllerRestTransport._BaseGetOperation._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSessionControllerRestTransport._BaseGetOperation._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseGetOperation,
+                    "_BaseGetOperation__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
@@ -2316,15 +7469,16 @@ class SessionControllerRestTransport(_BaseSessionControllerRestTransport):
             """
 
             http_options = _BaseSessionControllerRestTransport._BaseListOperations._get_http_options()
-
             request, metadata = self._interceptor.pre_list_operations(request, metadata)
-            transcoded_request = _BaseSessionControllerRestTransport._BaseListOperations._get_transcoded_request(
-                http_options, request
-            )
-
-            # Jsonify the query params
-            query_params = _BaseSessionControllerRestTransport._BaseListOperations._get_query_params_json(
-                transcoded_request
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseSessionControllerRestTransport._BaseListOperations,
+                    "_BaseListOperations__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=False,
             )
 
             if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(

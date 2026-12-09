@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -67,6 +68,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -107,215 +120,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert GkeInferenceQuickstartClient._get_default_mtls_endpoint(None) is None
-    assert (
-        GkeInferenceQuickstartClient._get_default_mtls_endpoint(api_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        GkeInferenceQuickstartClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        GkeInferenceQuickstartClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        GkeInferenceQuickstartClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        GkeInferenceQuickstartClient._get_default_mtls_endpoint(non_googleapi)
-        == non_googleapi
-    )
-    assert (
-        GkeInferenceQuickstartClient._get_default_mtls_endpoint(custom_endpoint)
-        == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert GkeInferenceQuickstartClient._read_environment_variables() == (
-        False,
-        "auto",
-        None,
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert GkeInferenceQuickstartClient._read_environment_variables() == (
-            True,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert GkeInferenceQuickstartClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                GkeInferenceQuickstartClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert GkeInferenceQuickstartClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert GkeInferenceQuickstartClient._read_environment_variables() == (
-            False,
-            "never",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert GkeInferenceQuickstartClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert GkeInferenceQuickstartClient._read_environment_variables() == (
-            False,
-            "auto",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            GkeInferenceQuickstartClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert GkeInferenceQuickstartClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert GkeInferenceQuickstartClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert GkeInferenceQuickstartClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert GkeInferenceQuickstartClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert GkeInferenceQuickstartClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert GkeInferenceQuickstartClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert GkeInferenceQuickstartClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert GkeInferenceQuickstartClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert GkeInferenceQuickstartClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert GkeInferenceQuickstartClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                GkeInferenceQuickstartClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert GkeInferenceQuickstartClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert (
-                    GkeInferenceQuickstartClient._use_client_cert_effective() is False
-                )
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -353,105 +170,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    GkeInferenceQuickstartClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(GkeInferenceQuickstartClient),
-)
-@mock.patch.object(
-    GkeInferenceQuickstartAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(GkeInferenceQuickstartAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = GkeInferenceQuickstartClient._DEFAULT_UNIVERSE
-    default_endpoint = GkeInferenceQuickstartClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = GkeInferenceQuickstartClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        GkeInferenceQuickstartClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        GkeInferenceQuickstartClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == GkeInferenceQuickstartClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        GkeInferenceQuickstartClient._get_api_endpoint(
-            None, None, default_universe, "auto"
-        )
-        == default_endpoint
-    )
-    assert (
-        GkeInferenceQuickstartClient._get_api_endpoint(
-            None, None, default_universe, "always"
-        )
-        == GkeInferenceQuickstartClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        GkeInferenceQuickstartClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == GkeInferenceQuickstartClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        GkeInferenceQuickstartClient._get_api_endpoint(
-            None, None, mock_universe, "never"
-        )
-        == mock_endpoint
-    )
-    assert (
-        GkeInferenceQuickstartClient._get_api_endpoint(
-            None, None, default_universe, "never"
-        )
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        GkeInferenceQuickstartClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        GkeInferenceQuickstartClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        GkeInferenceQuickstartClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        GkeInferenceQuickstartClient._get_universe_domain(None, None)
-        == GkeInferenceQuickstartClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        GkeInferenceQuickstartClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -989,11 +707,19 @@ def test_gke_inference_quickstart_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1036,11 +762,19 @@ def test_gke_inference_quickstart_client_get_mtls_endpoint_and_cert_source(
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1376,8 +1110,8 @@ def test_gke_inference_quickstart_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkerecommender.FetchModelsRequest,
-        dict,
+        gkerecommender.FetchModelsRequest(),
+        {},
     ],
 )
 def test_fetch_models(request_type, transport: str = "grpc"):
@@ -1388,7 +1122,7 @@ def test_fetch_models(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.fetch_models), "__call__") as call:
@@ -1434,9 +1168,10 @@ def test_fetch_models_non_empty_request_with_auto_populated_field():
         client.fetch_models(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkerecommender.FetchModelsRequest(
+        request_msg = gkerecommender.FetchModelsRequest(
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_models_use_cached_wrapped_rpc():
@@ -1517,9 +1252,14 @@ async def test_fetch_models_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_fetch_models_async(
-    transport: str = "grpc_asyncio", request_type=gkerecommender.FetchModelsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkerecommender.FetchModelsRequest(),
+        {},
+    ],
+)
+async def test_fetch_models_async(request_type, transport: str = "grpc_asyncio"):
     client = GkeInferenceQuickstartAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1527,7 +1267,7 @@ async def test_fetch_models_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.fetch_models), "__call__") as call:
@@ -1550,11 +1290,6 @@ async def test_fetch_models_async(
     assert isinstance(response, pagers.FetchModelsAsyncPager)
     assert response.models == ["models_value"]
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_fetch_models_async_from_dict():
-    await test_fetch_models_async(request_type=dict)
 
 
 def test_fetch_models_pager(transport_name: str = "grpc"):
@@ -1602,6 +1337,9 @@ def test_fetch_models_pager(transport_name: str = "grpc"):
         assert pager._metadata == expected_metadata
         assert pager._retry == retry
         assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -1691,6 +1429,8 @@ async def test_fetch_models_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1747,8 +1487,8 @@ async def test_fetch_models_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkerecommender.FetchModelServersRequest,
-        dict,
+        gkerecommender.FetchModelServersRequest(),
+        {},
     ],
 )
 def test_fetch_model_servers(request_type, transport: str = "grpc"):
@@ -1759,7 +1499,7 @@ def test_fetch_model_servers(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1810,10 +1550,11 @@ def test_fetch_model_servers_non_empty_request_with_auto_populated_field():
         client.fetch_model_servers(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkerecommender.FetchModelServersRequest(
+        request_msg = gkerecommender.FetchModelServersRequest(
             model="model_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_model_servers_use_cached_wrapped_rpc():
@@ -1898,10 +1639,14 @@ async def test_fetch_model_servers_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_fetch_model_servers_async(
-    transport: str = "grpc_asyncio",
-    request_type=gkerecommender.FetchModelServersRequest,
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkerecommender.FetchModelServersRequest(),
+        {},
+    ],
+)
+async def test_fetch_model_servers_async(request_type, transport: str = "grpc_asyncio"):
     client = GkeInferenceQuickstartAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1909,7 +1654,7 @@ async def test_fetch_model_servers_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1934,11 +1679,6 @@ async def test_fetch_model_servers_async(
     assert isinstance(response, pagers.FetchModelServersAsyncPager)
     assert response.model_servers == ["model_servers_value"]
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_fetch_model_servers_async_from_dict():
-    await test_fetch_model_servers_async(request_type=dict)
 
 
 def test_fetch_model_servers_pager(transport_name: str = "grpc"):
@@ -1988,6 +1728,9 @@ def test_fetch_model_servers_pager(transport_name: str = "grpc"):
         assert pager._metadata == expected_metadata
         assert pager._retry == retry
         assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -2081,6 +1824,8 @@ async def test_fetch_model_servers_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2139,8 +1884,8 @@ async def test_fetch_model_servers_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkerecommender.FetchModelServerVersionsRequest,
-        dict,
+        gkerecommender.FetchModelServerVersionsRequest(),
+        {},
     ],
 )
 def test_fetch_model_server_versions(request_type, transport: str = "grpc"):
@@ -2151,7 +1896,7 @@ def test_fetch_model_server_versions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2203,11 +1948,12 @@ def test_fetch_model_server_versions_non_empty_request_with_auto_populated_field
         client.fetch_model_server_versions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkerecommender.FetchModelServerVersionsRequest(
+        request_msg = gkerecommender.FetchModelServerVersionsRequest(
             model="model_value",
             model_server="model_server_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_model_server_versions_use_cached_wrapped_rpc():
@@ -2293,9 +2039,15 @@ async def test_fetch_model_server_versions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkerecommender.FetchModelServerVersionsRequest(),
+        {},
+    ],
+)
 async def test_fetch_model_server_versions_async(
-    transport: str = "grpc_asyncio",
-    request_type=gkerecommender.FetchModelServerVersionsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = GkeInferenceQuickstartAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -2304,7 +2056,7 @@ async def test_fetch_model_server_versions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2329,11 +2081,6 @@ async def test_fetch_model_server_versions_async(
     assert isinstance(response, pagers.FetchModelServerVersionsAsyncPager)
     assert response.model_server_versions == ["model_server_versions_value"]
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_fetch_model_server_versions_async_from_dict():
-    await test_fetch_model_server_versions_async(request_type=dict)
 
 
 def test_fetch_model_server_versions_pager(transport_name: str = "grpc"):
@@ -2385,6 +2132,9 @@ def test_fetch_model_server_versions_pager(transport_name: str = "grpc"):
         assert pager._metadata == expected_metadata
         assert pager._retry == retry
         assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -2478,6 +2228,8 @@ async def test_fetch_model_server_versions_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2536,8 +2288,8 @@ async def test_fetch_model_server_versions_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkerecommender.FetchProfilesRequest,
-        dict,
+        gkerecommender.FetchProfilesRequest(),
+        {},
     ],
 )
 def test_fetch_profiles(request_type, transport: str = "grpc"):
@@ -2548,7 +2300,7 @@ def test_fetch_profiles(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.fetch_profiles), "__call__") as call:
@@ -2597,12 +2349,13 @@ def test_fetch_profiles_non_empty_request_with_auto_populated_field():
         client.fetch_profiles(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkerecommender.FetchProfilesRequest(
+        request_msg = gkerecommender.FetchProfilesRequest(
             model="model_value",
             model_server="model_server_value",
             model_server_version="model_server_version_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_profiles_use_cached_wrapped_rpc():
@@ -2683,9 +2436,14 @@ async def test_fetch_profiles_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_fetch_profiles_async(
-    transport: str = "grpc_asyncio", request_type=gkerecommender.FetchProfilesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkerecommender.FetchProfilesRequest(),
+        {},
+    ],
+)
+async def test_fetch_profiles_async(request_type, transport: str = "grpc_asyncio"):
     client = GkeInferenceQuickstartAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2693,7 +2451,7 @@ async def test_fetch_profiles_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.fetch_profiles), "__call__") as call:
@@ -2716,11 +2474,6 @@ async def test_fetch_profiles_async(
     assert isinstance(response, pagers.FetchProfilesAsyncPager)
     assert response.comments == "comments_value"
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_fetch_profiles_async_from_dict():
-    await test_fetch_profiles_async(request_type=dict)
 
 
 def test_fetch_profiles_pager(transport_name: str = "grpc"):
@@ -2768,6 +2521,9 @@ def test_fetch_profiles_pager(transport_name: str = "grpc"):
         assert pager._metadata == expected_metadata
         assert pager._retry == retry
         assert pager._timeout == timeout
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -2857,6 +2613,8 @@ async def test_fetch_profiles_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -2913,8 +2671,8 @@ async def test_fetch_profiles_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkerecommender.GenerateOptimizedManifestRequest,
-        dict,
+        gkerecommender.GenerateOptimizedManifestRequest(),
+        {},
     ],
 )
 def test_generate_optimized_manifest(request_type, transport: str = "grpc"):
@@ -2925,7 +2683,7 @@ def test_generate_optimized_manifest(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2976,10 +2734,11 @@ def test_generate_optimized_manifest_non_empty_request_with_auto_populated_field
         client.generate_optimized_manifest(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkerecommender.GenerateOptimizedManifestRequest(
+        request_msg = gkerecommender.GenerateOptimizedManifestRequest(
             accelerator_type="accelerator_type_value",
             kubernetes_namespace="kubernetes_namespace_value",
         )
+        assert args[0] == request_msg
 
 
 def test_generate_optimized_manifest_use_cached_wrapped_rpc():
@@ -3065,9 +2824,15 @@ async def test_generate_optimized_manifest_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkerecommender.GenerateOptimizedManifestRequest(),
+        {},
+    ],
+)
 async def test_generate_optimized_manifest_async(
-    transport: str = "grpc_asyncio",
-    request_type=gkerecommender.GenerateOptimizedManifestRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = GkeInferenceQuickstartAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3076,7 +2841,7 @@ async def test_generate_optimized_manifest_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3103,16 +2868,11 @@ async def test_generate_optimized_manifest_async(
     assert response.manifest_version == "manifest_version_value"
 
 
-@pytest.mark.asyncio
-async def test_generate_optimized_manifest_async_from_dict():
-    await test_generate_optimized_manifest_async(request_type=dict)
-
-
 @pytest.mark.parametrize(
     "request_type",
     [
-        gkerecommender.FetchBenchmarkingDataRequest,
-        dict,
+        gkerecommender.FetchBenchmarkingDataRequest(),
+        {},
     ],
 )
 def test_fetch_benchmarking_data(request_type, transport: str = "grpc"):
@@ -3123,7 +2883,7 @@ def test_fetch_benchmarking_data(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3169,10 +2929,11 @@ def test_fetch_benchmarking_data_non_empty_request_with_auto_populated_field():
         client.fetch_benchmarking_data(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == gkerecommender.FetchBenchmarkingDataRequest(
+        request_msg = gkerecommender.FetchBenchmarkingDataRequest(
             instance_type="instance_type_value",
             pricing_model="pricing_model_value",
         )
+        assert args[0] == request_msg
 
 
 def test_fetch_benchmarking_data_use_cached_wrapped_rpc():
@@ -3258,9 +3019,15 @@ async def test_fetch_benchmarking_data_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        gkerecommender.FetchBenchmarkingDataRequest(),
+        {},
+    ],
+)
 async def test_fetch_benchmarking_data_async(
-    transport: str = "grpc_asyncio",
-    request_type=gkerecommender.FetchBenchmarkingDataRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = GkeInferenceQuickstartAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -3269,7 +3036,7 @@ async def test_fetch_benchmarking_data_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3289,11 +3056,6 @@ async def test_fetch_benchmarking_data_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, gkerecommender.FetchBenchmarkingDataResponse)
-
-
-@pytest.mark.asyncio
-async def test_fetch_benchmarking_data_async_from_dict():
-    await test_fetch_benchmarking_data_async(request_type=dict)
 
 
 def test_fetch_models_rest_use_cached_wrapped_rpc():
@@ -3386,6 +3148,9 @@ def test_fetch_models_rest_pager(transport: str = "rest"):
 
         pager = client.fetch_models(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, str) for i in results)
@@ -3451,9 +3216,14 @@ def test_fetch_model_servers_rest_required_fields(
     # verify fields with default values are dropped
     assert "model" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_model_servers._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchModelServers,
+        "_BaseFetchModelServers__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -3462,18 +3232,14 @@ def test_fetch_model_servers_rest_required_fields(
 
     jsonified_request["model"] = "model_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_model_servers._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "model",
-            "page_size",
-            "page_token",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "model" in jsonified_request
@@ -3525,24 +3291,6 @@ def test_fetch_model_servers_rest_required_fields(
             ]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_fetch_model_servers_rest_unset_required_fields():
-    transport = transports.GkeInferenceQuickstartRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_model_servers._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "model",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(("model",))
-    )
 
 
 def test_fetch_model_servers_rest_pager(transport: str = "rest"):
@@ -3598,6 +3346,9 @@ def test_fetch_model_servers_rest_pager(transport: str = "rest"):
         sample_request = {}
 
         pager = client.fetch_model_servers(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -3667,9 +3418,14 @@ def test_fetch_model_server_versions_rest_required_fields(
     assert "model" not in jsonified_request
     assert "modelServer" not in jsonified_request
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_model_server_versions._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchModelServerVersions,
+        "_BaseFetchModelServerVersions__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
@@ -3681,19 +3437,15 @@ def test_fetch_model_server_versions_rest_required_fields(
     jsonified_request["model"] = "model_value"
     jsonified_request["modelServer"] = "model_server_value"
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_model_server_versions._get_unset_required_fields(jsonified_request)
     # Check that path parameters and body parameters are not mixing in.
     assert not set(unset_fields) - set(
         (
             "model",
-            "model_server",
-            "page_size",
-            "page_token",
+            "modelServer",
+            "pageSize",
+            "pageToken",
         )
     )
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "model" in jsonified_request
@@ -3755,30 +3507,6 @@ def test_fetch_model_server_versions_rest_required_fields(
             assert sorted(expected_params) == sorted(actual_params)
 
 
-def test_fetch_model_server_versions_rest_unset_required_fields():
-    transport = transports.GkeInferenceQuickstartRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_model_server_versions._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(
-            (
-                "model",
-                "modelServer",
-                "pageSize",
-                "pageToken",
-            )
-        )
-        & set(
-            (
-                "model",
-                "modelServer",
-            )
-        )
-    )
-
-
 def test_fetch_model_server_versions_rest_pager(transport: str = "rest"):
     client = GkeInferenceQuickstartClient(
         credentials=ga_credentials.AnonymousCredentials(),
@@ -3832,6 +3560,9 @@ def test_fetch_model_server_versions_rest_pager(transport: str = "rest"):
         sample_request = {}
 
         pager = client.fetch_model_server_versions(request=sample_request)
+
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
 
         results = list(pager)
         assert len(results) == 6
@@ -3932,6 +3663,9 @@ def test_fetch_profiles_rest_pager(transport: str = "rest"):
 
         pager = client.fetch_profiles(request=sample_request)
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, gkerecommender.Profile) for i in results)
@@ -3997,19 +3731,19 @@ def test_generate_optimized_manifest_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).generate_optimized_manifest._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseGenerateOptimizedManifest,
+        "_BaseGenerateOptimizedManifest__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
 
     jsonified_request["acceleratorType"] = "accelerator_type_value"
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).generate_optimized_manifest._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
     assert "acceleratorType" in jsonified_request
@@ -4058,23 +3792,6 @@ def test_generate_optimized_manifest_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_generate_optimized_manifest_rest_unset_required_fields():
-    transport = transports.GkeInferenceQuickstartRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.generate_optimized_manifest._get_unset_required_fields({})
-    assert set(unset_fields) == (
-        set(())
-        & set(
-            (
-                "modelServerInfo",
-                "acceleratorType",
-            )
-        )
-    )
 
 
 def test_fetch_benchmarking_data_rest_use_cached_wrapped_rpc():
@@ -4132,17 +3849,17 @@ def test_fetch_benchmarking_data_rest_required_fields(
 
     # verify fields with default values are dropped
 
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_benchmarking_data._get_unset_required_fields(jsonified_request)
+    default_values = getattr(
+        transport_class._BaseFetchBenchmarkingData,
+        "_BaseFetchBenchmarkingData__REQUIRED_FIELDS_DEFAULT_VALUES",
+        {},
+    )
+    unset_fields = {
+        k: v for k, v in default_values.items() if k not in jsonified_request
+    }
     jsonified_request.update(unset_fields)
 
     # verify required fields with default values are now present
-
-    unset_fields = transport_class(
-        credentials=ga_credentials.AnonymousCredentials()
-    ).fetch_benchmarking_data._get_unset_required_fields(jsonified_request)
-    jsonified_request.update(unset_fields)
 
     # verify required fields with non-default values are left alone
 
@@ -4187,15 +3904,6 @@ def test_fetch_benchmarking_data_rest_required_fields(
             expected_params = [("$alt", "json;enum-encoding=int")]
             actual_params = req.call_args.kwargs["params"]
             assert sorted(expected_params) == sorted(actual_params)
-
-
-def test_fetch_benchmarking_data_rest_unset_required_fields():
-    transport = transports.GkeInferenceQuickstartRestTransport(
-        credentials=ga_credentials.AnonymousCredentials
-    )
-
-    unset_fields = transport.fetch_benchmarking_data._get_unset_required_fields({})
-    assert set(unset_fields) == (set(()) & set(("modelServerInfo",)))
 
 
 def test_credentials_transport_error():
@@ -4321,7 +4029,6 @@ def test_fetch_models_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchModelsRequest()
-
         assert args[0] == request_msg
 
 
@@ -4344,7 +4051,6 @@ def test_fetch_model_servers_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchModelServersRequest()
-
         assert args[0] == request_msg
 
 
@@ -4367,7 +4073,6 @@ def test_fetch_model_server_versions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchModelServerVersionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -4388,7 +4093,6 @@ def test_fetch_profiles_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -4411,7 +4115,6 @@ def test_generate_optimized_manifest_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.GenerateOptimizedManifestRequest()
-
         assert args[0] == request_msg
 
 
@@ -4434,7 +4137,6 @@ def test_fetch_benchmarking_data_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchBenchmarkingDataRequest()
-
         assert args[0] == request_msg
 
 
@@ -4476,7 +4178,6 @@ async def test_fetch_models_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchModelsRequest()
-
         assert args[0] == request_msg
 
 
@@ -4506,7 +4207,6 @@ async def test_fetch_model_servers_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchModelServersRequest()
-
         assert args[0] == request_msg
 
 
@@ -4536,7 +4236,6 @@ async def test_fetch_model_server_versions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchModelServerVersionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -4564,7 +4263,6 @@ async def test_fetch_profiles_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -4594,7 +4292,6 @@ async def test_generate_optimized_manifest_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.GenerateOptimizedManifestRequest()
-
         assert args[0] == request_msg
 
 
@@ -4621,7 +4318,6 @@ async def test_fetch_benchmarking_data_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchBenchmarkingDataRequest()
-
         assert args[0] == request_msg
 
 
@@ -5479,7 +5175,6 @@ def test_fetch_models_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchModelsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5501,7 +5196,6 @@ def test_fetch_model_servers_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchModelServersRequest()
-
         assert args[0] == request_msg
 
 
@@ -5523,7 +5217,6 @@ def test_fetch_model_server_versions_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchModelServerVersionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -5543,7 +5236,6 @@ def test_fetch_profiles_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchProfilesRequest()
-
         assert args[0] == request_msg
 
 
@@ -5565,7 +5257,6 @@ def test_generate_optimized_manifest_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.GenerateOptimizedManifestRequest()
-
         assert args[0] == request_msg
 
 
@@ -5587,7 +5278,6 @@ def test_fetch_benchmarking_data_empty_call_rest():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = gkerecommender.FetchBenchmarkingDataRequest()
-
         assert args[0] == request_msg
 
 

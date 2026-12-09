@@ -13,6 +13,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import json
 import math
 import os
@@ -94,6 +95,18 @@ CRED_INFO_JSON = {
 CRED_INFO_STRING = json.dumps(CRED_INFO_JSON)
 
 
+@pytest.fixture(autouse=True)
+def disable_mtls_env():
+    with mock.patch.dict(
+        os.environ,
+        {
+            "GOOGLE_API_USE_CLIENT_CERTIFICATE": "false",
+            "CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE": "false",
+        },
+    ):
+        yield
+
+
 async def mock_async_gen(data, chunk_size=1):
     for i in range(0, len(data)):  # pragma: NO COVER
         chunk = data[i : i + chunk_size]
@@ -134,188 +147,19 @@ def modify_default_endpoint_template(client):
     )
 
 
-def test__get_default_mtls_endpoint():
-    api_endpoint = "example.googleapis.com"
-    api_mtls_endpoint = "example.mtls.googleapis.com"
-    sandbox_endpoint = "example.sandbox.googleapis.com"
-    sandbox_mtls_endpoint = "example.mtls.sandbox.googleapis.com"
-    non_googleapi = "api.example.com"
-    custom_endpoint = ".custom"
-
-    assert DataCatalogClient._get_default_mtls_endpoint(None) is None
-    assert (
-        DataCatalogClient._get_default_mtls_endpoint(api_endpoint) == api_mtls_endpoint
-    )
-    assert (
-        DataCatalogClient._get_default_mtls_endpoint(api_mtls_endpoint)
-        == api_mtls_endpoint
-    )
-    assert (
-        DataCatalogClient._get_default_mtls_endpoint(sandbox_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert (
-        DataCatalogClient._get_default_mtls_endpoint(sandbox_mtls_endpoint)
-        == sandbox_mtls_endpoint
-    )
-    assert DataCatalogClient._get_default_mtls_endpoint(non_googleapi) == non_googleapi
-    assert (
-        DataCatalogClient._get_default_mtls_endpoint(custom_endpoint) == custom_endpoint
-    )
-
-
-def test__read_environment_variables():
-    assert DataCatalogClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-        assert DataCatalogClient._read_environment_variables() == (True, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}):
-        assert DataCatalogClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(
-        os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "Unsupported"}
-    ):
-        if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-            with pytest.raises(ValueError) as excinfo:
-                DataCatalogClient._read_environment_variables()
-            assert (
-                str(excinfo.value)
-                == "Environment variable `GOOGLE_API_USE_CLIENT_CERTIFICATE` must be either `true` or `false`"
-            )
-        else:
-            assert DataCatalogClient._read_environment_variables() == (
-                False,
-                "auto",
-                None,
-            )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "never"}):
-        assert DataCatalogClient._read_environment_variables() == (False, "never", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "always"}):
-        assert DataCatalogClient._read_environment_variables() == (
-            False,
-            "always",
-            None,
-        )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "auto"}):
-        assert DataCatalogClient._read_environment_variables() == (False, "auto", None)
-
-    with mock.patch.dict(os.environ, {"GOOGLE_API_USE_MTLS_ENDPOINT": "Unsupported"}):
-        with pytest.raises(MutualTLSChannelError) as excinfo:
-            DataCatalogClient._read_environment_variables()
-    assert (
-        str(excinfo.value)
-        == "Environment variable `GOOGLE_API_USE_MTLS_ENDPOINT` must be `never`, `auto` or `always`"
-    )
-
-    with mock.patch.dict(os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "foo.com"}):
-        assert DataCatalogClient._read_environment_variables() == (
-            False,
-            "auto",
-            "foo.com",
-        )
-
-
-def test_use_client_cert_effective():
-    # Test case 1: Test when `should_use_client_cert` returns True.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=True
-        ):
-            assert DataCatalogClient._use_client_cert_effective() is True
-
-    # Test case 2: Test when `should_use_client_cert` returns False.
-    # We mock the `should_use_client_cert` function to simulate a scenario where
-    # the google-auth library supports automatic mTLS and determines that a
-    # client certificate should NOT be used.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch(
-            "google.auth.transport.mtls.should_use_client_cert", return_value=False
-        ):
-            assert DataCatalogClient._use_client_cert_effective() is False
-
-    # Test case 3: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "true".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "true"}):
-            assert DataCatalogClient._use_client_cert_effective() is True
-
-    # Test case 4: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "false"}
-        ):
-            assert DataCatalogClient._use_client_cert_effective() is False
-
-    # Test case 5: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "True".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "True"}):
-            assert DataCatalogClient._use_client_cert_effective() is True
-
-    # Test case 6: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "False".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "False"}
-        ):
-            assert DataCatalogClient._use_client_cert_effective() is False
-
-    # Test case 7: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "TRUE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "TRUE"}):
-            assert DataCatalogClient._use_client_cert_effective() is True
-
-    # Test case 8: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to "FALSE".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "FALSE"}
-        ):
-            assert DataCatalogClient._use_client_cert_effective() is False
-
-    # Test case 9: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is not set.
-    # In this case, the method should return False, which is the default value.
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, clear=True):
-            assert DataCatalogClient._use_client_cert_effective() is False
-
-    # Test case 10: Test when `should_use_client_cert` is unavailable and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should raise a ValueError as the environment variable must be either
-    # "true" or "false".
-    if not hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            with pytest.raises(ValueError):
-                DataCatalogClient._use_client_cert_effective()
-
-    # Test case 11: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is set to an invalid value.
-    # The method should return False as the environment variable is set to an invalid value.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(
-            os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": "unsupported"}
-        ):
-            assert DataCatalogClient._use_client_cert_effective() is False
-
-    # Test case 12: Test when `should_use_client_cert` is available and the
-    # `GOOGLE_API_USE_CLIENT_CERTIFICATE` environment variable is unset. Also,
-    # the GOOGLE_API_CONFIG environment variable is unset.
-    if hasattr(google.auth.transport.mtls, "should_use_client_cert"):
-        with mock.patch.dict(os.environ, {"GOOGLE_API_USE_CLIENT_CERTIFICATE": ""}):
-            with mock.patch.dict(os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": ""}):
-                assert DataCatalogClient._use_client_cert_effective() is False
+@pytest.fixture(autouse=True)
+def set_event_loop():
+    try:
+        asyncio.get_running_loop()
+        yield
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        try:
+            yield
+        finally:
+            loop.close()
+            asyncio.set_event_loop(None)
 
 
 def test__get_client_cert_source():
@@ -349,97 +193,6 @@ def test__get_client_cert_source():
                 )
                 is mock_provided_cert_source
             )
-
-
-@mock.patch.object(
-    DataCatalogClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DataCatalogClient),
-)
-@mock.patch.object(
-    DataCatalogAsyncClient,
-    "_DEFAULT_ENDPOINT_TEMPLATE",
-    modify_default_endpoint_template(DataCatalogAsyncClient),
-)
-def test__get_api_endpoint():
-    api_override = "foo.com"
-    mock_client_cert_source = mock.Mock()
-    default_universe = DataCatalogClient._DEFAULT_UNIVERSE
-    default_endpoint = DataCatalogClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=default_universe
-    )
-    mock_universe = "bar.com"
-    mock_endpoint = DataCatalogClient._DEFAULT_ENDPOINT_TEMPLATE.format(
-        UNIVERSE_DOMAIN=mock_universe
-    )
-
-    assert (
-        DataCatalogClient._get_api_endpoint(
-            api_override, mock_client_cert_source, default_universe, "always"
-        )
-        == api_override
-    )
-    assert (
-        DataCatalogClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "auto"
-        )
-        == DataCatalogClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataCatalogClient._get_api_endpoint(None, None, default_universe, "auto")
-        == default_endpoint
-    )
-    assert (
-        DataCatalogClient._get_api_endpoint(None, None, default_universe, "always")
-        == DataCatalogClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataCatalogClient._get_api_endpoint(
-            None, mock_client_cert_source, default_universe, "always"
-        )
-        == DataCatalogClient.DEFAULT_MTLS_ENDPOINT
-    )
-    assert (
-        DataCatalogClient._get_api_endpoint(None, None, mock_universe, "never")
-        == mock_endpoint
-    )
-    assert (
-        DataCatalogClient._get_api_endpoint(None, None, default_universe, "never")
-        == default_endpoint
-    )
-
-    with pytest.raises(MutualTLSChannelError) as excinfo:
-        DataCatalogClient._get_api_endpoint(
-            None, mock_client_cert_source, mock_universe, "auto"
-        )
-    assert (
-        str(excinfo.value)
-        == "mTLS is not supported in any universe other than googleapis.com."
-    )
-
-
-def test__get_universe_domain():
-    client_universe_domain = "foo.com"
-    universe_domain_env = "bar.com"
-
-    assert (
-        DataCatalogClient._get_universe_domain(
-            client_universe_domain, universe_domain_env
-        )
-        == client_universe_domain
-    )
-    assert (
-        DataCatalogClient._get_universe_domain(None, universe_domain_env)
-        == universe_domain_env
-    )
-    assert (
-        DataCatalogClient._get_universe_domain(None, None)
-        == DataCatalogClient._DEFAULT_UNIVERSE
-    )
-
-    with pytest.raises(ValueError) as excinfo:
-        DataCatalogClient._get_universe_domain("", None)
-    assert str(excinfo.value) == "Universe Domain cannot be an empty string."
 
 
 @pytest.mark.parametrize(
@@ -924,11 +677,19 @@ def test_data_catalog_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", None)
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", None)
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -971,11 +732,19 @@ def test_data_catalog_client_get_mtls_endpoint_and_cert_source(client_class):
         for config_data, expected_cert_source in test_cases:
             env = os.environ.copy()
             env.pop("GOOGLE_API_USE_CLIENT_CERTIFICATE", "")
+            env.pop("CLOUDSDK_CONTEXT_AWARE_USE_CLIENT_CERTIFICATE", "")
             with mock.patch.dict(os.environ, env, clear=True):
                 config_filename = "mock_certificate_config.json"
                 config_file_content = json.dumps(config_data)
                 m = mock.mock_open(read_data=config_file_content)
-                with mock.patch("builtins.open", m):
+                with (
+                    mock.patch("builtins.open", m),
+                    mock.patch(
+                        "os.path.exists",
+                        side_effect=lambda path: os.path.basename(path)
+                        == config_filename,
+                    ),
+                ):
                     with mock.patch.dict(
                         os.environ, {"GOOGLE_API_CERTIFICATE_CONFIG": config_filename}
                     ):
@@ -1282,8 +1051,8 @@ def test_data_catalog_client_create_channel_credentials_file(
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.SearchCatalogRequest,
-        dict,
+        datacatalog.SearchCatalogRequest(),
+        {},
     ],
 )
 def test_search_catalog(request_type, transport: str = "grpc"):
@@ -1294,7 +1063,7 @@ def test_search_catalog(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_catalog), "__call__") as call:
@@ -1344,11 +1113,12 @@ def test_search_catalog_non_empty_request_with_auto_populated_field():
         client.search_catalog(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.SearchCatalogRequest(
+        request_msg = datacatalog.SearchCatalogRequest(
             query="query_value",
             page_token="page_token_value",
             order_by="order_by_value",
         )
+        assert args[0] == request_msg
 
 
 def test_search_catalog_use_cached_wrapped_rpc():
@@ -1429,9 +1199,14 @@ async def test_search_catalog_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_search_catalog_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.SearchCatalogRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.SearchCatalogRequest(),
+        {},
+    ],
+)
+async def test_search_catalog_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1439,7 +1214,7 @@ async def test_search_catalog_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.search_catalog), "__call__") as call:
@@ -1464,11 +1239,6 @@ async def test_search_catalog_async(
     assert response.total_size == 1086
     assert response.next_page_token == "next_page_token_value"
     assert response.unreachable == ["unreachable_value"]
-
-
-@pytest.mark.asyncio
-async def test_search_catalog_async_from_dict():
-    await test_search_catalog_async(request_type=dict)
 
 
 def test_search_catalog_flattened():
@@ -1621,6 +1391,9 @@ def test_search_catalog_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, search.SearchCatalogResult) for i in results)
@@ -1709,6 +1482,8 @@ async def test_search_catalog_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -1765,8 +1540,8 @@ async def test_search_catalog_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.CreateEntryGroupRequest,
-        dict,
+        datacatalog.CreateEntryGroupRequest(),
+        {},
     ],
 )
 def test_create_entry_group(request_type, transport: str = "grpc"):
@@ -1777,7 +1552,7 @@ def test_create_entry_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1832,10 +1607,11 @@ def test_create_entry_group_non_empty_request_with_auto_populated_field():
         client.create_entry_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.CreateEntryGroupRequest(
+        request_msg = datacatalog.CreateEntryGroupRequest(
             parent="parent_value",
             entry_group_id="entry_group_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_entry_group_use_cached_wrapped_rpc():
@@ -1920,9 +1696,14 @@ async def test_create_entry_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_entry_group_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.CreateEntryGroupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.CreateEntryGroupRequest(),
+        {},
+    ],
+)
+async def test_create_entry_group_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -1930,7 +1711,7 @@ async def test_create_entry_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -1959,11 +1740,6 @@ async def test_create_entry_group_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.transferred_to_dataplex is True
-
-
-@pytest.mark.asyncio
-async def test_create_entry_group_async_from_dict():
-    await test_create_entry_group_async(request_type=dict)
 
 
 def test_create_entry_group_field_headers():
@@ -2140,8 +1916,8 @@ async def test_create_entry_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.GetEntryGroupRequest,
-        dict,
+        datacatalog.GetEntryGroupRequest(),
+        {},
     ],
 )
 def test_get_entry_group(request_type, transport: str = "grpc"):
@@ -2152,7 +1928,7 @@ def test_get_entry_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_entry_group), "__call__") as call:
@@ -2202,9 +1978,10 @@ def test_get_entry_group_non_empty_request_with_auto_populated_field():
         client.get_entry_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.GetEntryGroupRequest(
+        request_msg = datacatalog.GetEntryGroupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_entry_group_use_cached_wrapped_rpc():
@@ -2285,9 +2062,14 @@ async def test_get_entry_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_entry_group_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.GetEntryGroupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.GetEntryGroupRequest(),
+        {},
+    ],
+)
+async def test_get_entry_group_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2295,7 +2077,7 @@ async def test_get_entry_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_entry_group), "__call__") as call:
@@ -2322,11 +2104,6 @@ async def test_get_entry_group_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.transferred_to_dataplex is True
-
-
-@pytest.mark.asyncio
-async def test_get_entry_group_async_from_dict():
-    await test_get_entry_group_async(request_type=dict)
 
 
 def test_get_entry_group_field_headers():
@@ -2485,8 +2262,8 @@ async def test_get_entry_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.UpdateEntryGroupRequest,
-        dict,
+        datacatalog.UpdateEntryGroupRequest(),
+        {},
     ],
 )
 def test_update_entry_group(request_type, transport: str = "grpc"):
@@ -2497,7 +2274,7 @@ def test_update_entry_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2549,7 +2326,8 @@ def test_update_entry_group_non_empty_request_with_auto_populated_field():
         client.update_entry_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.UpdateEntryGroupRequest()
+        request_msg = datacatalog.UpdateEntryGroupRequest()
+        assert args[0] == request_msg
 
 
 def test_update_entry_group_use_cached_wrapped_rpc():
@@ -2634,9 +2412,14 @@ async def test_update_entry_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_entry_group_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.UpdateEntryGroupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.UpdateEntryGroupRequest(),
+        {},
+    ],
+)
+async def test_update_entry_group_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2644,7 +2427,7 @@ async def test_update_entry_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2673,11 +2456,6 @@ async def test_update_entry_group_async(
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
     assert response.transferred_to_dataplex is True
-
-
-@pytest.mark.asyncio
-async def test_update_entry_group_async_from_dict():
-    await test_update_entry_group_async(request_type=dict)
 
 
 def test_update_entry_group_field_headers():
@@ -2844,8 +2622,8 @@ async def test_update_entry_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.DeleteEntryGroupRequest,
-        dict,
+        datacatalog.DeleteEntryGroupRequest(),
+        {},
     ],
 )
 def test_delete_entry_group(request_type, transport: str = "grpc"):
@@ -2856,7 +2634,7 @@ def test_delete_entry_group(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -2901,9 +2679,10 @@ def test_delete_entry_group_non_empty_request_with_auto_populated_field():
         client.delete_entry_group(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.DeleteEntryGroupRequest(
+        request_msg = datacatalog.DeleteEntryGroupRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_entry_group_use_cached_wrapped_rpc():
@@ -2988,9 +2767,14 @@ async def test_delete_entry_group_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_entry_group_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.DeleteEntryGroupRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.DeleteEntryGroupRequest(),
+        {},
+    ],
+)
+async def test_delete_entry_group_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -2998,7 +2782,7 @@ async def test_delete_entry_group_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3016,11 +2800,6 @@ async def test_delete_entry_group_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_entry_group_async_from_dict():
-    await test_delete_entry_group_async(request_type=dict)
 
 
 def test_delete_entry_group_field_headers():
@@ -3173,8 +2952,8 @@ async def test_delete_entry_group_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.ListEntryGroupsRequest,
-        dict,
+        datacatalog.ListEntryGroupsRequest(),
+        {},
     ],
 )
 def test_list_entry_groups(request_type, transport: str = "grpc"):
@@ -3185,7 +2964,7 @@ def test_list_entry_groups(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3234,10 +3013,11 @@ def test_list_entry_groups_non_empty_request_with_auto_populated_field():
         client.list_entry_groups(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.ListEntryGroupsRequest(
+        request_msg = datacatalog.ListEntryGroupsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_entry_groups_use_cached_wrapped_rpc():
@@ -3320,9 +3100,14 @@ async def test_list_entry_groups_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_entry_groups_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.ListEntryGroupsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.ListEntryGroupsRequest(),
+        {},
+    ],
+)
+async def test_list_entry_groups_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3330,7 +3115,7 @@ async def test_list_entry_groups_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -3353,11 +3138,6 @@ async def test_list_entry_groups_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListEntryGroupsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_entry_groups_async_from_dict():
-    await test_list_entry_groups_async(request_type=dict)
 
 
 def test_list_entry_groups_field_headers():
@@ -3562,6 +3342,9 @@ def test_list_entry_groups_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, datacatalog.EntryGroup) for i in results)
@@ -3654,6 +3437,8 @@ async def test_list_entry_groups_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -3712,8 +3497,8 @@ async def test_list_entry_groups_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.CreateEntryRequest,
-        dict,
+        datacatalog.CreateEntryRequest(),
+        {},
     ],
 )
 def test_create_entry(request_type, transport: str = "grpc"):
@@ -3724,7 +3509,7 @@ def test_create_entry(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_entry), "__call__") as call:
@@ -3779,10 +3564,11 @@ def test_create_entry_non_empty_request_with_auto_populated_field():
         client.create_entry(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.CreateEntryRequest(
+        request_msg = datacatalog.CreateEntryRequest(
             parent="parent_value",
             entry_id="entry_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_entry_use_cached_wrapped_rpc():
@@ -3863,9 +3649,14 @@ async def test_create_entry_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_entry_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.CreateEntryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.CreateEntryRequest(),
+        {},
+    ],
+)
+async def test_create_entry_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -3873,7 +3664,7 @@ async def test_create_entry_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_entry), "__call__") as call:
@@ -3902,11 +3693,6 @@ async def test_create_entry_async(
     assert response.fully_qualified_name == "fully_qualified_name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_create_entry_async_from_dict():
-    await test_create_entry_async(request_type=dict)
 
 
 def test_create_entry_field_headers():
@@ -4071,8 +3857,8 @@ async def test_create_entry_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.UpdateEntryRequest,
-        dict,
+        datacatalog.UpdateEntryRequest(),
+        {},
     ],
 )
 def test_update_entry(request_type, transport: str = "grpc"):
@@ -4083,7 +3869,7 @@ def test_update_entry(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_entry), "__call__") as call:
@@ -4135,7 +3921,8 @@ def test_update_entry_non_empty_request_with_auto_populated_field():
         client.update_entry(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.UpdateEntryRequest()
+        request_msg = datacatalog.UpdateEntryRequest()
+        assert args[0] == request_msg
 
 
 def test_update_entry_use_cached_wrapped_rpc():
@@ -4216,9 +4003,14 @@ async def test_update_entry_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_entry_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.UpdateEntryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.UpdateEntryRequest(),
+        {},
+    ],
+)
+async def test_update_entry_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4226,7 +4018,7 @@ async def test_update_entry_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_entry), "__call__") as call:
@@ -4255,11 +4047,6 @@ async def test_update_entry_async(
     assert response.fully_qualified_name == "fully_qualified_name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_update_entry_async_from_dict():
-    await test_update_entry_async(request_type=dict)
 
 
 def test_update_entry_field_headers():
@@ -4414,8 +4201,8 @@ async def test_update_entry_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.DeleteEntryRequest,
-        dict,
+        datacatalog.DeleteEntryRequest(),
+        {},
     ],
 )
 def test_delete_entry(request_type, transport: str = "grpc"):
@@ -4426,7 +4213,7 @@ def test_delete_entry(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_entry), "__call__") as call:
@@ -4467,9 +4254,10 @@ def test_delete_entry_non_empty_request_with_auto_populated_field():
         client.delete_entry(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.DeleteEntryRequest(
+        request_msg = datacatalog.DeleteEntryRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_entry_use_cached_wrapped_rpc():
@@ -4550,9 +4338,14 @@ async def test_delete_entry_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_entry_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.DeleteEntryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.DeleteEntryRequest(),
+        {},
+    ],
+)
+async def test_delete_entry_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4560,7 +4353,7 @@ async def test_delete_entry_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_entry), "__call__") as call:
@@ -4576,11 +4369,6 @@ async def test_delete_entry_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_entry_async_from_dict():
-    await test_delete_entry_async(request_type=dict)
 
 
 def test_delete_entry_field_headers():
@@ -4725,8 +4513,8 @@ async def test_delete_entry_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.GetEntryRequest,
-        dict,
+        datacatalog.GetEntryRequest(),
+        {},
     ],
 )
 def test_get_entry(request_type, transport: str = "grpc"):
@@ -4737,7 +4525,7 @@ def test_get_entry(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_entry), "__call__") as call:
@@ -4791,9 +4579,10 @@ def test_get_entry_non_empty_request_with_auto_populated_field():
         client.get_entry(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.GetEntryRequest(
+        request_msg = datacatalog.GetEntryRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_entry_use_cached_wrapped_rpc():
@@ -4872,9 +4661,14 @@ async def test_get_entry_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_get_entry_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.GetEntryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.GetEntryRequest(),
+        {},
+    ],
+)
+async def test_get_entry_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -4882,7 +4676,7 @@ async def test_get_entry_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_entry), "__call__") as call:
@@ -4911,11 +4705,6 @@ async def test_get_entry_async(
     assert response.fully_qualified_name == "fully_qualified_name_value"
     assert response.display_name == "display_name_value"
     assert response.description == "description_value"
-
-
-@pytest.mark.asyncio
-async def test_get_entry_async_from_dict():
-    await test_get_entry_async(request_type=dict)
 
 
 def test_get_entry_field_headers():
@@ -5060,8 +4849,8 @@ async def test_get_entry_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.LookupEntryRequest,
-        dict,
+        datacatalog.LookupEntryRequest(),
+        {},
     ],
 )
 def test_lookup_entry(request_type, transport: str = "grpc"):
@@ -5072,7 +4861,7 @@ def test_lookup_entry(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.lookup_entry), "__call__") as call:
@@ -5130,13 +4919,14 @@ def test_lookup_entry_non_empty_request_with_auto_populated_field():
         client.lookup_entry(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.LookupEntryRequest(
+        request_msg = datacatalog.LookupEntryRequest(
             linked_resource="linked_resource_value",
             sql_resource="sql_resource_value",
             fully_qualified_name="fully_qualified_name_value",
             project="project_value",
             location="location_value",
         )
+        assert args[0] == request_msg
 
 
 def test_lookup_entry_use_cached_wrapped_rpc():
@@ -5217,9 +5007,14 @@ async def test_lookup_entry_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_lookup_entry_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.LookupEntryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.LookupEntryRequest(),
+        {},
+    ],
+)
+async def test_lookup_entry_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5227,7 +5022,7 @@ async def test_lookup_entry_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.lookup_entry), "__call__") as call:
@@ -5258,16 +5053,11 @@ async def test_lookup_entry_async(
     assert response.description == "description_value"
 
 
-@pytest.mark.asyncio
-async def test_lookup_entry_async_from_dict():
-    await test_lookup_entry_async(request_type=dict)
-
-
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.ListEntriesRequest,
-        dict,
+        datacatalog.ListEntriesRequest(),
+        {},
     ],
 )
 def test_list_entries(request_type, transport: str = "grpc"):
@@ -5278,7 +5068,7 @@ def test_list_entries(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_entries), "__call__") as call:
@@ -5323,10 +5113,11 @@ def test_list_entries_non_empty_request_with_auto_populated_field():
         client.list_entries(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.ListEntriesRequest(
+        request_msg = datacatalog.ListEntriesRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_entries_use_cached_wrapped_rpc():
@@ -5407,9 +5198,14 @@ async def test_list_entries_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_list_entries_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.ListEntriesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.ListEntriesRequest(),
+        {},
+    ],
+)
+async def test_list_entries_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -5417,7 +5213,7 @@ async def test_list_entries_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_entries), "__call__") as call:
@@ -5438,11 +5234,6 @@ async def test_list_entries_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListEntriesAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_entries_async_from_dict():
-    await test_list_entries_async(request_type=dict)
 
 
 def test_list_entries_field_headers():
@@ -5637,6 +5428,9 @@ def test_list_entries_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, datacatalog.Entry) for i in results)
@@ -5725,6 +5519,8 @@ async def test_list_entries_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -5781,8 +5577,8 @@ async def test_list_entries_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.ModifyEntryOverviewRequest,
-        dict,
+        datacatalog.ModifyEntryOverviewRequest(),
+        {},
     ],
 )
 def test_modify_entry_overview(request_type, transport: str = "grpc"):
@@ -5793,7 +5589,7 @@ def test_modify_entry_overview(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5841,9 +5637,10 @@ def test_modify_entry_overview_non_empty_request_with_auto_populated_field():
         client.modify_entry_overview(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.ModifyEntryOverviewRequest(
+        request_msg = datacatalog.ModifyEntryOverviewRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_modify_entry_overview_use_cached_wrapped_rpc():
@@ -5929,8 +5726,15 @@ async def test_modify_entry_overview_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.ModifyEntryOverviewRequest(),
+        {},
+    ],
+)
 async def test_modify_entry_overview_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.ModifyEntryOverviewRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -5939,7 +5743,7 @@ async def test_modify_entry_overview_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -5962,11 +5766,6 @@ async def test_modify_entry_overview_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, datacatalog.EntryOverview)
     assert response.overview == "overview_value"
-
-
-@pytest.mark.asyncio
-async def test_modify_entry_overview_async_from_dict():
-    await test_modify_entry_overview_async(request_type=dict)
 
 
 def test_modify_entry_overview_field_headers():
@@ -6037,8 +5836,8 @@ async def test_modify_entry_overview_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.ModifyEntryContactsRequest,
-        dict,
+        datacatalog.ModifyEntryContactsRequest(),
+        {},
     ],
 )
 def test_modify_entry_contacts(request_type, transport: str = "grpc"):
@@ -6049,7 +5848,7 @@ def test_modify_entry_contacts(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6094,9 +5893,10 @@ def test_modify_entry_contacts_non_empty_request_with_auto_populated_field():
         client.modify_entry_contacts(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.ModifyEntryContactsRequest(
+        request_msg = datacatalog.ModifyEntryContactsRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_modify_entry_contacts_use_cached_wrapped_rpc():
@@ -6182,8 +5982,15 @@ async def test_modify_entry_contacts_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.ModifyEntryContactsRequest(),
+        {},
+    ],
+)
 async def test_modify_entry_contacts_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.ModifyEntryContactsRequest
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -6192,7 +5999,7 @@ async def test_modify_entry_contacts_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6212,11 +6019,6 @@ async def test_modify_entry_contacts_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, datacatalog.Contacts)
-
-
-@pytest.mark.asyncio
-async def test_modify_entry_contacts_async_from_dict():
-    await test_modify_entry_contacts_async(request_type=dict)
 
 
 def test_modify_entry_contacts_field_headers():
@@ -6287,8 +6089,8 @@ async def test_modify_entry_contacts_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.CreateTagTemplateRequest,
-        dict,
+        datacatalog.CreateTagTemplateRequest(),
+        {},
     ],
 )
 def test_create_tag_template(request_type, transport: str = "grpc"):
@@ -6299,7 +6101,7 @@ def test_create_tag_template(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6357,10 +6159,11 @@ def test_create_tag_template_non_empty_request_with_auto_populated_field():
         client.create_tag_template(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.CreateTagTemplateRequest(
+        request_msg = datacatalog.CreateTagTemplateRequest(
             parent="parent_value",
             tag_template_id="tag_template_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_tag_template_use_cached_wrapped_rpc():
@@ -6445,9 +6248,14 @@ async def test_create_tag_template_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_create_tag_template_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.CreateTagTemplateRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.CreateTagTemplateRequest(),
+        {},
+    ],
+)
+async def test_create_tag_template_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6455,7 +6263,7 @@ async def test_create_tag_template_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -6487,11 +6295,6 @@ async def test_create_tag_template_async(
         response.dataplex_transfer_status
         == tags.TagTemplate.DataplexTransferStatus.MIGRATED
     )
-
-
-@pytest.mark.asyncio
-async def test_create_tag_template_async_from_dict():
-    await test_create_tag_template_async(request_type=dict)
 
 
 def test_create_tag_template_field_headers():
@@ -6664,8 +6467,8 @@ async def test_create_tag_template_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.GetTagTemplateRequest,
-        dict,
+        datacatalog.GetTagTemplateRequest(),
+        {},
     ],
 )
 def test_get_tag_template(request_type, transport: str = "grpc"):
@@ -6676,7 +6479,7 @@ def test_get_tag_template(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_tag_template), "__call__") as call:
@@ -6729,9 +6532,10 @@ def test_get_tag_template_non_empty_request_with_auto_populated_field():
         client.get_tag_template(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.GetTagTemplateRequest(
+        request_msg = datacatalog.GetTagTemplateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_tag_template_use_cached_wrapped_rpc():
@@ -6814,9 +6618,14 @@ async def test_get_tag_template_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_tag_template_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.GetTagTemplateRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.GetTagTemplateRequest(),
+        {},
+    ],
+)
+async def test_get_tag_template_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -6824,7 +6633,7 @@ async def test_get_tag_template_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_tag_template), "__call__") as call:
@@ -6854,11 +6663,6 @@ async def test_get_tag_template_async(
         response.dataplex_transfer_status
         == tags.TagTemplate.DataplexTransferStatus.MIGRATED
     )
-
-
-@pytest.mark.asyncio
-async def test_get_tag_template_async_from_dict():
-    await test_get_tag_template_async(request_type=dict)
 
 
 def test_get_tag_template_field_headers():
@@ -7003,8 +6807,8 @@ async def test_get_tag_template_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.UpdateTagTemplateRequest,
-        dict,
+        datacatalog.UpdateTagTemplateRequest(),
+        {},
     ],
 )
 def test_update_tag_template(request_type, transport: str = "grpc"):
@@ -7015,7 +6819,7 @@ def test_update_tag_template(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7070,7 +6874,8 @@ def test_update_tag_template_non_empty_request_with_auto_populated_field():
         client.update_tag_template(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.UpdateTagTemplateRequest()
+        request_msg = datacatalog.UpdateTagTemplateRequest()
+        assert args[0] == request_msg
 
 
 def test_update_tag_template_use_cached_wrapped_rpc():
@@ -7155,9 +6960,14 @@ async def test_update_tag_template_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_update_tag_template_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.UpdateTagTemplateRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.UpdateTagTemplateRequest(),
+        {},
+    ],
+)
+async def test_update_tag_template_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7165,7 +6975,7 @@ async def test_update_tag_template_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7197,11 +7007,6 @@ async def test_update_tag_template_async(
         response.dataplex_transfer_status
         == tags.TagTemplate.DataplexTransferStatus.MIGRATED
     )
-
-
-@pytest.mark.asyncio
-async def test_update_tag_template_async_from_dict():
-    await test_update_tag_template_async(request_type=dict)
 
 
 def test_update_tag_template_field_headers():
@@ -7364,8 +7169,8 @@ async def test_update_tag_template_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.DeleteTagTemplateRequest,
-        dict,
+        datacatalog.DeleteTagTemplateRequest(),
+        {},
     ],
 )
 def test_delete_tag_template(request_type, transport: str = "grpc"):
@@ -7376,7 +7181,7 @@ def test_delete_tag_template(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7421,9 +7226,10 @@ def test_delete_tag_template_non_empty_request_with_auto_populated_field():
         client.delete_tag_template(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.DeleteTagTemplateRequest(
+        request_msg = datacatalog.DeleteTagTemplateRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_tag_template_use_cached_wrapped_rpc():
@@ -7508,9 +7314,14 @@ async def test_delete_tag_template_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_delete_tag_template_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.DeleteTagTemplateRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.DeleteTagTemplateRequest(),
+        {},
+    ],
+)
+async def test_delete_tag_template_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -7518,7 +7329,7 @@ async def test_delete_tag_template_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7536,11 +7347,6 @@ async def test_delete_tag_template_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_tag_template_async_from_dict():
-    await test_delete_tag_template_async(request_type=dict)
 
 
 def test_delete_tag_template_field_headers():
@@ -7703,8 +7509,8 @@ async def test_delete_tag_template_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.CreateTagTemplateFieldRequest,
-        dict,
+        datacatalog.CreateTagTemplateFieldRequest(),
+        {},
     ],
 )
 def test_create_tag_template_field(request_type, transport: str = "grpc"):
@@ -7715,7 +7521,7 @@ def test_create_tag_template_field(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7772,10 +7578,11 @@ def test_create_tag_template_field_non_empty_request_with_auto_populated_field()
         client.create_tag_template_field(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.CreateTagTemplateFieldRequest(
+        request_msg = datacatalog.CreateTagTemplateFieldRequest(
             parent="parent_value",
             tag_template_field_id="tag_template_field_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_tag_template_field_use_cached_wrapped_rpc():
@@ -7861,9 +7668,15 @@ async def test_create_tag_template_field_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.CreateTagTemplateFieldRequest(),
+        {},
+    ],
+)
 async def test_create_tag_template_field_async(
-    transport: str = "grpc_asyncio",
-    request_type=datacatalog.CreateTagTemplateFieldRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -7872,7 +7685,7 @@ async def test_create_tag_template_field_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -7903,11 +7716,6 @@ async def test_create_tag_template_field_async(
     assert response.is_required is True
     assert response.description == "description_value"
     assert response.order == 540
-
-
-@pytest.mark.asyncio
-async def test_create_tag_template_field_async_from_dict():
-    await test_create_tag_template_field_async(request_type=dict)
 
 
 def test_create_tag_template_field_field_headers():
@@ -8084,8 +7892,8 @@ async def test_create_tag_template_field_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.UpdateTagTemplateFieldRequest,
-        dict,
+        datacatalog.UpdateTagTemplateFieldRequest(),
+        {},
     ],
 )
 def test_update_tag_template_field(request_type, transport: str = "grpc"):
@@ -8096,7 +7904,7 @@ def test_update_tag_template_field(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8152,9 +7960,10 @@ def test_update_tag_template_field_non_empty_request_with_auto_populated_field()
         client.update_tag_template_field(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.UpdateTagTemplateFieldRequest(
+        request_msg = datacatalog.UpdateTagTemplateFieldRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_update_tag_template_field_use_cached_wrapped_rpc():
@@ -8240,9 +8049,15 @@ async def test_update_tag_template_field_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.UpdateTagTemplateFieldRequest(),
+        {},
+    ],
+)
 async def test_update_tag_template_field_async(
-    transport: str = "grpc_asyncio",
-    request_type=datacatalog.UpdateTagTemplateFieldRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8251,7 +8066,7 @@ async def test_update_tag_template_field_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8282,11 +8097,6 @@ async def test_update_tag_template_field_async(
     assert response.is_required is True
     assert response.description == "description_value"
     assert response.order == 540
-
-
-@pytest.mark.asyncio
-async def test_update_tag_template_field_async_from_dict():
-    await test_update_tag_template_field_async(request_type=dict)
 
 
 def test_update_tag_template_field_field_headers():
@@ -8463,8 +8273,8 @@ async def test_update_tag_template_field_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.RenameTagTemplateFieldRequest,
-        dict,
+        datacatalog.RenameTagTemplateFieldRequest(),
+        {},
     ],
 )
 def test_rename_tag_template_field(request_type, transport: str = "grpc"):
@@ -8475,7 +8285,7 @@ def test_rename_tag_template_field(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8532,10 +8342,11 @@ def test_rename_tag_template_field_non_empty_request_with_auto_populated_field()
         client.rename_tag_template_field(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.RenameTagTemplateFieldRequest(
+        request_msg = datacatalog.RenameTagTemplateFieldRequest(
             name="name_value",
             new_tag_template_field_id="new_tag_template_field_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_rename_tag_template_field_use_cached_wrapped_rpc():
@@ -8621,9 +8432,15 @@ async def test_rename_tag_template_field_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.RenameTagTemplateFieldRequest(),
+        {},
+    ],
+)
 async def test_rename_tag_template_field_async(
-    transport: str = "grpc_asyncio",
-    request_type=datacatalog.RenameTagTemplateFieldRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -8632,7 +8449,7 @@ async def test_rename_tag_template_field_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8663,11 +8480,6 @@ async def test_rename_tag_template_field_async(
     assert response.is_required is True
     assert response.description == "description_value"
     assert response.order == 540
-
-
-@pytest.mark.asyncio
-async def test_rename_tag_template_field_async_from_dict():
-    await test_rename_tag_template_field_async(request_type=dict)
 
 
 def test_rename_tag_template_field_field_headers():
@@ -8834,8 +8646,8 @@ async def test_rename_tag_template_field_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.RenameTagTemplateFieldEnumValueRequest,
-        dict,
+        datacatalog.RenameTagTemplateFieldEnumValueRequest(),
+        {},
     ],
 )
 def test_rename_tag_template_field_enum_value(request_type, transport: str = "grpc"):
@@ -8846,7 +8658,7 @@ def test_rename_tag_template_field_enum_value(request_type, transport: str = "gr
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -8903,10 +8715,11 @@ def test_rename_tag_template_field_enum_value_non_empty_request_with_auto_popula
         client.rename_tag_template_field_enum_value(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.RenameTagTemplateFieldEnumValueRequest(
+        request_msg = datacatalog.RenameTagTemplateFieldEnumValueRequest(
             name="name_value",
             new_enum_value_display_name="new_enum_value_display_name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_rename_tag_template_field_enum_value_use_cached_wrapped_rpc():
@@ -8992,9 +8805,15 @@ async def test_rename_tag_template_field_enum_value_async_use_cached_wrapped_rpc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.RenameTagTemplateFieldEnumValueRequest(),
+        {},
+    ],
+)
 async def test_rename_tag_template_field_enum_value_async(
-    transport: str = "grpc_asyncio",
-    request_type=datacatalog.RenameTagTemplateFieldEnumValueRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9003,7 +8822,7 @@ async def test_rename_tag_template_field_enum_value_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9034,11 +8853,6 @@ async def test_rename_tag_template_field_enum_value_async(
     assert response.is_required is True
     assert response.description == "description_value"
     assert response.order == 540
-
-
-@pytest.mark.asyncio
-async def test_rename_tag_template_field_enum_value_async_from_dict():
-    await test_rename_tag_template_field_enum_value_async(request_type=dict)
 
 
 def test_rename_tag_template_field_enum_value_field_headers():
@@ -9205,8 +9019,8 @@ async def test_rename_tag_template_field_enum_value_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.DeleteTagTemplateFieldRequest,
-        dict,
+        datacatalog.DeleteTagTemplateFieldRequest(),
+        {},
     ],
 )
 def test_delete_tag_template_field(request_type, transport: str = "grpc"):
@@ -9217,7 +9031,7 @@ def test_delete_tag_template_field(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9262,9 +9076,10 @@ def test_delete_tag_template_field_non_empty_request_with_auto_populated_field()
         client.delete_tag_template_field(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.DeleteTagTemplateFieldRequest(
+        request_msg = datacatalog.DeleteTagTemplateFieldRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_tag_template_field_use_cached_wrapped_rpc():
@@ -9350,9 +9165,15 @@ async def test_delete_tag_template_field_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.DeleteTagTemplateFieldRequest(),
+        {},
+    ],
+)
 async def test_delete_tag_template_field_async(
-    transport: str = "grpc_asyncio",
-    request_type=datacatalog.DeleteTagTemplateFieldRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -9361,7 +9182,7 @@ async def test_delete_tag_template_field_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -9379,11 +9200,6 @@ async def test_delete_tag_template_field_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_tag_template_field_async_from_dict():
-    await test_delete_tag_template_field_async(request_type=dict)
 
 
 def test_delete_tag_template_field_field_headers():
@@ -9546,8 +9362,8 @@ async def test_delete_tag_template_field_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.CreateTagRequest,
-        dict,
+        datacatalog.CreateTagRequest(),
+        {},
     ],
 )
 def test_create_tag(request_type, transport: str = "grpc"):
@@ -9558,7 +9374,7 @@ def test_create_tag(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_tag), "__call__") as call:
@@ -9612,9 +9428,10 @@ def test_create_tag_non_empty_request_with_auto_populated_field():
         client.create_tag(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.CreateTagRequest(
+        request_msg = datacatalog.CreateTagRequest(
             parent="parent_value",
         )
+        assert args[0] == request_msg
 
 
 def test_create_tag_use_cached_wrapped_rpc():
@@ -9693,9 +9510,14 @@ async def test_create_tag_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_create_tag_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.CreateTagRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.CreateTagRequest(),
+        {},
+    ],
+)
+async def test_create_tag_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -9703,7 +9525,7 @@ async def test_create_tag_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.create_tag), "__call__") as call:
@@ -9733,11 +9555,6 @@ async def test_create_tag_async(
         response.dataplex_transfer_status
         == tags.TagTemplate.DataplexTransferStatus.MIGRATED
     )
-
-
-@pytest.mark.asyncio
-async def test_create_tag_async_from_dict():
-    await test_create_tag_async(request_type=dict)
 
 
 def test_create_tag_field_headers():
@@ -9892,8 +9709,8 @@ async def test_create_tag_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.UpdateTagRequest,
-        dict,
+        datacatalog.UpdateTagRequest(),
+        {},
     ],
 )
 def test_update_tag(request_type, transport: str = "grpc"):
@@ -9904,7 +9721,7 @@ def test_update_tag(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_tag), "__call__") as call:
@@ -9956,7 +9773,8 @@ def test_update_tag_non_empty_request_with_auto_populated_field():
         client.update_tag(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.UpdateTagRequest()
+        request_msg = datacatalog.UpdateTagRequest()
+        assert args[0] == request_msg
 
 
 def test_update_tag_use_cached_wrapped_rpc():
@@ -10035,9 +9853,14 @@ async def test_update_tag_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_update_tag_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.UpdateTagRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.UpdateTagRequest(),
+        {},
+    ],
+)
+async def test_update_tag_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10045,7 +9868,7 @@ async def test_update_tag_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.update_tag), "__call__") as call:
@@ -10075,11 +9898,6 @@ async def test_update_tag_async(
         response.dataplex_transfer_status
         == tags.TagTemplate.DataplexTransferStatus.MIGRATED
     )
-
-
-@pytest.mark.asyncio
-async def test_update_tag_async_from_dict():
-    await test_update_tag_async(request_type=dict)
 
 
 def test_update_tag_field_headers():
@@ -10234,8 +10052,8 @@ async def test_update_tag_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.DeleteTagRequest,
-        dict,
+        datacatalog.DeleteTagRequest(),
+        {},
     ],
 )
 def test_delete_tag(request_type, transport: str = "grpc"):
@@ -10246,7 +10064,7 @@ def test_delete_tag(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_tag), "__call__") as call:
@@ -10287,9 +10105,10 @@ def test_delete_tag_non_empty_request_with_auto_populated_field():
         client.delete_tag(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.DeleteTagRequest(
+        request_msg = datacatalog.DeleteTagRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_delete_tag_use_cached_wrapped_rpc():
@@ -10368,9 +10187,14 @@ async def test_delete_tag_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_delete_tag_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.DeleteTagRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.DeleteTagRequest(),
+        {},
+    ],
+)
+async def test_delete_tag_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10378,7 +10202,7 @@ async def test_delete_tag_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.delete_tag), "__call__") as call:
@@ -10394,11 +10218,6 @@ async def test_delete_tag_async(
 
     # Establish that the response is the type that we expect.
     assert response is None
-
-
-@pytest.mark.asyncio
-async def test_delete_tag_async_from_dict():
-    await test_delete_tag_async(request_type=dict)
 
 
 def test_delete_tag_field_headers():
@@ -10543,8 +10362,8 @@ async def test_delete_tag_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.ListTagsRequest,
-        dict,
+        datacatalog.ListTagsRequest(),
+        {},
     ],
 )
 def test_list_tags(request_type, transport: str = "grpc"):
@@ -10555,7 +10374,7 @@ def test_list_tags(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_tags), "__call__") as call:
@@ -10600,10 +10419,11 @@ def test_list_tags_non_empty_request_with_auto_populated_field():
         client.list_tags(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.ListTagsRequest(
+        request_msg = datacatalog.ListTagsRequest(
             parent="parent_value",
             page_token="page_token_value",
         )
+        assert args[0] == request_msg
 
 
 def test_list_tags_use_cached_wrapped_rpc():
@@ -10682,9 +10502,14 @@ async def test_list_tags_async_use_cached_wrapped_rpc(transport: str = "grpc_asy
 
 
 @pytest.mark.asyncio
-async def test_list_tags_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.ListTagsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.ListTagsRequest(),
+        {},
+    ],
+)
+async def test_list_tags_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -10692,7 +10517,7 @@ async def test_list_tags_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.list_tags), "__call__") as call:
@@ -10713,11 +10538,6 @@ async def test_list_tags_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, pagers.ListTagsAsyncPager)
     assert response.next_page_token == "next_page_token_value"
-
-
-@pytest.mark.asyncio
-async def test_list_tags_async_from_dict():
-    await test_list_tags_async(request_type=dict)
 
 
 def test_list_tags_field_headers():
@@ -10912,6 +10732,9 @@ def test_list_tags_pager(transport_name: str = "grpc"):
         assert pager._retry == retry
         assert pager._timeout == timeout
 
+        assert pager.next_page_token == "abc"
+        assert str(pager).startswith(f"{pager.__class__.__name__}<")
+
         results = list(pager)
         assert len(results) == 6
         assert all(isinstance(i, tags.Tag) for i in results)
@@ -11000,6 +10823,8 @@ async def test_list_tags_async_pager():
             request={},
         )
         assert async_pager.next_page_token == "abc"
+        assert str(async_pager).startswith(f"{async_pager.__class__.__name__}<")
+
         responses = []
         async for response in async_pager:  # pragma: no branch
             responses.append(response)
@@ -11056,8 +10881,8 @@ async def test_list_tags_async_pages():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.ReconcileTagsRequest,
-        dict,
+        datacatalog.ReconcileTagsRequest(),
+        {},
     ],
 )
 def test_reconcile_tags(request_type, transport: str = "grpc"):
@@ -11068,7 +10893,7 @@ def test_reconcile_tags(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.reconcile_tags), "__call__") as call:
@@ -11110,10 +10935,11 @@ def test_reconcile_tags_non_empty_request_with_auto_populated_field():
         client.reconcile_tags(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.ReconcileTagsRequest(
+        request_msg = datacatalog.ReconcileTagsRequest(
             parent="parent_value",
             tag_template="tag_template_value",
         )
+        assert args[0] == request_msg
 
 
 def test_reconcile_tags_use_cached_wrapped_rpc():
@@ -11204,9 +11030,14 @@ async def test_reconcile_tags_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_reconcile_tags_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.ReconcileTagsRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.ReconcileTagsRequest(),
+        {},
+    ],
+)
+async def test_reconcile_tags_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11214,7 +11045,7 @@ async def test_reconcile_tags_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.reconcile_tags), "__call__") as call:
@@ -11232,11 +11063,6 @@ async def test_reconcile_tags_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_reconcile_tags_async_from_dict():
-    await test_reconcile_tags_async(request_type=dict)
 
 
 def test_reconcile_tags_field_headers():
@@ -11303,8 +11129,8 @@ async def test_reconcile_tags_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.StarEntryRequest,
-        dict,
+        datacatalog.StarEntryRequest(),
+        {},
     ],
 )
 def test_star_entry(request_type, transport: str = "grpc"):
@@ -11315,7 +11141,7 @@ def test_star_entry(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.star_entry), "__call__") as call:
@@ -11356,9 +11182,10 @@ def test_star_entry_non_empty_request_with_auto_populated_field():
         client.star_entry(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.StarEntryRequest(
+        request_msg = datacatalog.StarEntryRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_star_entry_use_cached_wrapped_rpc():
@@ -11437,9 +11264,14 @@ async def test_star_entry_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_star_entry_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.StarEntryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.StarEntryRequest(),
+        {},
+    ],
+)
+async def test_star_entry_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11447,7 +11279,7 @@ async def test_star_entry_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.star_entry), "__call__") as call:
@@ -11465,11 +11297,6 @@ async def test_star_entry_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, datacatalog.StarEntryResponse)
-
-
-@pytest.mark.asyncio
-async def test_star_entry_async_from_dict():
-    await test_star_entry_async(request_type=dict)
 
 
 def test_star_entry_field_headers():
@@ -11618,8 +11445,8 @@ async def test_star_entry_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.UnstarEntryRequest,
-        dict,
+        datacatalog.UnstarEntryRequest(),
+        {},
     ],
 )
 def test_unstar_entry(request_type, transport: str = "grpc"):
@@ -11630,7 +11457,7 @@ def test_unstar_entry(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.unstar_entry), "__call__") as call:
@@ -11671,9 +11498,10 @@ def test_unstar_entry_non_empty_request_with_auto_populated_field():
         client.unstar_entry(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.UnstarEntryRequest(
+        request_msg = datacatalog.UnstarEntryRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_unstar_entry_use_cached_wrapped_rpc():
@@ -11754,9 +11582,14 @@ async def test_unstar_entry_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_unstar_entry_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.UnstarEntryRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.UnstarEntryRequest(),
+        {},
+    ],
+)
+async def test_unstar_entry_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -11764,7 +11597,7 @@ async def test_unstar_entry_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.unstar_entry), "__call__") as call:
@@ -11782,11 +11615,6 @@ async def test_unstar_entry_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, datacatalog.UnstarEntryResponse)
-
-
-@pytest.mark.asyncio
-async def test_unstar_entry_async_from_dict():
-    await test_unstar_entry_async(request_type=dict)
 
 
 def test_unstar_entry_field_headers():
@@ -11935,8 +11763,8 @@ async def test_unstar_entry_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.SetIamPolicyRequest,
-        dict,
+        iam_policy_pb2.SetIamPolicyRequest(),
+        {},
     ],
 )
 def test_set_iam_policy(request_type, transport: str = "grpc"):
@@ -11947,7 +11775,7 @@ def test_set_iam_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_iam_policy), "__call__") as call:
@@ -11993,9 +11821,10 @@ def test_set_iam_policy_non_empty_request_with_auto_populated_field():
         client.set_iam_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.SetIamPolicyRequest(
+        request_msg = iam_policy_pb2.SetIamPolicyRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_set_iam_policy_use_cached_wrapped_rpc():
@@ -12076,9 +11905,14 @@ async def test_set_iam_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_set_iam_policy_async(
-    transport: str = "grpc_asyncio", request_type=iam_policy_pb2.SetIamPolicyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.SetIamPolicyRequest(),
+        {},
+    ],
+)
+async def test_set_iam_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12086,7 +11920,7 @@ async def test_set_iam_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_iam_policy), "__call__") as call:
@@ -12109,11 +11943,6 @@ async def test_set_iam_policy_async(
     assert isinstance(response, policy_pb2.Policy)
     assert response.version == 774
     assert response.etag == b"etag_blob"
-
-
-@pytest.mark.asyncio
-async def test_set_iam_policy_async_from_dict():
-    await test_set_iam_policy_async(request_type=dict)
 
 
 def test_set_iam_policy_field_headers():
@@ -12276,8 +12105,8 @@ async def test_set_iam_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.GetIamPolicyRequest,
-        dict,
+        iam_policy_pb2.GetIamPolicyRequest(),
+        {},
     ],
 )
 def test_get_iam_policy(request_type, transport: str = "grpc"):
@@ -12288,7 +12117,7 @@ def test_get_iam_policy(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_iam_policy), "__call__") as call:
@@ -12334,9 +12163,10 @@ def test_get_iam_policy_non_empty_request_with_auto_populated_field():
         client.get_iam_policy(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.GetIamPolicyRequest(
+        request_msg = iam_policy_pb2.GetIamPolicyRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_get_iam_policy_use_cached_wrapped_rpc():
@@ -12417,9 +12247,14 @@ async def test_get_iam_policy_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_get_iam_policy_async(
-    transport: str = "grpc_asyncio", request_type=iam_policy_pb2.GetIamPolicyRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.GetIamPolicyRequest(),
+        {},
+    ],
+)
+async def test_get_iam_policy_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -12427,7 +12262,7 @@ async def test_get_iam_policy_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.get_iam_policy), "__call__") as call:
@@ -12450,11 +12285,6 @@ async def test_get_iam_policy_async(
     assert isinstance(response, policy_pb2.Policy)
     assert response.version == 774
     assert response.etag == b"etag_blob"
-
-
-@pytest.mark.asyncio
-async def test_get_iam_policy_async_from_dict():
-    await test_get_iam_policy_async(request_type=dict)
 
 
 def test_get_iam_policy_field_headers():
@@ -12616,8 +12446,8 @@ async def test_get_iam_policy_flattened_error_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        iam_policy_pb2.TestIamPermissionsRequest,
-        dict,
+        iam_policy_pb2.TestIamPermissionsRequest(),
+        {},
     ],
 )
 def test_test_iam_permissions(request_type, transport: str = "grpc"):
@@ -12628,7 +12458,7 @@ def test_test_iam_permissions(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12676,9 +12506,10 @@ def test_test_iam_permissions_non_empty_request_with_auto_populated_field():
         client.test_iam_permissions(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == iam_policy_pb2.TestIamPermissionsRequest(
+        request_msg = iam_policy_pb2.TestIamPermissionsRequest(
             resource="resource_value",
         )
+        assert args[0] == request_msg
 
 
 def test_test_iam_permissions_use_cached_wrapped_rpc():
@@ -12763,9 +12594,15 @@ async def test_test_iam_permissions_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        iam_policy_pb2.TestIamPermissionsRequest(),
+        {},
+    ],
+)
 async def test_test_iam_permissions_async(
-    transport: str = "grpc_asyncio",
-    request_type=iam_policy_pb2.TestIamPermissionsRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -12774,7 +12611,7 @@ async def test_test_iam_permissions_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -12797,11 +12634,6 @@ async def test_test_iam_permissions_async(
     # Establish that the response is the type that we expect.
     assert isinstance(response, iam_policy_pb2.TestIamPermissionsResponse)
     assert response.permissions == ["permissions_value"]
-
-
-@pytest.mark.asyncio
-async def test_test_iam_permissions_async_from_dict():
-    await test_test_iam_permissions_async(request_type=dict)
 
 
 def test_test_iam_permissions_field_headers():
@@ -12891,8 +12723,8 @@ def test_test_iam_permissions_from_dict_foreign():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.ImportEntriesRequest,
-        dict,
+        datacatalog.ImportEntriesRequest(),
+        {},
     ],
 )
 def test_import_entries(request_type, transport: str = "grpc"):
@@ -12903,7 +12735,7 @@ def test_import_entries(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.import_entries), "__call__") as call:
@@ -12946,11 +12778,12 @@ def test_import_entries_non_empty_request_with_auto_populated_field():
         client.import_entries(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.ImportEntriesRequest(
+        request_msg = datacatalog.ImportEntriesRequest(
             parent="parent_value",
             gcs_bucket_path="gcs_bucket_path_value",
             job_id="job_id_value",
         )
+        assert args[0] == request_msg
 
 
 def test_import_entries_use_cached_wrapped_rpc():
@@ -13041,9 +12874,14 @@ async def test_import_entries_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_import_entries_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.ImportEntriesRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.ImportEntriesRequest(),
+        {},
+    ],
+)
+async def test_import_entries_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13051,7 +12889,7 @@ async def test_import_entries_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.import_entries), "__call__") as call:
@@ -13069,11 +12907,6 @@ async def test_import_entries_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, future.Future)
-
-
-@pytest.mark.asyncio
-async def test_import_entries_async_from_dict():
-    await test_import_entries_async(request_type=dict)
 
 
 def test_import_entries_field_headers():
@@ -13140,8 +12973,8 @@ async def test_import_entries_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.SetConfigRequest,
-        dict,
+        datacatalog.SetConfigRequest(),
+        {},
     ],
 )
 def test_set_config(request_type, transport: str = "grpc"):
@@ -13152,7 +12985,7 @@ def test_set_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_config), "__call__") as call:
@@ -13204,9 +13037,10 @@ def test_set_config_non_empty_request_with_auto_populated_field():
         client.set_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.SetConfigRequest(
+        request_msg = datacatalog.SetConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_set_config_use_cached_wrapped_rpc():
@@ -13285,9 +13119,14 @@ async def test_set_config_async_use_cached_wrapped_rpc(transport: str = "grpc_as
 
 
 @pytest.mark.asyncio
-async def test_set_config_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.SetConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.SetConfigRequest(),
+        {},
+    ],
+)
+async def test_set_config_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13295,7 +13134,7 @@ async def test_set_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.set_config), "__call__") as call:
@@ -13324,11 +13163,6 @@ async def test_set_config_async(
         response.catalog_ui_experience
         == datacatalog.CatalogUIExperience.CATALOG_UI_EXPERIENCE_ENABLED
     )
-
-
-@pytest.mark.asyncio
-async def test_set_config_async_from_dict():
-    await test_set_config_async(request_type=dict)
 
 
 def test_set_config_field_headers():
@@ -13395,8 +13229,8 @@ async def test_set_config_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.RetrieveConfigRequest,
-        dict,
+        datacatalog.RetrieveConfigRequest(),
+        {},
     ],
 )
 def test_retrieve_config(request_type, transport: str = "grpc"):
@@ -13407,7 +13241,7 @@ def test_retrieve_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.retrieve_config), "__call__") as call:
@@ -13448,9 +13282,10 @@ def test_retrieve_config_non_empty_request_with_auto_populated_field():
         client.retrieve_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.RetrieveConfigRequest(
+        request_msg = datacatalog.RetrieveConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_retrieve_config_use_cached_wrapped_rpc():
@@ -13531,9 +13366,14 @@ async def test_retrieve_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
-async def test_retrieve_config_async(
-    transport: str = "grpc_asyncio", request_type=datacatalog.RetrieveConfigRequest
-):
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.RetrieveConfigRequest(),
+        {},
+    ],
+)
+async def test_retrieve_config_async(request_type, transport: str = "grpc_asyncio"):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
         transport=transport,
@@ -13541,7 +13381,7 @@ async def test_retrieve_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(type(client.transport.retrieve_config), "__call__") as call:
@@ -13559,11 +13399,6 @@ async def test_retrieve_config_async(
 
     # Establish that the response is the type that we expect.
     assert isinstance(response, datacatalog.OrganizationConfig)
-
-
-@pytest.mark.asyncio
-async def test_retrieve_config_async_from_dict():
-    await test_retrieve_config_async(request_type=dict)
 
 
 def test_retrieve_config_field_headers():
@@ -13630,8 +13465,8 @@ async def test_retrieve_config_field_headers_async():
 @pytest.mark.parametrize(
     "request_type",
     [
-        datacatalog.RetrieveEffectiveConfigRequest,
-        dict,
+        datacatalog.RetrieveEffectiveConfigRequest(),
+        {},
     ],
 )
 def test_retrieve_effective_config(request_type, transport: str = "grpc"):
@@ -13642,7 +13477,7 @@ def test_retrieve_effective_config(request_type, transport: str = "grpc"):
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13698,9 +13533,10 @@ def test_retrieve_effective_config_non_empty_request_with_auto_populated_field()
         client.retrieve_effective_config(request=request)
         call.assert_called()
         _, args, _ = call.mock_calls[0]
-        assert args[0] == datacatalog.RetrieveEffectiveConfigRequest(
+        request_msg = datacatalog.RetrieveEffectiveConfigRequest(
             name="name_value",
         )
+        assert args[0] == request_msg
 
 
 def test_retrieve_effective_config_use_cached_wrapped_rpc():
@@ -13786,9 +13622,15 @@ async def test_retrieve_effective_config_async_use_cached_wrapped_rpc(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "request_type",
+    [
+        datacatalog.RetrieveEffectiveConfigRequest(),
+        {},
+    ],
+)
 async def test_retrieve_effective_config_async(
-    transport: str = "grpc_asyncio",
-    request_type=datacatalog.RetrieveEffectiveConfigRequest,
+    request_type, transport: str = "grpc_asyncio"
 ):
     client = DataCatalogAsyncClient(
         credentials=async_anonymous_credentials(),
@@ -13797,7 +13639,7 @@ async def test_retrieve_effective_config_async(
 
     # Everything is optional in proto3 as far as the runtime is concerned,
     # and we are mocking out the actual API, so just send an empty request.
-    request = request_type()
+    request = request_type
 
     # Mock the actual call within the gRPC stub, and fake the request.
     with mock.patch.object(
@@ -13828,11 +13670,6 @@ async def test_retrieve_effective_config_async(
         response.catalog_ui_experience
         == datacatalog.CatalogUIExperience.CATALOG_UI_EXPERIENCE_ENABLED
     )
-
-
-@pytest.mark.asyncio
-async def test_retrieve_effective_config_async_from_dict():
-    await test_retrieve_effective_config_async(request_type=dict)
 
 
 def test_retrieve_effective_config_field_headers():
@@ -14022,7 +13859,6 @@ def test_search_catalog_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.SearchCatalogRequest()
-
         assert args[0] == request_msg
 
 
@@ -14045,7 +13881,6 @@ def test_create_entry_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.CreateEntryGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14066,7 +13901,6 @@ def test_get_entry_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.GetEntryGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14089,7 +13923,6 @@ def test_update_entry_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.UpdateEntryGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14112,7 +13945,6 @@ def test_delete_entry_group_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.DeleteEntryGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14135,7 +13967,6 @@ def test_list_entry_groups_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.ListEntryGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14156,7 +13987,6 @@ def test_create_entry_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.CreateEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14177,7 +14007,6 @@ def test_update_entry_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.UpdateEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14198,7 +14027,6 @@ def test_delete_entry_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.DeleteEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14219,7 +14047,6 @@ def test_get_entry_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.GetEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14240,7 +14067,6 @@ def test_lookup_entry_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.LookupEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14261,7 +14087,6 @@ def test_list_entries_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.ListEntriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -14284,7 +14109,6 @@ def test_modify_entry_overview_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.ModifyEntryOverviewRequest()
-
         assert args[0] == request_msg
 
 
@@ -14307,7 +14131,6 @@ def test_modify_entry_contacts_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.ModifyEntryContactsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14330,7 +14153,6 @@ def test_create_tag_template_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.CreateTagTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -14351,7 +14173,6 @@ def test_get_tag_template_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.GetTagTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -14374,7 +14195,6 @@ def test_update_tag_template_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.UpdateTagTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -14397,7 +14217,6 @@ def test_delete_tag_template_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.DeleteTagTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -14420,7 +14239,6 @@ def test_create_tag_template_field_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.CreateTagTemplateFieldRequest()
-
         assert args[0] == request_msg
 
 
@@ -14443,7 +14261,6 @@ def test_update_tag_template_field_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.UpdateTagTemplateFieldRequest()
-
         assert args[0] == request_msg
 
 
@@ -14466,7 +14283,6 @@ def test_rename_tag_template_field_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.RenameTagTemplateFieldRequest()
-
         assert args[0] == request_msg
 
 
@@ -14489,7 +14305,6 @@ def test_rename_tag_template_field_enum_value_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.RenameTagTemplateFieldEnumValueRequest()
-
         assert args[0] == request_msg
 
 
@@ -14512,7 +14327,6 @@ def test_delete_tag_template_field_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.DeleteTagTemplateFieldRequest()
-
         assert args[0] == request_msg
 
 
@@ -14533,7 +14347,6 @@ def test_create_tag_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.CreateTagRequest()
-
         assert args[0] == request_msg
 
 
@@ -14554,7 +14367,6 @@ def test_update_tag_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.UpdateTagRequest()
-
         assert args[0] == request_msg
 
 
@@ -14575,7 +14387,6 @@ def test_delete_tag_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.DeleteTagRequest()
-
         assert args[0] == request_msg
 
 
@@ -14596,7 +14407,6 @@ def test_list_tags_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.ListTagsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14617,7 +14427,6 @@ def test_reconcile_tags_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.ReconcileTagsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14638,7 +14447,6 @@ def test_star_entry_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.StarEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14659,7 +14467,6 @@ def test_unstar_entry_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.UnstarEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -14680,7 +14487,6 @@ def test_set_iam_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -14701,7 +14507,6 @@ def test_get_iam_policy_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -14724,7 +14529,6 @@ def test_test_iam_permissions_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -14745,7 +14549,6 @@ def test_import_entries_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.ImportEntriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -14766,7 +14569,6 @@ def test_set_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.SetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -14787,7 +14589,6 @@ def test_retrieve_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.RetrieveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -14810,7 +14611,6 @@ def test_retrieve_effective_config_empty_call_grpc():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.RetrieveEffectiveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -14853,7 +14653,6 @@ async def test_search_catalog_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.SearchCatalogRequest()
-
         assert args[0] == request_msg
 
 
@@ -14885,7 +14684,6 @@ async def test_create_entry_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.CreateEntryGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14915,7 +14713,6 @@ async def test_get_entry_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.GetEntryGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14947,7 +14744,6 @@ async def test_update_entry_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.UpdateEntryGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -14972,7 +14768,6 @@ async def test_delete_entry_group_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.DeleteEntryGroupRequest()
-
         assert args[0] == request_msg
 
 
@@ -15001,7 +14796,6 @@ async def test_list_entry_groups_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.ListEntryGroupsRequest()
-
         assert args[0] == request_msg
 
 
@@ -15032,7 +14826,6 @@ async def test_create_entry_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.CreateEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -15063,7 +14856,6 @@ async def test_update_entry_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.UpdateEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -15086,7 +14878,6 @@ async def test_delete_entry_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.DeleteEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -15117,7 +14908,6 @@ async def test_get_entry_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.GetEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -15148,7 +14938,6 @@ async def test_lookup_entry_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.LookupEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -15175,7 +14964,6 @@ async def test_list_entries_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.ListEntriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -15204,7 +14992,6 @@ async def test_modify_entry_overview_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.ModifyEntryOverviewRequest()
-
         assert args[0] == request_msg
 
 
@@ -15231,7 +15018,6 @@ async def test_modify_entry_contacts_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.ModifyEntryContactsRequest()
-
         assert args[0] == request_msg
 
 
@@ -15263,7 +15049,6 @@ async def test_create_tag_template_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.CreateTagTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -15293,7 +15078,6 @@ async def test_get_tag_template_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.GetTagTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -15325,7 +15109,6 @@ async def test_update_tag_template_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.UpdateTagTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -15350,7 +15133,6 @@ async def test_delete_tag_template_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.DeleteTagTemplateRequest()
-
         assert args[0] == request_msg
 
 
@@ -15383,7 +15165,6 @@ async def test_create_tag_template_field_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.CreateTagTemplateFieldRequest()
-
         assert args[0] == request_msg
 
 
@@ -15416,7 +15197,6 @@ async def test_update_tag_template_field_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.UpdateTagTemplateFieldRequest()
-
         assert args[0] == request_msg
 
 
@@ -15449,7 +15229,6 @@ async def test_rename_tag_template_field_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.RenameTagTemplateFieldRequest()
-
         assert args[0] == request_msg
 
 
@@ -15482,7 +15261,6 @@ async def test_rename_tag_template_field_enum_value_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.RenameTagTemplateFieldEnumValueRequest()
-
         assert args[0] == request_msg
 
 
@@ -15507,7 +15285,6 @@ async def test_delete_tag_template_field_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.DeleteTagTemplateFieldRequest()
-
         assert args[0] == request_msg
 
 
@@ -15537,7 +15314,6 @@ async def test_create_tag_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.CreateTagRequest()
-
         assert args[0] == request_msg
 
 
@@ -15567,7 +15343,6 @@ async def test_update_tag_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.UpdateTagRequest()
-
         assert args[0] == request_msg
 
 
@@ -15590,7 +15365,6 @@ async def test_delete_tag_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.DeleteTagRequest()
-
         assert args[0] == request_msg
 
 
@@ -15617,7 +15391,6 @@ async def test_list_tags_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.ListTagsRequest()
-
         assert args[0] == request_msg
 
 
@@ -15642,7 +15415,6 @@ async def test_reconcile_tags_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.ReconcileTagsRequest()
-
         assert args[0] == request_msg
 
 
@@ -15667,7 +15439,6 @@ async def test_star_entry_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.StarEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -15692,7 +15463,6 @@ async def test_unstar_entry_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.UnstarEntryRequest()
-
         assert args[0] == request_msg
 
 
@@ -15720,7 +15490,6 @@ async def test_set_iam_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.SetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -15748,7 +15517,6 @@ async def test_get_iam_policy_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.GetIamPolicyRequest()
-
         assert args[0] == request_msg
 
 
@@ -15777,7 +15545,6 @@ async def test_test_iam_permissions_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = iam_policy_pb2.TestIamPermissionsRequest()
-
         assert args[0] == request_msg
 
 
@@ -15802,7 +15569,6 @@ async def test_import_entries_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.ImportEntriesRequest()
-
         assert args[0] == request_msg
 
 
@@ -15830,7 +15596,6 @@ async def test_set_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.SetConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -15855,7 +15620,6 @@ async def test_retrieve_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.RetrieveConfigRequest()
-
         assert args[0] == request_msg
 
 
@@ -15885,7 +15649,6 @@ async def test_retrieve_effective_config_empty_call_grpc_asyncio():
         call.assert_called()
         _, args, _ = call.mock_calls[0]
         request_msg = datacatalog.RetrieveEffectiveConfigRequest()
-
         assert args[0] == request_msg
 
 
